@@ -268,7 +268,7 @@ async function openResource(id){
   const r=S.resources.find(r=>r.id===id);if(!r?.available){toast('文件已移走，请检查存放位置。');return;}
   if(r.note_id){await openNote(r.course_id,r.note_id);return;}
   const result=await api('/api/library/'+encodeURIComponent(id));
-  modalContent(r.title,`<div class="resource-preview">${result.text!==null?`<div class="markdown">${md(result.text,result.relative_path)}</div>`:''}<a class="outline-button" href="/api/library/${encodeURIComponent(id)}/file" target="_blank" rel="noopener">打开原文件 ${icon('arrow-up-right')}</a><details class="or-paste"><summary>存放位置</summary><p class="resource-path">${esc(r.path)}</p></details></div>`);
+  modalContent(esc(r.title),`<div class="resource-preview">${result.text!==null?`<div class="markdown">${md(result.text,result.relative_path)}</div>`:''}<a class="outline-button" href="/api/library/${encodeURIComponent(id)}/file" target="_blank" rel="noopener">打开原文件 ${icon('arrow-up-right')}</a><details class="or-paste"><summary>存放位置</summary><p class="resource-path">${esc(r.path)}</p></details></div>`);
 }
 let editorSource=false,saveTimer,savePromise=null,saveBlocked=false,saveError='',noteEditor=null,editorSnapshot=null;
 function splitEditor(content){const prefix=content.match(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/)?.[0]||'';return {prefix,parts:[content.slice(prefix.length)]};}
@@ -831,10 +831,13 @@ async function refreshExternal(){
   if(!S.user||document.hidden||S.busy||S.threadBusy||modal.open||window.StudyOnboarding?.isOpen())return;
   try{
     if(S.view==='library'&&!['INPUT','SELECT'].includes(document.activeElement?.tagName)&&!document.querySelector('.academic-switcher[open],.classified-extra[open],.classified-display[open]')){const result=await api('/api/library');if(JSON.stringify(result.items)!==JSON.stringify(S.resources)){S.resources=result.items;render();}}
-    if(S.view==='note'&&S.note){const latest=await api(`/api/courses/${S.course.id}/notes/${S.note.id}`);if(latest.etag!==S.note.etag){
+    if(S.view==='note'&&S.note){
+      const note=S.note,cid=S.course.id;
+      const latest=await api(`/api/courses/${cid}/notes/${note.id}`);
+      if(S.view!=='note'||S.course?.id!==cid||S.note!==note||latest.etag===note.etag)return;
       if(S.editing&&S.dirty){$('#edit-notice').innerHTML='<div class="inline-notice">文件已被外部工具更新。你的编辑仍保留，保存时会检查冲突。<br><button class="text-button" data-action="copy-draft">复制我的编辑</button> · <button class="text-button" data-action="reload-note">读取最新文件</button></div>';}
       else{S.note=latest;S.editDraft=latest.content;if(S.editing)prepareEditor();render();toast('已同步外部文件的更新。');}
-    }}
+    }
     if(S.view==='learn'&&S.course){const latest=await api(`/api/courses/${S.course.id}/lessons/${S.course.active}`);if(latest.content!==S.lesson){S.lesson=latest.content;render();toast('已同步讲解文件的更新。');}}
   }catch{/* Keep the current document visible if the local service is temporarily unavailable. */}
 }

@@ -125,7 +125,7 @@
   if(!S.user||S.demonstration||dialog().open||modal.open||S.busy||S.threadBusy)return;
   const owner=S.user.id,saved=read(owner);
   if(automatic&&(saved?!saved.open:owner!=='local'||S.settings.connected))return;
-  let step=saved?.step==='exam'?'done':steps.includes(saved?.step)&&saved.step!=='done'?saved.step:'model';
+  let step=saved?.step==='exam'?'done':steps.includes(saved?.step)&&(saved.step!=='done'||saved.open)?saved.step:'model';
   const afterModel=step==='model'?'calendar':step;
   if(!S.settings.connected)step='model';
   else if(step==='model')step='calendar';
