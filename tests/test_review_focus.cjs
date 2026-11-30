@@ -9,7 +9,17 @@ test('mode switching hides tools and preserves failed-save drafts',async()=>{
  await fn(event('read'));assert.equal(vm.runInContext('S.editing',ctx),true);assert.equal(vm.runInContext('readingToolbar()',ctx),'');
  vm.runInContext('saveEditingNote=async()=>true',ctx);await fn(event('read'));assert.equal(vm.runInContext('S.editing',ctx),false);assert.match(vm.runInContext('readingToolbar()',ctx),/reading-toolbar/);
 });
-test('selection keeps marks pronunciation and translation without duplicate comment or question buttons',()=>{const {ctx}=installed();const html=vm.runInContext('selectionToolbar()',ctx);for(const action of ['choose-highlight','choose-underline','pronounce','translate'])assert.ok(html.includes(action),action);assert.doesNotMatch(html,/reading-display|reading-find|reading-comment|ask-selection/);});
+test('selection keeps marks pronunciation and translation without duplicate comment or question buttons',()=>{
+ const {ctx}=installed(),html=vm.runInContext('selectionToolbar()',ctx);
+ for(const tool of ['highlight','underline']){
+  const group=html.match(new RegExp('data-review-tool="'+tool+'"(.*?)</div></div>'));
+  assert.ok(group,tool);
+  assert.match(group[1],/data-review-palette/);
+  assert.match(group[1],/data-review-color="[^"]+"/);
+ }
+ for(const action of ['strike','clear-mark','pronounce','translate'])assert.ok(html.includes('data-action="'+action+'"'),action);
+ assert.doesNotMatch(html,/reading-display|reading-find|reading-comment|ask-selection/);
+});
 test('questions list includes manual comments and AI questions',()=>{const {ctx}=installed();vm.runInContext('modalContent=(title,html)=>{window.result=html};showNoteThreads()',ctx);assert.match(ctx.window.result,/我的批注/);assert.match(ctx.window.result,/我的追问/);});
 test('opening a new note starts in reading mode with tools',()=>{const {ctx}=installed();vm.runInContext("header();S.view='library';header();S.view='note';header()",ctx);assert.match(vm.runInContext('readingToolbar()',ctx),/reading-toolbar/);});
 test('annotation panel contains manual comments and AI history separately from the right composer',()=>{const {ctx}=installed();const html=vm.runInContext('window.StudyReview.annotationPanel()',ctx);assert.match(html,/aria-label="笔记批注"/);assert.match(html,/我的批注/);assert.match(html,/我的追问/);assert.doesNotMatch(html,/thread-form|thread-question/);});
