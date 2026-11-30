@@ -1,4 +1,5 @@
 """Local HTTP routing, request validation and response handling."""
+import study_discovery
 import reading_tools
 import preparation
 import academic_import
@@ -93,14 +94,14 @@ class Handler(BaseHTTPRequestHandler):
         frames = ' > '.join(f'{Path(frame.filename).name}:{frame.lineno}' for frame in traceback.extract_tb(stack))
         print(f'Local request failed ({error_type.__name__}) at {frames}', file=sys.stderr, flush=True)
 
-    def respond(self, value, code=200, content_type='application/json; charset=utf-8', filename=None):
+    def respond(self, value, code=200, content_type='application/json; charset=utf-8', filename=None, attachment=False):
         raw = json.dumps(value, ensure_ascii=False).encode() if isinstance(value, (dict, list)) else value
         self.send_response(code)
         if content_type.startswith('text/') and 'charset=' not in content_type.lower():
             content_type += '; charset=utf-8'
         self.send_header('Content-Type', content_type)
         if filename:
-            self.send_header('Content-Disposition', "inline; filename*=UTF-8''" + quote(filename, safe=''))
+            self.send_header('Content-Disposition', ("attachment" if attachment else "inline") + "; filename*=UTF-8''" + quote(filename, safe=''))
         self.send_header('Content-Length', str(len(raw)))
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
@@ -132,6 +133,14 @@ class Handler(BaseHTTPRequestHandler):
             path = unquote(urlparse(self.path).path)
             if path.startswith('/api/'):
                 self.verify_api_origin()
+            if path == '/api/search':
+                query = parse_qs(urlparse(self.path).query).get('q', [''])[0]
+                return self.respond(study_discovery.search(app, query))
+            pack = re.fullmatch(r'/api/courses/([\w-]+)/study-pack', path)
+            if pack:
+                with app.course_lock(pack[1]):
+                    raw, filename = study_discovery.study_pack(app, pack[1])
+                return self.respond(raw, content_type='text/markdown', filename=filename, attachment=True)
             if path in ('/api/profile', '/api/workspace/profile', '/api/workspace'):
                 return self.respond({'user': app.workspace_profile(with_etag=True)})
             if path == '/api/ai':

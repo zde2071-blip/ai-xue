@@ -799,7 +799,7 @@ document.addEventListener('input',e=>{if(e.target.closest('#resource-metadata-fo
 document.addEventListener('keydown',e=>{
   if(window.StudyOnboarding?.isOpen())return;
   if(e.target.id==='note-search'&&e.key==='Escape'){e.preventDefault();S.search='';B.searchScope='semester';render();return;}
-  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();(async()=>{if(S.editing&&S.dirty&&!(await saveEditingNote()))return;await returnToBrowser();$('#note-search')?.focus();})().catch(error=>toast(error.message));return;}
+  if(S.demonstration&&(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();(async()=>{if(S.editing&&S.dirty&&!(await saveEditingNote()))return;await returnToBrowser();$('#note-search')?.focus();})().catch(error=>toast(error.message));return;}
   if(e.key==='Escape'&&modal.open&&modal.classList.contains('ai-service-dialog')){e.preventDefault();if(!modal.dataset.working){aiEdit=null;renderAccount();}return;}
   if((e.metaKey||e.ctrlKey)&&S.view==='note'&&e.key.toLowerCase()==='s'){e.preventDefault();saveEditingNote();}
   if((e.metaKey||e.ctrlKey)&&S.view==='note'&&e.key.toLowerCase()==='e'){e.preventDefault();S.editing?finishEditing():beginEditing();}

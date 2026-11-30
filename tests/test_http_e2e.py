@@ -103,3 +103,41 @@ class HttpJourneys(unittest.TestCase):
         self.api('calendar', {**self.api('calendar'), 'references': [ref], 'reference_files': [file]})
         with patch.object(academic_import, 'MAX_ATTACHMENT_BYTES', 2):
             self.api('academic-references/' + ref['id'], status=413)
+
+    def test_global_search_and_study_pack(self):
+        from urllib.parse import quote, unquote
+        course = self.api('demo', {})
+        prefix = 'courses/' + course['id'] + '/'
+        block = {'block_id': course['active']}
+        self.api(prefix + 'lesson', block)
+        self.api(prefix + 'complete', block)
+        note = self.api(prefix + 'finish', {})['note']
+        payload = '<img src=x onerror=alert(1)>'
+        self.api(prefix + 'save-note', {'etag': note['etag'], 'note_id': note['id'], 'content': payload})
+        course = app.get_course(course['id'])
+        course.update(title='../MAT101?<unsafe>', course_label='MAT101')
+        app.save_course(course)
+        view = self.api('preparation')
+        view = self.api('preparation/exams', {'etag': view['calendar_etag'], 'assessments': [
+            {'course': 'MAT101', 'title': 'Quiz', 'date': '2026-12-05'}]})
+        self.api('preparation/workspace', {'exam_id': view['exams'][0]['id'], 'etag': view['etag'],
+                 'action': 'practice', 'practice': {'question': 'Test vectors?', 'feedback': 'Check direction'}})
+        self.assertEqual(self.api('search?q=%20')['results'], [])
+        hit, = self.api('search?q=' + quote(payload))['results']
+        self.assertEqual((hit['note_id'], hit['snippet']), (note['id'], payload))
+        self.assertEqual(self.api('search?q=direction')['results'][0]['kind'], 'exam')
+        first = self.api('search?q=' + quote(course['title']))['results'][0]
+        self.assertEqual((first['id'], first['kind']), (course['id'], 'course'))
+        self.api('search?q=x', status=403, Origin='https://example.com')
+        conn = HTTPConnection('127.0.0.1', self.port)
+        self.addCleanup(conn.close)
+        conn.request('GET', '/api/' + prefix + 'study-pack')
+        response = conn.getresponse()
+        self.assertEqual(response.status, 200)
+        name = unquote(response.getheader('Content-Disposition'))
+        self.assertTrue(name.startswith("attachment; filename*=UTF-8''"))
+        self.assertNotRegex(name, r'[./<>?].*学习包')
+        body = response.read().decode()
+        for content in (course['overview'], '[x] ' + course['blocks'][0]['title'], note['title'],
+                        payload, 'Test vectors?', 'Check direction'):
+            self.assertIn(content, body)

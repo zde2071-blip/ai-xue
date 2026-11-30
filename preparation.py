@@ -31,6 +31,26 @@ SUMMARY_PROMPT = """从为指定考试提供的外部材料和用户选定的复
 用 Markdown 编写一篇可以直接复习的笔记，保留英文术语，公式用 LaTeX，关联要点标明材料名。
 返回 JSON 对象 {markdown: 完整的 Markdown 正文}。"""
 
+def calendar_exams(calendar):
+    exams=[]
+    for source in calendar['sources']:
+        if source['kind']!='exam':continue
+        refs=[ref for ref in calendar['references'] if ref['id'] in source.get('reference_ids',[])]
+        for row in source.get('assessments',[]):exams.append({**row,'source_id':source['id'],'semester':source.get('semester',''),'calendar_source_id':source.get('calendar_source_id',''),'originals':refs})
+        if source.get('handbook'):
+            for i,row in enumerate(source['handbook']['entries']):
+                exams.append({'id':source['id']+'-'+str(i),'course':calendar_store.course_label(source['handbook']['course']),'title':row['name'],'timing':row['timing'],'weight':row['weight'],'evidence':row['evidence'],'originals':refs,'legacy':True})
+    represented={row['id'] for row in exams}
+    sources={s['id']:s for s in calendar['sources']}
+    for row in calendar['events']:
+        if row['kind']!='exam' or row['id'] in represented:continue
+        code=calendar_store.course_label(row['title'])
+        if code==row['title'] and not any(c.isdigit() for c in code):continue
+        source=sources.get(row.get('source_id'),{})
+        exams.append({**row,'course':code,'originals':[ref for ref in calendar['references'] if ref['id'] in source.get('reference_ids',[])],'legacy':True})
+    return exams
+
+
 class Preparation:
     def __init__(self, host):self.h=host
     @property
@@ -48,22 +68,8 @@ class Preparation:
         else:data={'courses':{}};raw='{}'
         return {**data,'etag':self.h['digest'](raw)}
     def view(self):
-        data=self.document();calendar=calendar_store.Calendar(self.h).document();exams=[]
-        for source in calendar['sources']:
-            if source['kind']!='exam':continue
-            refs=[ref for ref in calendar['references'] if ref['id'] in source.get('reference_ids',[])]
-            for row in source.get('assessments',[]):exams.append({**row,'source_id':source['id'],'semester':source.get('semester',''),'calendar_source_id':source.get('calendar_source_id',''),'originals':refs})
-            if source.get('handbook'):
-                for i,row in enumerate(source['handbook']['entries']):
-                    exams.append({'id':source['id']+'-'+str(i),'course':calendar_store.course_label(source['handbook']['course']),'title':row['name'],'timing':row['timing'],'weight':row['weight'],'evidence':row['evidence'],'originals':refs,'legacy':True})
-        represented={row['id'] for row in exams}
-        sources={s['id']:s for s in calendar['sources']}
-        for row in calendar['events']:
-            if row['kind']!='exam' or row['id'] in represented:continue
-            code=calendar_store.course_label(row['title'])
-            if code==row['title'] and not any(c.isdigit() for c in code):continue
-            source=sources.get(row.get('source_id'),{})
-            exams.append({**row,'course':code,'originals':[ref for ref in calendar['references'] if ref['id'] in source.get('reference_ids',[])],'legacy':True})
+        data=self.document();calendar=calendar_store.Calendar(self.h).document()
+        exams=calendar_exams(calendar)
         items=self.h['library_items']();index=self.h['library_index']();details=self.h['details_store']()
         by_id={r['id']:r for r in items};originals={}
         for note in items:

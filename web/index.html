@@ -48,12 +48,18 @@
   <link rel="stylesheet" href="/learning-layout.css?v=source-originals">
   <script defer src="/quick-tooltips.js?v=sidebar-hover-stability-20261118"></script>
   <script defer src="/pane-resize.js?v=calendar-sidebar"></script>
+  <script defer src="/global-search.js"></script>
+  <link rel="stylesheet" href="/global-search.css">
 </head>
 <body>
   <div id="app"><div class="boot">正在打开学习空间…</div></div>
   <div id="selection-tools" class="selection-tools" hidden></div>
   <div id="drawer-root"></div>
   <div id="account-menu-root"></div>
+  <dialog id="global-search" aria-label="全局搜索">
+    <div class="search-bar"><input type="search" aria-label="搜索课程、资料、笔记或练习" placeholder="搜索课程、资料、笔记或练习" maxlength="160"><button type="button" aria-label="关闭搜索">Esc</button></div>
+    <div class="search-results" aria-live="polite"></div>
+  </dialog>
   <dialog id="modal"></dialog>
   <dialog id="study-onboarding" aria-labelledby="onboarding-title"></dialog>
   <div id="toast" role="status" aria-live="polite"></div>

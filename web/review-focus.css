@@ -9,11 +9,11 @@
 .review-menu summary::-webkit-details-marker{display:none}
 .review-menu[open]>summary{background:#f1f3f4;color:#444}
 .review-menu-content{position:absolute;right:0;top:39px;min-width:204px;padding:5px;background:white;border:1px solid #e5e7e8;box-shadow:0 6px 24px #00000012;border-radius:8px;z-index:65}
-.review-menu-content>button{display:flex;align-items:center;gap:10px;width:100%;padding:9px 11px;border-radius:4px;background:none;font-size:12px;color:#626c73;text-align:left;white-space:nowrap}
-.review-menu-content>button svg{width:15px;height:15px;color:#9ca4aa;flex-shrink:0}
-.review-menu-content>button:hover,.review-menu-content>button:focus-visible{background:#f0f2f3;color:#303940;outline:none}
-.review-menu-content>button:disabled{color:#b9bec1;background:none;cursor:default}
-.review-menu-content>button:disabled svg{color:#c5cace}
+.review-menu-content>:is(button,a){display:flex;align-items:center;gap:10px;width:100%;padding:9px 11px;border-radius:4px;background:none;font-size:12px;color:#626c73;text-align:left;white-space:nowrap}
+.review-menu-content>:is(button,a) svg{width:15px;height:15px;color:#9ca4aa;flex-shrink:0}
+.review-menu-content>:is(button,a):hover,.review-menu-content>:is(button,a):focus-visible{background:#f0f2f3;color:#303940;outline:none}
+.review-menu-content>:is(button,a):disabled{color:#b9bec1;background:none;cursor:default}
+.review-menu-content>:is(button,a):disabled svg{color:#c5cace}
 .review-color-tool{position:relative}
 .review-color-tool>button{min-width:34px;gap:3px}
 .review-color-tool>button[aria-expanded="true"]{background:#eef0f1}
