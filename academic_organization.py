@@ -85,10 +85,6 @@ class Organization:
             normalized['removed_terms']=sorted(removed-active)
             for row in prepared:
                 target=importer.directory/row['reference']['id']
-                if target.exists():
-                    if target.read_bytes()!=row['raw']:self.fail('参考原件发生冲突，未保存。',409)
-                else:
-                    target.parent.mkdir(parents=True,exist_ok=True)
-                    with target.open('xb') as output:output.write(row['raw'])
+                academic_import.publish_original(target, row['raw'], self.fail)
             self.h['write_json'](self.path,{'version':2,**copy.deepcopy(normalized)})
             return self.document()

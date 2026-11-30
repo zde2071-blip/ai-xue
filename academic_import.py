@@ -2,7 +2,9 @@
 import base64
 import hashlib
 import json
+import os
 import re
+import tempfile
 import unicodedata
 import uuid
 from datetime import date, datetime
@@ -50,6 +52,43 @@ def image_mime(raw):
     if raw[:6] in (b'GIF87a',b'GIF89a'):return 'image/gif'
     if raw.startswith(b'RIFF') and raw[8:12]==b'WEBP':return 'image/webp'
     return None
+
+
+IMAGE_SUFFIXES = {
+    'image/png': ('.png',),
+    'image/jpeg': ('.jpg', '.jpeg'),
+    'image/gif': ('.gif',),
+    'image/webp': ('.webp',),
+}
+DOCUMENT_SUFFIXES = ('.pdf', '.docx', '.pptx', '.md', '.txt', '.json', '.yaml', '.yml')
+
+
+def image_filename(name, mime):
+    name = name.replace(':', '_')
+    suffixes = IMAGE_SUFFIXES[mime]
+    if Path(name).suffix.lower() in suffixes:
+        return name
+    stem = Path(name).stem.strip('.') or 'image'
+    return stem[:150 - len(suffixes[0])] + suffixes[0]
+
+
+def publish_original(target, raw, fail):
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        staged = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as output:
+                staged = Path(output.name)
+                output.write(raw)
+            try:
+                os.link(staged, target)
+            except FileExistsError:
+                pass
+        finally:
+            if staged is not None:
+                staged.unlink(missing_ok=True)
+    if target.read_bytes() != raw:
+        fail('原件内容冲突，未保存。', 409)
 
 
 def image_quote(value):
@@ -213,6 +252,10 @@ def references(values, limit=50):
         if not name or Path(name).name != name or '\\' in name:
             raise ValueError('参考文件名称无效。')
         clean = {'id': row['id'], 'filename': name, 'kind': row['kind']}
+        if 'mime' in row:
+            if not isinstance(row['mime'], str) or row['mime'] not in IMAGE_SUFFIXES:
+                raise ValueError('参考图片类型无效。')
+            clean['mime'] = row['mime']
         if clean not in result:
             result.append(clean)
         if len(result)>limit:
@@ -248,15 +291,17 @@ class Importer:
             suffix=Path(name).suffix.lower()
             if mime:
                 # A timetable is spatial data. Preserve pixels instead of flattening OCR lines.
-                material={'filename':name,'text':''}
+                material={'filename':image_filename(name.strip(), mime),'text':''}
             elif suffix in ('.png','.jpg','.jpeg','.webp','.gif'):
                 self.fail('图片格式无法读取，请从微信另存为原图后再试。',422)
             elif not extract:
-                if suffix not in ('.pdf','.docx','.pptx','.md','.txt','.json','.yaml','.yml'):
+                if suffix not in DOCUMENT_SUFFIXES:
                     self.fail('原件文件类型无效。')
                 material={'filename':name,'text':''}
             else:material=self.h['template_store']().attachment(value)
             reference = {'id': hashlib.sha256(raw).hexdigest(), 'filename': material['filename'].strip(), 'kind': value['kind']}
+            if mime:
+                reference['mime'] = mime
             prepared.append({'reference': reference, 'raw': raw, 'text': material['text'],'mime':mime})
         if sum(len(row['text']) for row in prepared) > 60000:
             self.fail('文件文字过多，请拆分导入。', 413)
