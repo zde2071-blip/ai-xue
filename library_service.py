@@ -34,7 +34,7 @@ def course_records(app):
 
 
 def library_index(app):
-    path = app.VAULT / 'library.json'
+    path = app.vault_path(app.VAULT / 'library.json')
     if not path.exists():
         return {'assets': [], 'metadata': {}}
     value = app.read_json(path)
@@ -163,10 +163,15 @@ def upload_material(app, data):
         index = app.library_index()
         path = app.library_path(relative)
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open('xb') as output:
-            output.write(raw)
-        index['assets'].append(item)
-        app.write_json(app.VAULT / 'library.json', index)
+        output = path.open('xb')
+        try:
+            with output:
+                output.write(raw)
+            index['assets'].append(item)
+            app.write_json(app.VAULT / 'library.json', index)
+        except Exception:
+            path.unlink(missing_ok=True)
+            raise
     return {'item': app.find_library_item(item['id']), 'items': app.library_items()}
 
 

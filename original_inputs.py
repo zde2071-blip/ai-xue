@@ -61,6 +61,8 @@ def select_pages(name,raw,pages):
         writer.write(out)
     elif suffix=='.pptx':
         from pptx import Presentation
+        from material_extract import check_office_package
+        check_office_package(raw)
         deck=Presentation(io.BytesIO(raw))
         if not wanted or wanted[0]<1 or wanted[-1]>len(deck.slides):raise ValueError('关联页码超出原件范围。')
         for index in reversed(range(len(deck.slides))):

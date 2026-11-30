@@ -36,6 +36,9 @@ def preview_bytes(name, raw):
             executable = office_executable()
             if not executable:
                 raise ValueError('此电脑尚未安装 LibreOffice，暂时无法预览 Office 文件。可通过右上角打开原文件。')
+            if suffix in ('.docx', '.pptx'):
+                from material_extract import check_office_package
+                check_office_package(raw)
             with tempfile.TemporaryDirectory(prefix='ai-xue-preview-') as directory:
                 folder = Path(directory)
                 source = folder / ('original' + suffix)

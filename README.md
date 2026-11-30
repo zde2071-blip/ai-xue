@@ -39,12 +39,31 @@ AI 服务支持 OpenAI 兼容接口和 Claude 原生接口。识别日历图片�
 
 ## 开发与反馈
 
-前端是 [HTML、CSS 和 JavaScript](web/)，后端入口为 [server.py](server.py)。
+前端位于 `web/`，直接提供 HTML、CSS 和 JavaScript。后端从 `server.py` 启动，负责组装服务、初始化知识库和监听本机 HTTP 端口。主要模块按职责划分。
+
+| 模块 | 职责 |
+| --- | --- |
+| `http_handler.py` | HTTP 路由、请求校验、文件和 JSON 响应 |
+| `course_workflow.py` | 导入课程、学习块、对话、进度确认和笔记版本检查 |
+| `library_service.py` | 资料索引、上传、识别和归档元数据 |
+| `material_extract.py`、`original_inputs.py` | 提取文本以及按模型能力发送原件或指定页 |
+| `provider_settings.py`、`ai_services.py` | 模型设置、连接验证和服务商请求 |
+| `academic_import.py`、`calendar_store.py` | 校历、课表和考核资料的识别、确认与保存 |
+| `preparation.py`、`exam_practice.py` | 备考工作区、试卷、作答与评分 |
+| `storage_core.py` | 原子写入、摘要、标识符校验和通用错误 |
+
+仅开发和测试时可创建虚拟环境并安装 `requirements.txt`，无需下载语音和翻译模型。下面的命令在仓库根目录执行，前端测试使用 Node.js 22，真实 Office 转换测试需要 LibreOffice。
 
 ```sh
-.venv/bin/python -m unittest discover -s tests -v
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
+node --check web/app.js
 node --test tests/*.cjs
 ```
+
+在 Windows PowerShell 中用 `.venv\Scripts\Activate.ps1` 激活环境。单独运行 HTTP 端到端测试可用 `python -m unittest discover -s tests -p test_http_e2e.py -v`。测试在临时知识库和随机本机端口上启动真实处理器，以固定响应替代外部模型，无需 API Key。
 
 遇到问题可以在 [Issues](https://github.com/zde2071-blip/ai-xue/issues) 说明复现步骤、操作系统和浏览器。提交截图或样例前请移除私人课件、日历订阅链接和凭据。
 

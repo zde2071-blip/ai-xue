@@ -156,7 +156,10 @@ class Handler(BaseHTTPRequestHandler):
             reference_match=re.fullmatch(r'/api/academic-references/([a-f0-9]{64})',path)
             if reference_match:
                 resource,filename=academic_import.Importer(vars(app)).file(reference_match[1])
-                raw=app.vault_path(resource).read_bytes()
+                with app.vault_path(resource).open('rb') as stream:
+                    raw = stream.read(academic_import.MAX_ATTACHMENT_BYTES + 1)
+                if len(raw) > academic_import.MAX_ATTACHMENT_BYTES:
+                    raise app.Problem('原件超过 5 MB。', 413)
                 suffix=Path(filename).suffix.lower()
                 mime=academic_import.image_mime(raw)
                 if not mime and suffix=='.pdf' and raw.startswith(b'%PDF-'):mime='application/pdf'

@@ -2,7 +2,23 @@
 import subprocess
 import tempfile
 import io
+import zipfile
 from pathlib import Path
+
+
+# python-pptx loads related package parts into memory.
+MAX_PACKAGE_BYTES = 64 * 1024 * 1024
+MAX_PACKAGE_PARTS = 4096
+
+
+def check_office_package(raw):
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            entries = archive.infolist()
+            if len(entries) > MAX_PACKAGE_PARTS or sum(e.file_size for e in entries) > MAX_PACKAGE_BYTES:
+                raise ValueError('Office 文档解压后过大，请拆分文件。')
+    except zipfile.BadZipFile:
+        raise ValueError('Office 文档格式无效，请检查文件是否完整。') from None
 
 
 def extract(app, name, raw):
@@ -27,6 +43,11 @@ def extract(app, name, raw):
             return raw.decode('utf-8-sig')
         except UnicodeError:
             raise app.Problem('文本文件需要 UTF-8 编码。')
+    if suffix in ('.docx', '.pptx'):
+        try:
+            check_office_package(raw)
+        except ValueError as error:
+            raise app.Problem(str(error)) from None
     if suffix=='.docx':
         import zipfile,xml.etree.ElementTree as ET
         try:

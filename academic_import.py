@@ -10,6 +10,7 @@ import uuid
 from datetime import date, datetime
 from pathlib import Path
 
+MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 KINDS = ('calendar', 'timetable', 'exam')
 
 
@@ -73,6 +74,8 @@ def image_filename(name, mime):
 
 
 def publish_original(target, raw, fail):
+    if target.is_symlink():
+        fail('原件路径无效。', 403)
     if not target.exists():
         target.parent.mkdir(parents=True, exist_ok=True)
         staged = None
@@ -87,7 +90,7 @@ def publish_original(target, raw, fail):
         finally:
             if staged is not None:
                 staged.unlink(missing_ok=True)
-    if target.read_bytes() != raw:
+    if not target.is_file() or target.stat().st_size != len(raw) or target.read_bytes() != raw:
         fail('原件内容冲突，未保存。', 409)
 
 
@@ -272,7 +275,10 @@ class Importer:
 
     @property
     def directory(self):
-        return self.h['VAULT'] / '学期参考'
+        path = self.h['VAULT'] / '学期参考'
+        if path.is_symlink():
+            self.fail('学期参考目录无效。', 403)
+        return path
 
     def files(self, values, *, extract=True):
         limit=10 if extract else 15
@@ -284,9 +290,11 @@ class Importer:
                 self.fail('请选择校历或课表。')
             name=value.get('filename','');payload=value.get('file','')
             if not isinstance(name,str) or not name or len(name)>150 or Path(name).name!=name or '\\' in name or not isinstance(payload,str):self.fail('附件名称或内容无效。')
+            if len(payload) > 4 * ((MAX_ATTACHMENT_BYTES + 2) // 3):
+                self.fail('每份文件最多 5 MB。', 413)
             try:raw=base64.b64decode(payload,validate=True)
             except (ValueError,TypeError):self.fail('附件读取失败，请重新选择。')
-            if not raw or len(raw)>5*1024*1024:self.fail('请选择 5 MB 内的非空文件。',413)
+            if not raw or len(raw)>MAX_ATTACHMENT_BYTES:self.fail('请选择 5 MB 内的非空文件。',413)
             mime=image_mime(raw)
             suffix=Path(name).suffix.lower()
             if mime:
@@ -543,6 +551,8 @@ class Importer:
         if not ref:
             self.fail('原始材料不存在。', 404)
         path = self.directory / key
+        if path.is_symlink():
+            self.fail('原件路径无效。', 403)
         if not path.is_file():
             self.fail('原始材料文件不存在。', 404)
         return path, ref['filename']

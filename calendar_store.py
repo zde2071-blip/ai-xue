@@ -1,10 +1,7 @@
 """One calendar independent of academic placement; old academic records are never auto-imported."""
 import json
-import os
 import re
-import tempfile
 from functools import partial
-from pathlib import Path
 import academic_import
 import calendar_subscription
 
@@ -176,17 +173,6 @@ class Calendar:
             for row in prepared:
                 if row['reference'] not in normalized['references']:continue
                 target=importer.directory/row['reference']['id']
-                if not target.exists():
-                    target.parent.mkdir(parents=True,exist_ok=True)
-                    temp=None
-                    try:
-                        with tempfile.NamedTemporaryFile(dir=target.parent,delete=False) as output:
-                            temp=Path(output.name)
-                            output.write(row['raw'])
-                        try:os.link(temp,target)
-                        except FileExistsError:pass
-                    finally:
-                        if temp:temp.unlink(missing_ok=True)
-                if target.read_bytes()!=row['raw']:self.fail('原始材料发生冲突，未保存。',409)
+                academic_import.publish_original(target, row['raw'], self.fail)
             self.h['write_json'](self.path,{'version':1,**normalized})
             return self.document()
