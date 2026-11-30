@@ -1,12 +1,13 @@
 """Read-only iCalendar subscriptions. Fetches produce a draft, never a vault write."""
 import hashlib
+import http.client
 import ipaddress
 import socket
 import re
 import uuid
 from datetime import date, datetime, time, timedelta
 from urllib.parse import urlsplit
-from urllib.request import Request, build_opener, HTTPRedirectHandler
+from urllib.request import HTTPHandler, HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 from zoneinfo import ZoneInfo
 
 MAX_BYTES = 5 * 1024 * 1024
@@ -24,23 +25,75 @@ def subscription_url(value):
     return value
 
 
+def _public_addresses(host, port):
+    addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    ips = [ipaddress.ip_address(item[4][0]) for item in addresses]
+    if not ips or any(not ip.is_global or ip.is_multicast for ip in ips):
+        raise ValueError('订阅地址需要是公开的日历链接。')
+    return addresses
+
+
 def public_url(value):
     value = subscription_url(value)
     parts = urlsplit(value)
-    addresses = socket.getaddrinfo(parts.hostname, parts.port or (443 if parts.scheme == 'https' else 80), type=socket.SOCK_STREAM)
-    if not addresses or any(not ipaddress.ip_address(item[4][0]).is_global for item in addresses):
-        raise ValueError('订阅地址需要是公开的日历链接。')
+    _public_addresses(parts.hostname, parts.port or (443 if parts.scheme == 'https' else 80))
     return value
+
+
+class _PublicConnectionMixin:
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Replace only the TCP dialer. http.client still uses the original
+        # hostname for TLS verification and SNI, and urllib builds Host.
+        self._create_connection = self._dial_public_address
+
+    def _dial_public_address(self, endpoint, timeout, source_address):
+        addresses = _public_addresses(*endpoint)
+        last_error = None
+        for family, socktype, proto, _, sockaddr in addresses:
+            sock = None
+            try:
+                sock = socket.socket(family, socktype, proto)
+                sock.settimeout(timeout)
+                if source_address:
+                    sock.bind(source_address)
+                sock.connect(sockaddr)
+                return sock
+            except OSError as error:
+                if sock is not None:
+                    sock.close()
+                last_error = error
+        raise last_error
+
+
+class _PublicHTTPConnection(_PublicConnectionMixin, http.client.HTTPConnection):
+    pass
+
+
+class _PublicHTTPSConnection(_PublicConnectionMixin, http.client.HTTPSConnection):
+    pass
+
+
+class _PublicTransport(HTTPHandler, HTTPSHandler):
+    def http_open(self, req):
+        return self.do_open(_PublicHTTPConnection, req)
+
+    def https_open(self, req):
+        return self.do_open(_PublicHTTPSConnection, req)
 
 
 class PublicRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return super().redirect_request(req, fp, code, msg, headers, public_url(newurl))
+        # Each hop opens a fresh validated connection. Discard its predecessor's
+        # body before urllib attempts to drain it with an unlimited read.
+        fp.close()
+        return super().redirect_request(req, fp, code, msg, headers, subscription_url(newurl))
 
 
 def fetch_calendar(url):
-    req = Request(public_url(url), headers={'Accept': 'text/calendar', 'User-Agent': 'AI-Xue-Calendar/1.0'})
-    with build_opener(PublicRedirect()).open(req, timeout=20) as response:
+    req = Request(subscription_url(url), headers={'Accept': 'text/calendar', 'User-Agent': 'AI-Xue-Calendar/1.0'})
+    opener = build_opener(ProxyHandler({}), PublicRedirect(), _PublicTransport())
+    with opener.open(req, timeout=20) as response:
         raw = response.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ValueError('订阅内容超过 5 MB，请使用较小的日历。')
