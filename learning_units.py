@@ -78,7 +78,9 @@ class Units:
         return base
     def item(self,c,full=False):
         tags=self.tags(c);threads=self.call('list_discussions',c['id'])
-        result={'id':c['id'],'title':c['title'],'tags':tags,'tags_etag':self.call('digest',json.dumps(tags,sort_keys=True,ensure_ascii=False)),'note_kind':self.call('effective_note_kind',c),'status':c['status'],'completed':len(c['completed']),'total':len(c['blocks']),'source_name':c['source_name'],'notes':c['notes'],'annotation_count':len(threads),'updated_at':c.get('updated_at',c['created_at']),'academic':c.get('academic'),'source_id':c.get('origin_material_id') if c.get('source_ref') else 'source-'+c['id']}
+        kind = self.call('effective_note_kind', c)
+        tag_version = self.call('digest', json.dumps([tags, kind], sort_keys=True, ensure_ascii=False))
+        result={'id':c['id'],'title':c['title'],'tags':tags,'tags_etag':tag_version,'note_kind':kind,'status':c['status'],'completed':len(c['completed']),'total':len(c['blocks']),'source_name':c['source_name'],'notes':c['notes'],'annotation_count':len(threads),'updated_at':c.get('updated_at',c['created_at']),'academic':c.get('academic'),'source_id':c.get('origin_material_id') if c.get('source_ref') else 'source-'+c['id']}
         if full:result.update(course=c,annotations=threads,materials=[r for r in self.call('library_items') if r.get('kind')!='notes' and (r['id']=='source-'+c['id'] or r.get('unit_id')==c['id'])],latest_note=self.call('get_note',c['id'],c['notes'][-1]['id']) if c['notes'] else None)
         return result
     def index(self):return {'items':[self.item(c) for c in self.call('course_records')],'catalog':self.catalog()}
@@ -88,7 +90,7 @@ class Units:
             return self._update_tags(c,data)
     def _update_tags(self,c,data):
         current=self.item(c)
-        if data.get('etag') and data['etag']!=current['tags_etag']:raise self.h['Problem']('标签已被其他页面修改，请重新打开详情。',409)
+        if 'etag' in data and data['etag']!=current['tags_etag']:raise self.h['Problem']('标签已被其他页面修改，请重新打开详情。',409)
         try:tags=clean_tags(data.get('tags'),self.h['material_metadata'].normalize_fields)
         except ValueError as e:raise self.h['Problem'](str(e)) from None
         catalog=self.catalog()

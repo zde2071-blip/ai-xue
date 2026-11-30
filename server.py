@@ -17,7 +17,9 @@ import file_operations
 import markdown_files
 import note_export
 import base64
-import hashlib
+import storage_core
+from storage_core import Problem, now, uid, write_text, read_json, digest, valid_id, clean_text, parse_json
+from demo_content import METHOD, DEMO_LESSONS, DEMO_SUMMARIES, DEMO_ANSWERS, DEMO_BLOCKS
 import io
 import json
 import mimetypes
@@ -27,7 +29,6 @@ import sqlite3
 import threading
 import sys
 import traceback
-import uuid
 import ai_services
 from contextlib import closing
 from datetime import datetime
@@ -46,46 +47,10 @@ COURSE_LOCKS = {}
 KEY = ''  # Deliberately memory-only; never write API credentials to disk.
 VERIFIED = False
 PROVIDER = {'base_url': 'https://api.deepseek.com/v1', 'model': 'deepseek-chat'}
-METHOD = '先总览，再分块。每块先解释直觉，再给一个小例子，最后给必要的公式或推导。使用中文，保留关键英文术语。不要替学生确认学会。'
-
-
-class Problem(Exception):
-    def __init__(self, message, status=400):
-        self.status = status
-        super().__init__(message)
-
-
-def now():
-    return datetime.now().astimezone().isoformat(timespec='seconds')
-
-
-def uid():
-    return uuid.uuid4().hex[:16]
 
 
 def write_json(path, value):
-    write_text(path, json.dumps(value, ensure_ascii=False, indent=2))
-
-
-def write_text(path, value):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + '.' + uid() + '.tmp')
-    tmp.write_text(value, encoding='utf-8')
-    os.replace(tmp, path)
-
-
-def read_json(path):
-    return json.loads(path.read_text(encoding='utf-8'))
-
-
-def digest(text):
-    return hashlib.sha256(text.encode()).hexdigest()
-
-
-def valid_id(value):
-    if not isinstance(value, str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,64}', value):
-        raise Problem('无效的文件标识。')
-    return value
+    return storage_core.write_json(path, value, writer=write_text)
 
 
 def vault_path(path):
@@ -108,16 +73,31 @@ def course_lock(cid):
         return COURSE_LOCKS.setdefault(valid_id(cid), threading.RLock())
 
 
+def content_etag(value):
+    return digest(json.dumps(value, sort_keys=True, ensure_ascii=False))
+
+
+def check_etag(data, current):
+    if 'etag' in data and data['etag'] != current:
+        raise Problem('内容已更改，请重新加载后再保存。', 409)
+
+
+def version_outline(course):
+    course['etag'] = content_etag([course.get(k) for k in ('blocks', 'method', 'status')])
+    return course
+
+
 def get_course(cid):
     path = folder(cid, 'course.json')
     if not path.exists():
         raise Problem('没有找到这门课程。', 404)
-    return read_json(path)
+    return version_outline(read_json(path))
 
 
 def save_course(c):
     c['updated_at'] = now()
-    write_json(folder(c['id'], 'course.json'), c)
+    write_json(folder(c['id'], 'course.json'), {k: v for k, v in c.items() if k != 'etag'})
+    version_outline(c)
 
 
 def get_block(c, bid):
@@ -125,20 +105,6 @@ def get_block(c, bid):
         if b['id'] == bid:
             return b
     raise Problem('没有找到这个学习块。', 404)
-
-
-def clean_text(value, limit=5000):
-    return str(value or '').strip()[:limit]
-
-
-def parse_json(text):
-    match = re.search(r'\{[\s\S]*\}', text)
-    if not match:
-        raise Problem('AI 没有返回有效的结构化内容，请重试。', 502)
-    try:
-        return json.loads(match.group())
-    except ValueError:
-        raise Problem('AI 返回的结构暂时无法读取，请重试。', 502)
 
 
 def ask(messages, json_mode=False, scope='learning', max_tokens=6500, originals=None):
@@ -568,7 +534,7 @@ def course_records():
     result = []
     for path in (VAULT / '课程').glob('*/course.json'):
         try:
-            result.append(read_json(vault_path(path)))
+            result.append(version_outline(read_json(vault_path(path))))
         except (ValueError, OSError):
             continue
     return result
@@ -713,14 +679,16 @@ def upload_material(data):
 
 def update_material_metadata(data):
     fields = classification(data, partial=True)
-    item = find_library_item(data.get('id'))
-    if 'course_id' in data:
-        target=data['course_id'] or ''
-        if target:get_course(valid_id(target))
-        if (item.get('note_id') or item['id'].startswith('source-')) and target!=item.get('course_id'):
-            raise Problem('学习课件和生成笔记的课程关联需要保持一致；可在课程归档中调整课程。',409)
-        fields['course_id']=target
     with LOCK:
+        item = find_library_item(data.get('id'))
+        if 'course_id' in data:
+            target=data['course_id'] or ''
+            if target:get_course(valid_id(target))
+            if (item.get('note_id') or item['id'].startswith('source-')) and target!=item.get('course_id'):
+                raise Problem('学习课件和生成笔记的课程关联需要保持一致；可在课程归档中调整课程。',409)
+            fields['course_id']=target
+        if 'etag' in data:
+            check_etag(data, details_store().get(item['id'])['etag'])
         index = library_index()
         existing=index['metadata'].get(item['id'],{});sources=resource_details.sources_normalized(item.get('metadata_sources',{}))
         for key,value in fields.items():
@@ -981,6 +949,13 @@ def upload_background(data):
 
 # Service metadata is portable JSON; keys and verification state are scoped to this process/config.
 AI_MEMORY = {}
+AI_REVISION = 0
+
+
+def check_ai_revision(revision):
+    if revision != AI_REVISION:
+        raise Problem('AI 设置已更改，请重新操作。', 409)
+
 
 AI_PROFILE_FIELDS = ('id', 'name', 'provider', 'base', 'models', 'model_names')
 
@@ -1047,14 +1022,16 @@ def ai_state():
         return {'services':profiles,'defaults':doc['defaults'],'providers':ai_services.PROVIDERS}
 
 def sync_active_ai(doc=None):
-    global KEY,PROVIDER,VERIFIED
-    if doc is not None:
-        doc=public_ai_document(doc)
-        write_json(CONFIG,doc)
-    cfg=active_ai()
-    KEY=cfg['key'];PROVIDER={'base_url':cfg['base'],'model':cfg['model']};VERIFIED=cfg['connected']
-    if doc is not None:
-        doc.update(PROVIDER);write_json(CONFIG,doc)
+    global KEY,PROVIDER,VERIFIED,AI_REVISION
+    with LOCK:
+        AI_REVISION += 1
+        if doc is not None:
+            doc=public_ai_document(doc)
+            write_json(CONFIG,doc)
+        cfg=active_ai()
+        KEY=cfg['key'];PROVIDER={'base_url':cfg['base'],'model':cfg['model']};VERIFIED=cfg['connected']
+        if doc is not None:
+            doc.update(PROVIDER);write_json(CONFIG,doc)
 
 def ai_draft(data,require_model=True):
     doc=ai_document();ident=data.get('id') or ''
@@ -1077,17 +1054,19 @@ def ai_draft(data,require_model=True):
 
 def ai_route(path,data):
     if path=='/api/ai/models':
-        cfg,_=ai_draft(data,False)
+        with LOCK:
+            cfg,_=ai_draft(data,False)
         try:models=ai_services.list_models(cfg)
         except ai_services.AIServiceError as e:raise Problem(str(e),502) from None
         return {'models':list(models),'model_names':models.names}
     if path in ('/api/ai/test','/api/ai/save'):
-        cfg,old=ai_draft(data)
-        models=data.get('models') or [cfg['model']]
-        if not isinstance(models,list) or len(models)>100 or any(not isinstance(m,str) or not m.strip() or len(m)>200 for m in models):raise Problem('请启用 1 至 100 个有效模型。')
-        models=list(dict.fromkeys(m.strip() for m in models))
-        if cfg['model'] not in models:raise Problem('所选模型未启用。')
         with LOCK:
+            revision = AI_REVISION
+            cfg,old=ai_draft(data)
+            models=data.get('models') or [cfg['model']]
+            if not isinstance(models,list) or len(models)>100 or any(not isinstance(m,str) or not m.strip() or len(m)>200 for m in models):raise Problem('请启用 1 至 100 个有效模型。')
+            models=list(dict.fromkeys(m.strip() for m in models))
+            if cfg['model'] not in models:raise Problem('所选模型未启用。')
             doc=ai_document()
             if old:
                 for scope,choice in doc['defaults'].items():
@@ -1095,13 +1074,17 @@ def ai_route(path,data):
                         raise Problem('请先更换默认模型，再停用它。')
         try:ai_services.chat_messages(cfg,[{'role':'user','content':'Reply only: OK'}],max_tokens=128)
         except ai_services.AIServiceError as e:raise Problem(str(e),502) from None
-        if path=='/api/ai/test':return {'ok':True,'model':cfg['model']}
+        if path=='/api/ai/test':
+            with LOCK:
+                check_ai_revision(revision)
+                return {'ok':True,'model':cfg['model']}
         name=clean_text(data.get('name') or ai_services.PROVIDERS[cfg['provider']]['name'],60)
         names=data.get('model_names',{})
         if not isinstance(names,dict):raise Problem('模型名称格式无效。')
         profile={'id':old['id'] if old else uid(),'name':name,'provider':cfg['provider'],'base':cfg['base'],
                  'models':models,'model_names':{m:clean_text(names.get(m),200) for m in models if names.get(m)}}
         with LOCK:
+            check_ai_revision(revision)
             doc=ai_document()
             if not old and len(doc['services'])>=20:raise Problem('最多保存 20 个 AI 服务。')
             previous=ai_memory().get(profile['id'],{})
@@ -1123,10 +1106,12 @@ def ai_route(path,data):
                 doc['defaults'][scope]=None;sync_active_ai(doc);return ai_state()
             profile=next((p for p in doc['services'] if p['id']==data.get('id')),None)
             if not profile or data.get('model') not in profile['models']:raise Problem('请选择已启用的模型。')
+            revision = AI_REVISION
             cfg={**profile,'key':ai_memory().get(profile['id'],{}).get('key',''),'model':data['model']}
         try:ai_services.chat_messages(cfg,[{'role':'user','content':'Reply only: OK'}],max_tokens=128)
         except ai_services.AIServiceError as e:raise Problem(str(e),502) from None
         with LOCK:
+            check_ai_revision(revision)
             doc=ai_document();ai_memory()[profile['id']]['verified'].add(cfg['model'])
             doc['defaults'][scope]={'id':profile['id'],'model':cfg['model']};sync_active_ai(doc)
         return ai_state()
@@ -1137,7 +1122,10 @@ def ai_route(path,data):
             if path.endswith('/remove'):
                 if any(c and c['id']==ident for c in doc['defaults'].values()):raise Problem('请先更换使用此服务的默认模型，再移除服务。')
                 doc['services']=[p for p in doc['services'] if p['id']!=ident]
-            ai_memory()[ident]={'key':'','verified':set()};sync_active_ai(doc)
+                ai_memory().pop(ident, None)
+            else:
+                ai_memory()[ident]={'key':'','verified':set()}
+            sync_active_ai(doc)
         return ai_state()
     raise Problem('接口不存在。',404)
 
@@ -1151,8 +1139,8 @@ def route_post(path, data):
             return (reading_tools.pronounce if path.endswith('/pronounce') else reading_tools.translate)(data)
         except reading_tools.ReadingError as error:
             raise Problem(str(error)) from None
-    if path == '/api/workspace/profile':return save_workspace_profile(data)
-    global KEY, PROVIDER, VERIFIED
+    if path in ('/api/profile', '/api/workspace/profile'):return save_workspace_profile(data)
+    global KEY, PROVIDER, VERIFIED, AI_REVISION
     details_match=re.fullmatch(r'/api/library/([\w-]+)/details',path)
     if details_match:return details_store().save(details_match[1],data)
     if path=='/api/library/manage':return file_store().manage(data)
@@ -1183,16 +1171,17 @@ def route_post(path, data):
                 KEY = ''
             PROVIDER = {'base_url': base, 'model': model}
             VERIFIED = False
+            AI_REVISION += 1
             ai_memory().pop('legacy',None)
             write_json(CONFIG, PROVIDER)
             return {**PROVIDER, 'connected': VERIFIED, 'has_key': bool(KEY)}
     if path == '/api/test':
         with LOCK:
-            tested_provider, tested_key = PROVIDER, KEY
+            revision = AI_REVISION
         ask([{'role': 'user', 'content': '仅回复：连接成功。'}])
         with LOCK:
-            if tested_provider is not PROVIDER or tested_key != KEY:
-                raise Problem('AI 设置已更改，请重新测试连接。',409)
+            check_ai_revision(revision)
+            AI_REVISION += 1
             VERIFIED = True
             ai_memory().setdefault('legacy',{'key':KEY,'verified':set()})['verified'].add(PROVIDER['model'])
             return {'ok': True}
@@ -1246,6 +1235,7 @@ def route_post(path, data):
     with course_lock(cid):
         c = get_course(cid)
         if action == 'outline':
+            check_etag(data, c['etag'])
             if c['status'] != 'planning':
                 raise Problem('开始学习后暂不支持重排学习块。')
             blocks = data.get('blocks', [])
@@ -1337,17 +1327,12 @@ def academic_store():
 
 
 def state():
-    courses = []
-    for path in (VAULT / '课程').glob('*/course.json'):
-        try:
-            courses.append(read_json(vault_path(path)))
-        except (ValueError, OSError):
-            continue
+    courses = course_records()
     courses.sort(key=lambda c: c['updated_at'], reverse=True)
     return {'courses': courses, 'settings': {**PROVIDER, 'connected': active_ai()['connected'], 'translation_connected':active_ai('translation')['connected'], 'has_key': bool(active_ai()['key'])}, 'vault': str(VAULT), 'method': METHOD, 'resources': library_items(courses), 'semester_context': background_context(),'academic_settings':academic_store().document(courses),'units':unit_store().index()['items'],'tag_catalog':unit_store().catalog()}
 
 
-def workspace_profile():
+def workspace_profile(with_etag=False):
     profile = {'id': 'local', 'name': '', 'avatar': ''}
     legacy_db = Path(os.environ.get('STUDY_ACCOUNTS', CONFIG.parent)) / 'accounts.db'
     if legacy_db.is_file():
@@ -1367,6 +1352,8 @@ def workspace_profile():
                     profile[field] = saved[field]
         except (ValueError, OSError, AttributeError):
             pass
+    if with_etag:
+        profile['etag'] = content_etag(profile)
     return profile
 
 
@@ -1376,8 +1363,10 @@ def save_workspace_profile(data):
     if not isinstance(avatar, str) or len(avatar) > 2800000 or (avatar and not re.fullmatch(r'data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+', avatar)):
         raise Problem('头像格式无效或超过 2 MB。')
     with LOCK:
+        if 'etag' in data:
+            check_etag(data, workspace_profile(with_etag=True)['etag'])
         write_json(CONFIG.with_name('workspace-profile.json'), {'name': name, 'avatar': avatar})
-        return {'user': workspace_profile()}
+        return {'user': workspace_profile(with_etag=True)}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1427,17 +1416,23 @@ class Handler(BaseHTTPRequestHandler):
             path = unquote(urlparse(self.path).path)
             if path.startswith('/api/'):
                 self.verify_api_origin()
-            if path == '/api/workspace':
-                return self.respond({'user': workspace_profile()})
+            if path in ('/api/profile', '/api/workspace/profile', '/api/workspace'):
+                return self.respond({'user': workspace_profile(with_etag=True)})
             if path == '/api/ai':
                 return self.respond(ai_state())
             if path == '/api/state':
-                return self.respond({**state(), 'user': workspace_profile()})
+                return self.respond({**state(), 'user': workspace_profile(with_etag=True)})
             if path=='/api/preparation':return self.respond(preparation.Preparation(globals()).view())
             prep_file=re.fullmatch(r'/api/preparation/files/([a-f0-9]{64})',path)
             if prep_file:
                 resource,filename=preparation.Preparation(globals()).file(prep_file[1])
-                return self.respond(resource.read_bytes(),content_type=mimetypes.guess_type(filename)[0] or 'application/octet-stream',filename=filename)
+                raw=vault_path(resource).read_bytes()
+                suffix=Path(filename).suffix.lower()
+                mime=academic_import.image_mime(raw)
+                if not mime and suffix=='.pdf' and raw.startswith(b'%PDF-'):mime='application/pdf'
+                if not mime and suffix in ('.txt','.md','.json','.yaml','.yml'):mime='text/plain'
+                if not mime and suffix in ('.docx','.pptx'):mime=mimetypes.guess_type(filename)[0]
+                return self.respond(raw,content_type=mime or 'application/octet-stream',filename=filename)
             if path=='/api/calendar':
                 document=calendar_store.Calendar(globals()).document()
                 return self.respond({**document,'course_choices':calendar_store.imported_courses(document)})
@@ -1568,133 +1563,11 @@ class Handler(BaseHTTPRequestHandler):
             self.respond({'error': '操作未完成，原有学习记录仍保留。请重试或检查本地文件。'}, 500)
 
 
-DEMO_LESSONS = [
-    '''### 从“谁与谁有关”开始
-
-假设我们有一个小集合 $A=\\{1,2,3\\}$。现在想记录其中哪些数之间满足“小于”。
-
-我们可以把每一对符合条件的数写下来：
-
-$$R=\\{(1,2),(1,3),(2,3)\\}$$
-
-这就是一个**关系**：把满足某种条件的有序对收集到一起。
-
-### 先有候选，再选出关系
-
-笛卡尔积 $A\\times A$ 列出了所有可能的有序对，共 $3\\times3=9$ 个。关系 $R$ 从里面选出我们关心的那些对。
-
-> **关系的定义**：从集合 $A$ 到集合 $B$ 的关系，是 $A\\times B$ 的一个子集。
-
-| 有序对 | 是否属于“小于”关系 | 原因 |
-| --- | --- | --- |
-| $(1,2)$ | 是 | $1<2$ |
-| $(2,1)$ | 否 | $2>1$ |
-| $(2,2)$ | 否 | 一个数不小于它自己 |
-
-### 为什么顺序很重要？
-
-$(1,2)$ 和 $(2,1)$ 是不同的有序对。“1 小于 2”成立，不意味着“2 小于 1”成立。
-
-你也可以画一支箭头：$1\\rightarrow2$。箭头的起点是第一个元素，终点是第二个元素。
-
-**试着想一想**：如果条件换成“小于等于”，上面的关系会多出哪些有序对？
-''',
-    '''### 用三个问题观察一个关系
-
-关系可以满足一些常见性质。它们是分别检查的条件，并不互相排斥。
-
-### 自反：每个元素都与自己有关吗？
-
-对所有 $a\\in A$，都有 $(a,a)\\in R$，就称关系自反。
-
-“小于等于”是自反的，因为 $a\\le a$。“小于”不是自反的，因为 $a<a$ 不成立。
-
-### 对称：箭头可以反过来吗？
-
-如果 $(a,b)\\in R$，就一定有 $(b,a)\\in R$，称为对称。
-
-补充例子：“与某人同岁”是对称的。小于关系不对称，$1<2$ 并不能反过来。
-
-### 传递：两段关系能接起来吗？
-
-$$aRb\\;\\text{且}\\;bRc\\quad\\Rightarrow\\quad aRc$$
-
-例如 $1<2$ 且 $2<3$，可以推出 $1<3$，所以“小于”是传递关系。
-
-> 检查性质时看的是**所有相关元素**。一个例子能推翻性质，但一个成立的例子通常不能证明整个关系具有该性质。
-
-**试着判断**：“是朋友”一定具有传递性吗？
-''',
-    '''### 函数给每个输入一个确定的结果
-
-考虑 $A=\\{1,2,3\\}$ 和 $B=\\{a,b,c\\}$。下面这个关系可以是函数：
-
-$$f=\\{(1,a),(2,b),(3,b)\\}$$
-
-每个输入都有一个输出，且只有一个。
-
-### 两个条件，缺一不可
-
-1. **每个输入都有输出**：不能把定义域中的元素漏掉。
-2. **每个输入只有一个输出**：不能让同一个输入同时指向两个不同结果。
-
-不同输入可以得到相同输出。上面的 $2$ 和 $3$ 都指向 $b$，这仍然是函数。
-
-### 单射与满射
-
-- **单射**：不同输入得到不同输出。上面的函数不是单射。
-- **满射**：陪域里的每个元素都被某个输入命中。上面的 $c$ 没有被命中，所以不是满射。
-- 同时单射且满射，就是**双射**。
-
-> 定义域、陪域和对应规则要一起看。改变陪域，可能改变函数是否满射。
-''',
-    '''### 复合：把一个结果交给下一个函数
-
-设 $f(x)=x+1$，$g(x)=2x$。
-
-$$ (g\\circ f)(x)=g(f(x))=2(x+1)=2x+2 $$
-
-从右往左看：先做 $f$，再做 $g$。
-
-### 交换顺序会怎样？
-
-$$ (f\\circ g)(x)=f(g(x))=2x+1 $$
-
-令 $x=3$：先加一再乘二得到 $8$；先乘二再加一得到 $7$。所以函数复合一般不满足交换律。
-
-### 回到整张地图
-
-关系描述“哪些元素有关”；函数给每个输入一个确定输出；复合把这些对应过程连接起来。
-
-关系也可以复合：若 $aRb$ 且 $bSc$，则 $a(S\\circ R)c$。函数复合可以放在这个更大的框架中理解。
-
-**检查自己**：如果 $f$ 的输出不在 $g$ 的定义域中，$g(f(x))$ 还能正常定义吗？
-'''
-]
-DEMO_ANSWERS = [
-    '可以把关系想成一张“允许连接”的清单。$A\\times B$ 是所有候选连接，$R$ 只是我们选中的部分。比如 $A=\\{1,2\\}$，小于等于关系是 $\\{(1,1),(1,2),(2,2)\\}$。它包含自己到自己的连接，但不会包含 $(2,1)$。',
-    '“是朋友”不一定传递：甲和乙是朋友，乙和丙是朋友，不能保证甲和丙是朋友。只要找到这样一个反例，就能否定这个具体关系的传递性。',
-    '“每个输入恰好一个输出”约束的是输入。两个输入落在同一个输出上并不违反函数定义，它只说明这个函数不是单射。',
-    '复合记号从右向左执行。代入 $x=3$：$g(f(3))=g(4)=8$，但 $f(g(3))=f(6)=7$。先后顺序影响结果。'
-]
-DEMO_SUMMARIES = [
-    '关系 $R$ 是笛卡尔积 $A\\times B$ 的子集，元素是有序对。\n\n例如 $A=\\{1,2,3\\}$ 上的“小于”关系为 $R=\\{(1,2),(1,3),(2,3)\\}$。$(1,2)$ 与 $(2,1)$ 不同，顺序决定含义。\n\n笛卡尔积列出所有可能，关系选出满足条件的部分。',
-    '- **自反**：每个元素都与自己有关，即 $aRa$。\n- **对称**：$aRb$ 蕴含 $bRa$。\n- **传递**：$aRb$ 且 $bRc$ 蕴含 $aRc$。\n\n性质需要对所有相关元素成立。找到一个反例即可否定，但单个正例通常不足以证明。',
-    '函数是一种关系：定义域中每个输入都恰好对应一个输出。不同输入可以得到相同输出。\n\n**单射**要求不同输入得到不同输出；**满射**要求覆盖整个陪域；**双射**同时满足二者。判断满射时必须明确陪域。',
-    '复合 $(g\\circ f)(x)=g(f(x))$：先执行 $f$，再执行 $g$。\n\n若 $f(x)=x+1$、$g(x)=2x$，则 $(g\\circ f)(x)=2x+2$，而 $(f\\circ g)(x)=2x+1$。顺序不能随意交换；前一个函数的输出需要落在后一个函数的定义域内。'
-]
-
-
 def seed_demo(force=False):
     cid = uid() if force else 'demo-relations'
     if folder(cid, 'course.json').exists():
         return get_course(cid)
-    specs = [
-        ('什么是关系', '从有序对出发，看懂集合之间的连接。', ['有序对', '笛卡尔积', '关系的表示']),
-        ('关系的三个性质', '用具体例子理解自反、对称和传递。', ['自反性', '对称性', '传递性']),
-        ('从关系到函数', '弄清函数的条件，以及单射与满射。', ['函数的定义', '单射与满射', '双射']),
-        ('把关系连接起来', '理解复合的顺序，串起整章知识。', ['函数复合', '顺序与结果', '整体回顾'])]
-    blocks = [{'id': uid(), 'title': t, 'description': d, 'points': p, 'demo_index': i} for i, (t, d, p) in enumerate(specs)]
+    blocks = [{'id': uid(), 'title': t, 'description': d, 'points': p, 'demo_index': i} for i, (t, d, p) in enumerate(DEMO_BLOCKS)]
     c = {'id': cid, 'title': '关系与函数', 'overview': '这一章研究元素之间如何建立联系。我们会从一对数字的关系出发，认识关系的性质，再理解函数和复合，把零散定义连成一条清楚的思路。',
          'blocks': blocks, 'method': METHOD, 'source_name': '离散数学 · 示例课件.md', 'source_file': 'source.md',
          'demo': True, 'status': 'planning', 'active': blocks[0]['id'], 'completed': [], 'session': uid(),
@@ -1733,6 +1606,7 @@ def initialize():
             pass
     seed_demo()
     ensure_library_folders()
+    file_store().reconcile()
 
 
 if __name__ == '__main__':
