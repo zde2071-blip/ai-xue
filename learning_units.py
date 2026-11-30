@@ -83,6 +83,10 @@ class Units:
         return result
     def index(self):return {'items':[self.item(c) for c in self.call('course_records')],'catalog':self.catalog()}
     def update_tags(self,c,data):
+        # The route holds course_lock(cid) before this shared library/catalog transaction.
+        with self.h['LOCK']:
+            return self._update_tags(c,data)
+    def _update_tags(self,c,data):
         current=self.item(c)
         if data.get('etag') and data['etag']!=current['tags_etag']:raise self.h['Problem']('标签已被其他页面修改，请重新打开详情。',409)
         try:tags=clean_tags(data.get('tags'),self.h['material_metadata'].normalize_fields)
@@ -124,7 +128,7 @@ class Units:
         return {'block_id':hint if hint in ids else blocks[0]['id'] if blocks else c['active'],'status':'unlocated','method':'unresolved'}
     def move_annotation(self,c,thread_id,data):
         bid=self.call('valid_id',data.get('block_id'));self.call('get_block',c,bid)
-        path=self.call('folder',c['id'])/'旁注'/(self.call('valid_id',thread_id)+'.json')
+        path=self.call('folder',c['id'],'旁注',self.call('valid_id',thread_id)+'.json')
         if not path.exists():raise self.h['Problem']('没有找到这条追问。',404)
         thread=self.call('read_json',path);thread.update(block_id=bid,anchor_status='located',anchor_method='manual',updated_at=self.call('now'))
         self.call('write_json',path,thread)

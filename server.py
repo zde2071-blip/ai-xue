@@ -88,8 +88,19 @@ def valid_id(value):
     return value
 
 
-def folder(cid):
-    return VAULT / '课程' / valid_id(cid)
+def vault_path(path):
+    resolved = path.resolve()
+    root = VAULT.resolve()
+    if resolved == root or not resolved.is_relative_to(root):
+        raise Problem('资料路径无效，必须位于知识库内。', 403)
+    return resolved
+
+
+def folder(cid, *parts):
+    directory = VAULT / '课程' / valid_id(cid)
+    resolved = vault_path(directory.joinpath(*parts))
+    # Library indexing needs the lexical course directory relative to VAULT.
+    return resolved if parts else directory
 
 
 def course_lock(cid):
@@ -98,7 +109,7 @@ def course_lock(cid):
 
 
 def get_course(cid):
-    path = folder(cid) / 'course.json'
+    path = folder(cid, 'course.json')
     if not path.exists():
         raise Problem('没有找到这门课程。', 404)
     return read_json(path)
@@ -106,7 +117,7 @@ def get_course(cid):
 
 def save_course(c):
     c['updated_at'] = now()
-    write_json(folder(c['id']) / 'course.json', c)
+    write_json(folder(c['id'], 'course.json'), c)
 
 
 def get_block(c, bid):
@@ -306,10 +317,10 @@ def import_course(data, source_item=None):
     if source_item:
         c.update(source_ref=True,origin_material_id=source_item['id'])
     else:
-        src = folder(cid) / '原始资料'
+        src = folder(cid, '原始资料')
         src.mkdir(parents=True)
-        (src / c['source_file']).write_bytes(raw)
-        write_text(src / '提取文本.md', text)
+        vault_path(src / c['source_file']).write_bytes(raw)
+        write_text(vault_path(src / '提取文本.md'), text)
     save_course(c)
     ensure_library_folders([c])
     return c
@@ -321,7 +332,7 @@ def conversation(c):
         {'id': 'source', 'role': 'user', 'kind': 'source', 'content': c['source_name']},
         {'id': 'overview', 'role': 'assistant', 'kind': 'overview', 'content': c['overview'] + '\n\n' + '\n'.join(f'{i + 1}. **{b["title"]}** — {b["description"]}' for i, b in enumerate(c['blocks']))}
     ]
-    path = folder(c['id']) / '对话' / '学习对话.json'
+    path = folder(c['id'], '对话', '学习对话.json')
     if path.exists():
         messages = read_json(path)
     else:
@@ -329,7 +340,7 @@ def conversation(c):
         messages = []
         threads = list_discussions(c['id'])
         for block in c['blocks']:
-            lesson = folder(c['id']) / '讲解' / (block['id'] + '.md')
+            lesson = folder(c['id'], '讲解', block['id'] + '.md')
             if not lesson.exists():
                 continue
             messages.append({'id': 'lesson-' + block['id'], 'role': 'assistant', 'kind': 'lesson', 'block_id': block['id'], 'content': lesson.read_text(encoding='utf-8')})
@@ -339,7 +350,7 @@ def conversation(c):
     # Lessons are ordinary files and can be edited by external agents.
     for m in messages:
         if m.get('kind') == 'lesson':
-            path = folder(c['id']) / '讲解' / (valid_id(m['block_id']) + '.md')
+            path = folder(c['id'], '讲解', valid_id(m['block_id']) + '.md')
             if path.exists():
                 m['content'] = path.read_text(encoding='utf-8')
     return opening + messages
@@ -347,13 +358,12 @@ def conversation(c):
 
 def save_conversation(c, messages):
     messages = [m for m in messages if m.get('kind') not in ('source', 'overview')]
-    directory = folder(c['id']) / '对话'
-    write_json(directory / '学习对话.json', messages)
+    write_json(folder(c['id'], '对话', '学习对话.json'), messages)
     # A readable companion for external agents; main notes are still separate.
     lines = ['# ' + c['title'] + ' · 学习对话', '']
     for m in messages:
         lines += ['## ' + ('我' if m['role'] == 'user' else 'AI'), '', m['content'], '']
-    write_text(directory / '学习对话.md', '\n'.join(lines))
+    write_text(folder(c['id'], '对话', '学习对话.md'), '\n'.join(lines))
 
 
 def dialogue_context(messages, limit=24):
@@ -379,7 +389,7 @@ def plan_chat(c, data):
 def get_lesson(c, bid):
     block = get_block(c, bid)
     history = conversation(c)
-    path = folder(c['id']) / '讲解' / (bid + '.md')
+    path = folder(c['id'], '讲解', bid + '.md')
     if path.exists():
         text = path.read_text(encoding='utf-8')
     elif c['demo']:
@@ -410,8 +420,8 @@ def get_lesson(c, bid):
 
 
 def list_discussions(cid):
-    paths = sorted((folder(cid) / '旁注').glob('*.json'))
-    return [read_json(p) for p in paths]
+    paths = sorted(folder(cid, '旁注').glob('*.json'))
+    return [read_json(vault_path(p)) for p in paths]
 
 
 def chat(c, data):
@@ -434,7 +444,7 @@ def chat(c, data):
         if existing:
             data = {**data, 'thread_id': existing['id']}
     thread_id = valid_id(data['thread_id']) if data.get('thread_id') else uid()
-    path = folder(c['id']) / '旁注' / (thread_id + '.json')
+    path = folder(c['id'], '旁注', thread_id + '.json')
     if path.exists():
         thread = read_json(path)
         if thread['block_id'] != bid:
@@ -442,7 +452,7 @@ def chat(c, data):
     else:
         thread = {'id': thread_id, 'block_id': bid, 'quote': clean_text(data.get('quote'), 4000),
                   'title': question[:100], 'messages': [], 'created_at': now(), 'session': c['session'], 'channel': 'learning' if in_learning else 'annotation','anchor_status':anchor['status'],'anchor_method':anchor['method'],'note_id':data.get('note_id')}
-    lesson_path = folder(c['id']) / '讲解' / (bid + '.md')
+    lesson_path = folder(c['id'], '讲解', bid + '.md')
     if not lesson_path.exists() and not data.get('auto_anchor') and not in_learning:
         raise Problem('请先打开这个学习块。')
     lesson = lesson_path.read_text(encoding='utf-8') if lesson_path.exists() else block['title']+'\n'+block['description']+'\n'+'、'.join(block.get('points',[]))
@@ -490,7 +500,7 @@ def finish(c, data):
     if not covered:
         raise Problem('先学习一个知识块，再结束本次学习。')
     threads = [t for t in list_discussions(c['id']) if t['session'] == c['session']]
-    lessons = {b['id']: (folder(c['id']) / '讲解' / (b['id'] + '.md')).read_text(encoding='utf-8') for b in covered}
+    lessons = {b['id']: folder(c['id'], '讲解', b['id'] + '.md').read_text(encoding='utf-8') for b in covered}
     summaries, annotations = {}, {}
     if c['demo'] and not KEY:
         summaries = {b['id']: c.get('demo_summaries',{}).get(b['id']) or DEMO_SUMMARIES[b.get('demo_index', c['blocks'].index(b))] for b in covered}
@@ -519,9 +529,9 @@ def finish(c, data):
                   '' if b['id'] in c['completed'] else '> 进度：已阅读，尚未确认学完。\n', summary, '']
     for t in threads:
         t['summary'] = annotations.get(t['id']) or '这条讨论已留档，展开查看原始问答。'
-        write_json(folder(c['id']) / '旁注' / (t['id'] + '.json'), t)
+        write_json(folder(c['id'], '旁注', t['id'] + '.json'), t)
     content = '\n'.join(lines)
-    write_text(folder(c['id']) / '笔记' / (note_id + '.md'), content)
+    write_text(folder(c['id'], '笔记', note_id + '.md'), content)
     meta = {'id': note_id, 'title': title, 'created_at': now(), 'session': c['session'],
             'block_ids': [b['id'] for b in covered], 'thread_ids': [t['id'] for t in threads]}
     c['notes'].append(meta)
@@ -535,7 +545,7 @@ def get_note(cid, nid):
     meta = next((n for n in c['notes'] if n['id'] == valid_id(nid)), None)
     if not meta:
         raise Problem('没有找到这篇笔记。', 404)
-    path = folder(cid) / '笔记' / (nid + '.md')
+    path = folder(cid, '笔记', nid + '.md')
     text = path.read_text(encoding='utf-8')
     resource=find_library_item('note-'+cid+'-'+nid)
     return {**meta, 'course_id': cid, 'course_title': c['title'], 'content': text,
@@ -558,7 +568,7 @@ def course_records():
     result = []
     for path in (VAULT / '课程').glob('*/course.json'):
         try:
-            result.append(read_json(path))
+            result.append(read_json(vault_path(path)))
         except (ValueError, OSError):
             continue
     return result
@@ -575,10 +585,7 @@ def library_index():
 
 
 def library_path(relative):
-    path = (VAULT / relative).resolve()
-    if not path.is_relative_to(VAULT.resolve()) or path == VAULT.resolve():
-        raise Problem('资料路径无效。', 403)
-    return path
+    return vault_path(VAULT / relative)
 
 
 def ensure_library_folders(courses=None):
@@ -975,6 +982,28 @@ def upload_background(data):
 # Service metadata is portable JSON; keys and verification state are scoped to this process/config.
 AI_MEMORY = {}
 
+AI_PROFILE_FIELDS = ('id', 'name', 'provider', 'base', 'models', 'model_names')
+
+
+def public_profile(profile):
+    return {field: profile[field] for field in AI_PROFILE_FIELDS if field in profile}
+
+
+def public_ai_document(doc):
+    result = {field: doc[field] for field in ('base_url', 'model') if field in doc}
+    result['services'] = [public_profile(profile) for profile in doc['services']]
+    defaults = doc.get('defaults', {})
+    result['defaults'] = {
+        scope: {field: choice[field] for field in ('id', 'model') if field in choice} if choice else None
+        for scope, choice in defaults.items() if scope in ('learning', 'translation')
+    }
+    return result
+
+
+def same_endpoint(profile, provider, base):
+    return profile and profile['provider'] == provider and profile['base'].rstrip('/') == base.rstrip('/')
+
+
 def ai_document():
     try:
         doc = read_json(CONFIG) if CONFIG.exists() else {}
@@ -990,7 +1019,7 @@ def ai_document():
     memory = AI_MEMORY.setdefault(str(CONFIG.resolve()), {})
     if any(p['id']=='legacy' for p in doc['services']) and 'legacy' not in memory:
         memory['legacy']={'key':KEY,'verified':set([PROVIDER['model']]) if VERIFIED and KEY else set()}
-    return doc
+    return public_ai_document(doc)
 
 def ai_memory():
     return AI_MEMORY.setdefault(str(CONFIG.resolve()), {})
@@ -1013,13 +1042,15 @@ def ai_state():
         doc=ai_document();memory=ai_memory();profiles=[]
         for p in doc['services']:
             secret=memory.get(p['id'],{})
-            profiles.append({**p,'has_key':bool(secret.get('key')),'verified_models':sorted(secret.get('verified',set())),
+            profiles.append({**public_profile(p),'has_key':bool(secret.get('key')),'verified_models':sorted(secret.get('verified',set())),
                              'connected':bool(secret.get('key')) and bool(secret.get('verified'))})
         return {'services':profiles,'defaults':doc['defaults'],'providers':ai_services.PROVIDERS}
 
 def sync_active_ai(doc=None):
     global KEY,PROVIDER,VERIFIED
-    if doc is not None:write_json(CONFIG,doc)
+    if doc is not None:
+        doc=public_ai_document(doc)
+        write_json(CONFIG,doc)
     cfg=active_ai()
     KEY=cfg['key'];PROVIDER={'base_url':cfg['base'],'model':cfg['model']};VERIFIED=cfg['connected']
     if doc is not None:
@@ -1037,7 +1068,7 @@ def ai_draft(data,require_model=True):
         raise Problem('请填写 API 基础地址，不包含 /chat/completions、/messages 或 /models。')
     raw_key=data.get('key')
     if raw_key is not None and (not isinstance(raw_key,str) or len(raw_key)>8192):raise Problem('API Key 格式无效。')
-    same=old and old['provider']==provider and old['base'].rstrip('/')==base
+    same=same_endpoint(old,provider,base)
     key=raw_key.strip() if isinstance(raw_key,str) and raw_key.strip() else ai_memory().get(ident,{}).get('key','') if same else ''
     cfg={'provider':provider,'base':base,'key':key,'model':clean_text(data.get('model'),200)}
     try:ai_services.validate(cfg,model=require_model)
@@ -1128,8 +1159,6 @@ def route_post(path, data):
     if path=='/api/trash/restore':return file_store().restore(data)
     if path.startswith('/api/ai/'):
         return ai_route(path,data)
-    if path == '/api/settings' and ai_document()['services'] and any(p['id']!='legacy' for p in ai_document()['services']):
-        raise Problem('请从个人设置管理 AI 服务。',409)
     if path == '/api/settings':
         base = clean_text(data.get('base_url'), 500).rstrip('/')
         parsed = urlparse(base)
@@ -1140,20 +1169,33 @@ def route_post(path, data):
         model = clean_text(data.get('model'), 150)
         if not model:
             raise Problem('请输入模型名称。')
-        if data.get('clear_key'):
-            KEY = ''
-        elif data.get('key'):
-            KEY = clean_text(data['key'], 2000)
-        PROVIDER = {'base_url': base, 'model': model}
-        VERIFIED = False
-        ai_memory().pop('legacy',None)
-        write_json(CONFIG, PROVIDER)
-        return {**PROVIDER, 'connected': VERIFIED, 'has_key': bool(KEY)}
+        with LOCK:
+            profiles = ai_document()['services']
+            if any(p['id'] != 'legacy' for p in profiles):
+                raise Problem('请从个人设置管理 AI 服务。',409)
+            provider = ai_services.infer_provider(base)
+            old = profiles[0] if profiles else None
+            if data.get('clear_key'):
+                KEY = ''
+            elif data.get('key'):
+                KEY = clean_text(data['key'], 2000)
+            elif not same_endpoint(old, provider, base) or PROVIDER['base_url'].rstrip('/') != base:
+                KEY = ''
+            PROVIDER = {'base_url': base, 'model': model}
+            VERIFIED = False
+            ai_memory().pop('legacy',None)
+            write_json(CONFIG, PROVIDER)
+            return {**PROVIDER, 'connected': VERIFIED, 'has_key': bool(KEY)}
     if path == '/api/test':
+        with LOCK:
+            tested_provider, tested_key = PROVIDER, KEY
         ask([{'role': 'user', 'content': '仅回复：连接成功。'}])
-        VERIFIED = True
-        ai_memory().setdefault('legacy',{'key':KEY,'verified':set()})['verified'].add(PROVIDER['model'])
-        return {'ok': True}
+        with LOCK:
+            if tested_provider is not PROVIDER or tested_key != KEY:
+                raise Problem('AI 设置已更改，请重新测试连接。',409)
+            VERIFIED = True
+            ai_memory().setdefault('legacy',{'key':KEY,'verified':set()})['verified'].add(PROVIDER['model'])
+            return {'ok': True}
     if path == '/api/library/recognize':return recognize_material(data)
     if path == '/api/context/upload':return upload_background(data)
     if path == '/api/academic-settings':return academic_store().save(data)
@@ -1170,10 +1212,14 @@ def route_post(path, data):
     if path == '/api/preparation/materials':return preparation.Preparation(globals()).save_materials(data)
     if path == '/api/calendar/import':return academic_import.Importer(globals()).recognize(data)
     if path == '/api/context/academic':
-        c=get_course(valid_id(data.get('course_id')));academic=academic_from_data(data)
-        if academic:c['academic']=academic
-        else:c.pop('academic',None)
-        save_course(c);return c
+        cid = valid_id(data.get('course_id'))
+        with course_lock(cid):
+            c = get_course(cid)
+            academic = academic_from_data(data)
+            if academic:c['academic']=academic
+            else:c.pop('academic',None)
+            save_course(c)
+            return c
     if path == '/api/library/upload':
         return upload_material(data)
     if path == '/api/library/metadata':
@@ -1224,7 +1270,7 @@ def route_post(path, data):
         if action == 'complete':
             bid = valid_id(data.get('block_id'))
             get_block(c, bid)
-            if not (folder(cid) / '讲解' / (bid + '.md')).exists():
+            if not folder(cid, '讲解', bid + '.md').exists():
                 raise Problem('请先阅读这个学习块。')
             if bid not in c['completed']:
                 c['completed'].append(bid)
@@ -1294,7 +1340,7 @@ def state():
     courses = []
     for path in (VAULT / '课程').glob('*/course.json'):
         try:
-            courses.append(read_json(path))
+            courses.append(read_json(vault_path(path)))
         except (ValueError, OSError):
             continue
     courses.sort(key=lambda c: c['updated_at'], reverse=True)
@@ -1399,7 +1445,7 @@ class Handler(BaseHTTPRequestHandler):
             reference_match=re.fullmatch(r'/api/academic-references/([a-f0-9]{64})',path)
             if reference_match:
                 resource,filename=academic_import.Importer(globals()).file(reference_match[1])
-                raw=resource.read_bytes()
+                raw=vault_path(resource).read_bytes()
                 suffix=Path(filename).suffix.lower()
                 mime=academic_import.image_mime(raw)
                 if not mime and suffix=='.pdf' and raw.startswith(b'%PDF-'):mime='application/pdf'
@@ -1467,7 +1513,7 @@ class Handler(BaseHTTPRequestHandler):
             if m:
                 c = get_course(m[1])
                 get_block(c, m[2])
-                lesson = (folder(m[1]) / '讲解' / (m[2] + '.md')).read_text(encoding='utf-8')
+                lesson = folder(m[1], '讲解', m[2] + '.md').read_text(encoding='utf-8')
                 return self.respond({'content': lesson})
             preview_match=re.fullmatch(r'/api/courses/([\w-]+)/source-preview(?:/pages/(\d+))?',path)
             if preview_match:
@@ -1641,7 +1687,7 @@ DEMO_SUMMARIES = [
 
 def seed_demo(force=False):
     cid = uid() if force else 'demo-relations'
-    if (folder(cid) / 'course.json').exists():
+    if folder(cid, 'course.json').exists():
         return get_course(cid)
     specs = [
         ('什么是关系', '从有序对出发，看懂集合之间的连接。', ['有序对', '笛卡尔积', '关系的表示']),
@@ -1653,7 +1699,7 @@ def seed_demo(force=False):
          'blocks': blocks, 'method': METHOD, 'source_name': '离散数学 · 示例课件.md', 'source_file': 'source.md',
          'demo': True, 'status': 'planning', 'active': blocks[0]['id'], 'completed': [], 'session': uid(),
          'session_blocks': [], 'notes': [], 'created_at': now()}
-    write_text(folder(cid) / '原始资料' / 'source.md', '# 关系与函数\n\n离线示例资料，用于体验学习流程。\n\n' + '\n\n'.join(DEMO_LESSONS))
+    write_text(folder(cid, '原始资料', 'source.md'), '# 关系与函数\n\n离线示例资料，用于体验学习流程。\n\n' + '\n\n'.join(DEMO_LESSONS))
     save_course(c)
     return c
 
@@ -1672,7 +1718,7 @@ def seed_unit_demo(kind='concepts'):
             text=f'### 题目\n\n{question}\n\n### 解析\n\n{intuition}\n\n{steps}\n\n### 答案\n\n**{answer}**'
             c['demo_lessons'][bid]=text;c['demo_summaries'][bid]=text;c['demo_answers'][bid]=intuition+'\n\n'+steps;source.extend([title,question,''])
         c['active']=c['blocks'][0]['id'];c['overview']='这份习题包含两道题：计算条件概率，以及判断事件独立性。逐题保留题干、解析与答案。'
-        write_text(folder(c['id'])/'原始资料'/c['source_file'],'\n'.join(source));write_text(folder(c['id'])/'原始资料'/'提取文本.md','\n'.join(source))
+        write_text(folder(c['id'], '原始资料', c['source_file']),'\n'.join(source));write_text(folder(c['id'], '原始资料', '提取文本.md'),'\n'.join(source))
     save_course(c);return c
 
 

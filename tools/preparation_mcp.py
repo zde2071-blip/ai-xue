@@ -5,7 +5,7 @@ import base64
 import json
 import mimetypes
 import sys
-from urllib.request import Request, urlopen
+from urllib.request import Request, HTTPRedirectHandler, build_opener
 from urllib.parse import urlparse
 
 SCHEMAS={
@@ -18,15 +18,24 @@ SCHEMAS={
  'save_analysis':('保存用户要求的备考分析，不修改考试日历。不得把课程占比当卷面分数；证据不明留空。scores 可含 children；每项注明 evidence 和 review。',{'exam_id':{'type':'string'},'etag':{'type':'string'},'analysis':{'type':'object','properties':{**{k:{'type':'string'} for k in ['time','location','requirements','total','strategy']},'scores':{'type':'array','items':{'type':'object'}}}}}),
  'save_practice':('保存作答、反馈和针对练习；提供已有练习 id 可更新反馈。',{'exam_id':{'type':'string'},'etag':{'type':'string'},'practice':{'type':'object','properties':{k:{'type':'string'} for k in ['id','question','answer','feedback','next']},'required':['question']}})
 }
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+
+class NoRedirect(HTTPRedirectHandler):
+ def redirect_request(self, req, fp, code, msg, headers, newurl):
+  return None
+
 class Bridge:
  def __init__(self,url):
   parsed=urlparse(url)
   if parsed.scheme!='http' or parsed.hostname not in ('127.0.0.1','localhost') or parsed.username or parsed.password or parsed.path not in ('','/') or parsed.query or parsed.fragment:raise ValueError('仅允许本机 AI 学服务地址。')
   self.url=url.rstrip('/')
+  self.opener=build_opener(NoRedirect())
  def api(self,path,data=None,binary=False):
   req=Request(self.url+path,data=json.dumps(data).encode() if data is not None else None,headers={'Content-Type':'application/json','X-Study-App':'1'})
-  with urlopen(req,timeout=120) as response:
-   raw=response.read();return (raw,response.headers.get_content_type()) if binary else json.loads(raw)
+  with self.opener.open(req,timeout=120) as response:
+   raw=response.read(MAX_RESPONSE_BYTES + 1)
+   if len(raw)>MAX_RESPONSE_BYTES:raise ValueError('响应超过 8 MB。')
+   return (raw,response.headers.get_content_type()) if binary else json.loads(raw)
  def call(self,name,args):
   if name not in SCHEMAS:raise ValueError('未知工具。')
   properties=SCHEMAS[name][1]
@@ -43,7 +52,6 @@ class Bridge:
    elif any(r['id']==key for r in exam.get('originals',[])):path='/api/academic-references/'+key
    else:path='/api/library/'+key+'/file'
    raw,mime=self.api(path,binary=True)
-   if len(raw)>8*1024*1024:raise ValueError('材料超过 8 MB，请使用原件路径读取。')
    if mime.startswith('text/') or material['filename'].endswith(('.md','.txt')):return {'filename':material['filename'],'text':raw.decode('utf-8-sig')}
    return {'filename':material['filename'],'mimeType':mime,'base64':base64.b64encode(raw).decode()}
   action={'select_notes':'notes','add_materials':'materials','save_analysis':'analysis','save_practice':'practice'}[name]
