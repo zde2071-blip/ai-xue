@@ -133,9 +133,6 @@ class Handler(BaseHTTPRequestHandler):
             path = unquote(urlparse(self.path).path)
             if path.startswith('/api/'):
                 self.verify_api_origin()
-            if path == '/api/search':
-                query = parse_qs(urlparse(self.path).query).get('q', [''])[0]
-                return self.respond(study_discovery.search(app, query))
             pack = re.fullmatch(r'/api/courses/([\w-]+)/study-pack', path)
             if pack:
                 with app.course_lock(pack[1]):

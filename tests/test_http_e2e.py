@@ -104,8 +104,8 @@ class HttpJourneys(unittest.TestCase):
         with patch.object(academic_import, 'MAX_ATTACHMENT_BYTES', 2):
             self.api('academic-references/' + ref['id'], status=413)
 
-    def test_global_search_and_study_pack(self):
-        from urllib.parse import quote, unquote
+    def test_study_pack(self):
+        from urllib.parse import unquote
         course = self.api('demo', {})
         prefix = 'courses/' + course['id'] + '/'
         block = {'block_id': course['active']}
@@ -122,13 +122,6 @@ class HttpJourneys(unittest.TestCase):
             {'course': 'MAT101', 'title': 'Quiz', 'date': '2026-12-05'}]})
         self.api('preparation/workspace', {'exam_id': view['exams'][0]['id'], 'etag': view['etag'],
                  'action': 'practice', 'practice': {'question': 'Test vectors?', 'feedback': 'Check direction'}})
-        self.assertEqual(self.api('search?q=%20')['results'], [])
-        hit, = self.api('search?q=' + quote(payload))['results']
-        self.assertEqual((hit['note_id'], hit['snippet']), (note['id'], payload))
-        self.assertEqual(self.api('search?q=direction')['results'][0]['kind'], 'exam')
-        first = self.api('search?q=' + quote(course['title']))['results'][0]
-        self.assertEqual((first['id'], first['kind']), (course['id'], 'course'))
-        self.api('search?q=x', status=403, Origin='https://example.com')
         conn = HTTPConnection('127.0.0.1', self.port)
         self.addCleanup(conn.close)
         conn.request('GET', '/api/' + prefix + 'study-pack')

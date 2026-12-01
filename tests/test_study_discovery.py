@@ -33,17 +33,6 @@ class DiscoveryTests(unittest.TestCase):
             with self.assertRaises(server.Problem) as limit:
                 discovery.read_vault(root, 'oversized', 5)
             self.assertEqual(limit.exception.status, 413)
-            with self.assertRaises(server.Problem):
-                discovery.search(server, 'x'*161)
-
-    def test_changed_note_is_visible_to_subsequent_queries(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            path = root / 'note.md'
-            path.write_text('before')
-            self.assertEqual(discovery.read_vault(root, path.name, 100, prefix=True), 'before')
-            path.write_text('after')
-            self.assertEqual(discovery.read_vault(root, path.name, 100, prefix=True), 'after')
 
     def test_pack_rejects_cumulative_overflow_and_linked_note(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(server, 'VAULT', Path(tmp)):

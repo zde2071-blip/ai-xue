@@ -250,8 +250,8 @@
    '<nav class="prep-tabs" aria-label="备考内容">'+tabs.map(([key,label])=>'<button type="button" data-prep="tab" data-tab="'+key+'" '+(tab===key?'aria-current="page"':'')+'>'+label+'</button>').join('')+
    '</nav><div class="prep-content">'+panel+'</div></section>';
  }
- function openExam(id,section='materials'){
-  examId=id;tab=section;paperSession=null;viewedAttempt='';questionIndex=0;starredOnly=false;render();
+ function openExam(id){
+  examId=id;tab='materials';paperSession=null;viewedAttempt='';questionIndex=0;starredOnly=false;render();
   if(id)document.querySelector('.prep-page')?.scrollTo(0,0);
   else requestAnimationFrame(focusCalendar);
  }
@@ -443,5 +443,5 @@
  });
  root.addEventListener('resize',()=>root.ExamCalendar.updateCurrentLine());
  setInterval(()=>root.ExamCalendar.updateCurrentLine(),60000);
- root.ExamPreparation={markup,openExam,enter(){semester=root.StudySchedule.manager()?.calendarView?.semester||'';openExam('');return load();},manualInCalendar(manager){dialog={mode:'manual',rows:[{course:'',title:''}],files:[],manager};drawDialog();}};
+ root.ExamPreparation={markup,enter(){semester=root.StudySchedule.manager()?.calendarView?.semester||'';openExam('');return load();},manualInCalendar(manager){dialog={mode:'manual',rows:[{course:'',title:''}],files:[],manager};drawDialog();}};
 })(typeof window==='undefined'?{}:window);
