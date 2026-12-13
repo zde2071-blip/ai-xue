@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-function installed(){const listeners=[];const ctx=vm.createContext({document:{querySelector:()=>({addEventListener(){}}),addEventListener:(n,f)=>listeners.push([n,f])},window:{addEventListener(){}},localStorage:{getItem:()=>null,setItem(){}},clearTimeout(){},marked:{parse:s=>s},DOMPurify:{sanitize:s=>s}});for(const n of ['unit-workspace.js','classified-navigation.js','review-focus.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../web',n),'utf8').replace(/\ninit\(\);\s*$/,''),ctx);vm.runInContext(`S.user={id:'test'};S.view='note';S.course={id:'c',title:'课件',notes:[{id:'n'}],blocks:[],highlights:[{id:'m',target:'n',style:'comment',quote:'原文',comment:'我的批注'}],tags:{}};S.resources=[{id:'source-c'}];S.note={id:'n',title:'测试笔记',content:'# 正文',discussions:[{id:'q',title:'我的追问'}]};render=()=>{};stopPronunciation=()=>{};`,ctx);return {ctx,listeners};}
+function installed(){const listeners=[];const ctx=vm.createContext({document:{querySelector:()=>({addEventListener(){}}),addEventListener:(n,f)=>listeners.push([n,f])},window:{addEventListener:(n,f)=>listeners.push(['window:'+n,f])},localStorage:{getItem:()=>null,setItem(){}},clearTimeout(){},marked:{parse:s=>s},DOMPurify:{sanitize:s=>s}});for(const n of ['unit-workspace.js','classified-navigation.js','review-focus.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../web',n),'utf8').replace(/\ninit\(\);\s*$/,''),ctx);vm.runInContext(`S.user={id:'test'};S.view='note';S.course={id:'c',title:'课件',notes:[{id:'n'}],blocks:[],highlights:[{id:'m',target:'n',style:'comment',quote:'原文',comment:'我的批注'}],tags:{}};S.resources=[{id:'source-c'}];S.note={id:'n',title:'测试笔记',content:'# 正文',discussions:[{id:'q',title:'我的追问'}]};render=()=>{};stopPronunciation=()=>{};`,ctx);return {ctx,listeners};}
 test('review shows only the current mode outside the menu',()=>{const {ctx}=installed();const html=vm.runInContext('header()',ctx);assert.match(vm.runInContext('readingToolbar()',ctx),/reading-toolbar/);assert.doesNotMatch(html,/aria-label="编辑"/);assert.equal((html.match(/data-action="review-mode"/g)||[]).length,1);assert.match(html,/aria-label="阅读"/);assert.match(html,/data-lucide="book-open"/);assert.doesNotMatch(html,/data-command="edit"|data-command="tools"/);assert(html.indexOf('aria-label="AI 对话"')<html.indexOf('data-action="review-mode"'));});
 test('mode switching hides tools and preserves failed-save drafts',async()=>{
  const {ctx,listeners}=installed();vm.runInContext('header();beginEditing=()=>{S.editing=true};saveEditingNote=async()=>false;',ctx);ctx.document.querySelector=()=>null;ctx.window.getSelection=()=>null;
@@ -30,3 +30,50 @@ test('learning continues to open its original question drawer',async()=>{const {
 
 test('review removes duplicate destinations and reading size controls',()=>{const {ctx}=installed();const html=vm.runInContext('header()',ctx);assert.match(html,/data-lucide="message-square-text"/);assert.match(html,/data-lucide="sparkles"/);assert.doesNotMatch(html,/>批注<\/button>|>AI 对话<\/button>/);assert.match(html,/title="批注"/);assert.doesNotMatch(html,/阅读显示|正文字号|正文宽度|笔记历史|追问与批注|panel-left|messages-square/);});
 test('left panel offers an accessible draggable separator',()=>{const {ctx}=installed();const html=vm.runInContext('window.StudyReview.annotationPanel()',ctx);assert.match(html,/role="separator"/);assert.match(html,/aria-label="调整批注栏宽度"/);assert.match(html,/tabindex="0"/);});
+
+test('a compact review shows one panel at a time, preserving the desktop pane widths',async()=>{
+ const {ctx,listeners}=installed(),widths={},toggles={};
+ let available=1100,chat=false,overlay;
+ ctx.document.body={classList:{contains:()=>chat},style:{setProperty:(k,v)=>{widths[k]=v;}}};
+ ctx.document.querySelectorAll=()=>[];
+ ctx.document.querySelector=selector=>{
+  if(selector==='.review-document-pane')return {clientWidth:available};
+  if(selector==='.review-document-body')return {setAttribute:(_,value)=>{overlay=value;}};
+  if(selector.startsWith('[data-action='))return {setAttribute:(_,v)=>{toggles[selector]=v;},classList:{toggle(){}}};
+  return null;
+ };
+ ctx.window.innerWidth=1420;
+ vm.runInContext('header()',ctx);
+ const resize=listeners.find(([n,f])=>n==='window:resize'&&String(f).includes('applyPrefs'))[1];
+ const click=listeners.find(([n,f])=>n==='click'&&String(f).includes("action==='review-mode'"))[1];
+ const panel=action=>click({target:{closest:()=>({dataset:{action}})},preventDefault(){},stopImmediatePropagation(){}});
+ await panel('review-panel');
+ chat=true;resize();
+ assert.equal(widths['--review-left'],'260px');
+ assert.equal(widths['--review-right'],'340px');
+ available=836;ctx.window.innerWidth=900;resize();
+ assert.equal(widths['--review-right'],'240px');
+ available=ctx.window.innerWidth=390;resize();
+ assert.equal(overlay,'right');
+ await panel('review-panel');resize();
+ assert.equal(overlay,'left');
+ assert.equal(toggles['[data-action="review-ai"]'],'false');
+ await panel('review-ai');
+ assert.equal(overlay,'right');
+ assert.equal(toggles['[data-action="review-panel"]'],'false');
+ available=1100;ctx.window.innerWidth=1420;resize();
+ assert.equal(overlay,'');
+ assert.equal(widths['--review-left'],'260px');
+ assert.equal(widths['--review-right'],'340px');
+});
+
+test('follow-up answers in the review chat remain visible when a saved summary exists',()=>{
+ const {ctx}=installed();
+ const html=vm.runInContext(`md=s=>s;discussionMessages({summary:'旧摘要',messages:[
+  {role:'user',content:'<讲义>'},{role:'assistant',content:'第一条解释'},
+  {role:'user',content:'继续问'},{role:'assistant',content:'最新回答'}
+ ]})`,ctx);
+ assert.match(html,/&lt;讲义&gt;/);
+ assert.match(html,/第一条解释.*继续问.*最新回答/);
+ assert.doesNotMatch(html,/旧摘要|<details/);
+});

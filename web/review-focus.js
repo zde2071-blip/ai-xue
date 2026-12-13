@@ -1,10 +1,10 @@
-/* Review keeps the document primary; tools appear only when requested. */
+/* Review starts in reading mode. Annotations and chat open on demand. */
 (function(root){
  'use strict';
  root.StudyReview={install(){
   const base={header,readingToolbar,selectionToolbar,notePage,render,renderDrawer,openThread,showReadingComment};
-  const R={key:'',tools:false,left:false,selected:'',draft:null,error:''};
-  const prefs={left:260,right:340};let layoutUser='',drag=null;
+  const R={key:'',tools:false,left:false,front:'right',selected:'',draft:null,error:''};
+  const prefs={left:260,right:340},shown={...prefs};let layoutUser='',drag=null;
   let readingPane=null;
   const readingKey=()=>`study-review-position-${S.user?.id||'guest'}`;
   function rememberReading(){
@@ -29,10 +29,37 @@
   };
   window.addEventListener('pagehide',rememberReading);
   const reviewing=()=>['note','unit-review'].includes(S.view);
-  function touch(){loadPrefs();const key=S.course?.id+'/'+(S.note?.id||'empty');if(R.key!==key){R.key=key;R.tools=true;R.left=false;R.selected='';R.draft=null;R.error='';}}
+  function touch(){loadPrefs();const key=S.course?.id+'/'+(S.note?.id||'empty');if(R.key!==key){R.key=key;R.front='right';R.tools=true;R.left=false;R.selected='';R.draft=null;R.error='';}}
   function loadPrefs(){const user=S.user?.id||'local';if(layoutUser===user)return;layoutUser=user;Object.assign(prefs,{left:260,right:340});try{const saved=JSON.parse(localStorage.getItem('study-review-layout-'+user)||'{}');for(const [key,min,max] of [['left',200,600],['right',240,640]]){if(Number.isFinite(saved[key]))prefs[key]=Math.min(max,Math.max(min,saved[key]));}}catch{}readingSize=16;}
   function savePrefs(){try{localStorage.setItem('study-review-layout-'+layoutUser,JSON.stringify(prefs));}catch{}}
-  function applyPrefs(){const available=document.querySelector('.main')?.clientWidth||window.innerWidth;if(window.innerWidth>850){const limit=Math.max(440,available-340);let excess=(R.left?prefs.left:0)+(document.body.classList.contains('discussion-open')?prefs.right:0)-limit;if(excess>0&&document.body.classList.contains('discussion-open')){const cut=Math.min(excess,prefs.right-240);prefs.right-=cut;excess-=cut;}if(excess>0&&R.left)prefs.left=Math.max(200,prefs.left-excess);}const style=document.body.style;style.setProperty('--review-left',prefs.left+'px');style.setProperty('--review-right',prefs.right+'px');document.querySelector('#note-body')?.style.setProperty('--reading-size','16px');readingSize=16;document.querySelectorAll('[data-review-resize]').forEach(el=>el.setAttribute('aria-valuenow',prefs[el.dataset.reviewResize]));}
+  function applyPrefs(){
+   const available=document.querySelector('.review-document-pane')?.clientWidth||document.querySelector('.main')?.clientWidth||window.innerWidth;
+   const reading=!!R.left&&!S.editing,chat=document.body.classList.contains('discussion-open');
+   const overlay=window.innerWidth<=850&&reading&&chat?R.front:'';
+   const area=document.querySelector('.review-document-body');
+   area?.setAttribute('data-overlay',overlay);
+   for(const [action,expanded] of [['review-panel',reading&&overlay!=='right'],['review-ai',chat&&overlay!=='left']]){
+    const button=document.querySelector(`[data-action="${action}"]`);
+    if(!button)continue;
+    button.classList.toggle('selected',expanded);
+    button.setAttribute('aria-expanded',String(expanded));
+    if(action==='review-ai')button.title=expanded?'收起 AI 对话':'AI 对话';
+   }
+   // Fitting a smaller viewport must never overwrite the student's chosen widths.
+   Object.assign(shown,prefs);
+   if(window.innerWidth>850){
+    const limit=Math.max(440,available-340);
+    let excess=(reading?shown.left:0)+(chat?shown.right:0)-limit;
+    if(excess>0&&chat){
+     const cut=Math.min(excess,shown.right-240);
+     shown.right-=cut;excess-=cut;
+    }
+    if(excess>0&&reading)shown.left=Math.max(200,shown.left-excess);
+   }
+   for(const side of ['left','right'])document.body.style.setProperty('--review-'+side,shown[side]+'px');
+   document.querySelector('#note-body')?.style.setProperty('--reading-size','16px');readingSize=16;
+   document.querySelectorAll('[data-review-resize]').forEach(el=>el.setAttribute('aria-valuenow',shown[el.dataset.reviewResize]));
+  }
   function handle(side){return `<div class="review-resizer" data-review-resize="${side}" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整${side==='left'?'批注栏':'AI 栏'}宽度" aria-valuemin="${side==='left'?200:240}" aria-valuemax="${side==='left'?600:640}" aria-valuenow="${prefs[side]}" title="拖动调整宽度，双击还原"></div>`;}
   function mountDrawer(){if(S.view!=='note')return;const layout=document.querySelector('.review-document-body'),root=document.querySelector('#drawer-root');if(layout&&root&&document.body.classList.contains('discussion-open'))layout.append(root);}
   function closeMenu(focus=false){const menu=document.querySelector('.review-menu');if(menu){menu.open=false;if(focus)menu.querySelector('summary')?.focus();}}
@@ -41,7 +68,7 @@
    if(!reviewing()){R.key='';R.tools=false;R.left=false;R.draft=null;return base.header();}
    touch();const c=S.course,waiting=S.busy||S.threadBusy,hasNote=!!S.note,editing=!!S.editing,aiOpen=!!document.body?.classList?.contains('discussion-open');
    const items=[menuItem('find','查找正文','search',!hasNote||editing),menuItem('tags','标签与详细信息','tag',editing||waiting),menuItem('export','导出…','download',!hasNote||editing)].join('');
-   return `<header class="review-focus-header"><span class="review-document-title">${esc([c.tags?.course||c.course_label,S.note?.title||c.title].filter(Boolean).join(' / '))}</span><div class="review-header-actions"><button class="icon-button ${R.left?'selected':''}" data-action="review-panel" aria-label="批注" aria-expanded="${R.left}" title="批注" ${!hasNote||editing?'disabled':''}>${icon('message-square-text')}</button><button class="icon-button ${aiOpen?'selected':''}" data-action="review-ai" aria-label="AI 对话" aria-expanded="${aiOpen}" title="${aiOpen?'收起 AI 对话':'AI 对话'}" ${waiting||!hasNote||editing?'disabled':''}>${icon('sparkles')}</button><button type="button" class="icon-button" data-action="review-mode" data-mode="${editing?'read':'edit'}" aria-label="${editing?'编辑':'阅读'}" title="${editing?'编辑 · 点击切换到阅读':'阅读 · 点击切换到编辑'}" ${!hasNote||waiting?'disabled':''}>${icon(editing?'square-pen':'book-open')}</button><details class="review-menu"><summary class="icon-button" role="button" aria-label="更多工具" aria-haspopup="menu" aria-expanded="false" title="更多">${icon('ellipsis')}</summary><div class="review-menu-content" role="menu" aria-label="笔记工具">${items}${S.demonstration?'':`<a role="menuitem" href="/api/courses/${encodeURIComponent(c.id)}/study-pack" download>${icon('download')}导出课程学习包</a>`}</div></details></div></header>`;
+   return `<header class="review-focus-header"><button type="button" class="icon-button review-back" data-action="browser-return" aria-label="返回笔记目录">${icon('arrow-left')}</button><span class="review-document-title">${c.tags?.course||c.course_label?`<small>${esc(c.tags?.course||c.course_label)}</small>`:''}${esc(S.note?.title||c.title)}</span><div class="review-header-actions"><button class="icon-button ${R.left?'selected':''}" data-action="review-panel" aria-label="批注" aria-expanded="${R.left}" title="批注" ${!hasNote||editing?'disabled':''}>${icon('message-square-text')}</button><button class="icon-button ${aiOpen?'selected':''}" data-action="review-ai" aria-label="AI 对话" aria-expanded="${aiOpen}" title="${aiOpen?'收起 AI 对话':'AI 对话'}" ${waiting||!hasNote||editing?'disabled':''}>${icon('sparkles')}</button><button type="button" class="icon-button" data-action="review-mode" data-mode="${editing?'read':'edit'}" aria-label="${editing?'编辑':'阅读'}" title="${editing?'编辑 · 点击切换到阅读':'阅读 · 点击切换到编辑'}" ${!hasNote||waiting?'disabled':''}>${icon(editing?'square-pen':'book-open')}</button><details class="review-menu"><summary class="icon-button" role="button" aria-label="更多工具" aria-haspopup="menu" aria-expanded="false" title="更多">${icon('ellipsis')}</summary><div class="review-menu-content" role="menu" aria-label="笔记工具">${items}${S.demonstration?'':`<a role="menuitem" href="/api/courses/${encodeURIComponent(c.id)}/study-pack" download>${icon('download')}导出课程学习包</a>`}</div></details></div></header>`;
   };
   const inks={black:'黑色',blue:'蓝色',red:'红色'};
   function colorTool(tool,label,glyph,key){
@@ -94,11 +121,11 @@
    const drawerRoot=document.querySelector('#drawer-root');if(drawerRoot&&document.querySelector('#app')?.contains(drawerRoot))document.body.append(drawerRoot);
    document.body.classList.toggle('review-active',S.view==='note');
    base.render();
-   if(S.view!=='note')return;applyPrefs();
+   if(S.view!=='note')return;
    const content=document.querySelector('.main>.content-scroll');if(!content)return;
    const layout=document.createElement('div');layout.className='review-reading-layout';content.before(layout);layout.innerHTML=root.StudyNavigation.reviewTreeMarkup?.()||'';const pane=document.createElement('section');pane.className='review-document-pane';const heading=document.querySelector('.main>.review-focus-header');if(heading)pane.append(heading);const tools=document.querySelector('.main>.reading-toolbar');if(tools)pane.append(tools);
    if(!S.editing)pane.insertAdjacentHTML('beforeend',readingFindMarkup());
-   const body=document.createElement('div');body.className='review-document-body';body.innerHTML=!S.editing&&R.left?panel():'';body.append(content);pane.append(body);layout.append(pane);mountDrawer();icons();
+   const body=document.createElement('div');body.className='review-document-body';body.innerHTML=!S.editing&&R.left?panel():'';body.append(content);pane.append(body);layout.append(pane);mountDrawer();applyPrefs();icons();
    if(!S.editing&&S.note&&S.course){
     const courseId=S.course.id,noteId=S.note.id,key=readingKey();
     if(previousReading?.key===key&&previousReading.courseId===courseId&&previousReading.noteId===noteId){
@@ -107,7 +134,7 @@
     readingPane={content,courseId,noteId,key,top:undefined};
    }
   };
-  renderDrawer=function(){base.renderDrawer();if(S.view!=='note')return;
+  renderDrawer=function(){base.renderDrawer();if(S.view!=='note')return;R.front='right';
    const drawer=document.querySelector('.discussion-drawer');if(!drawer)return;
    const toggle=document.querySelector('[data-action="review-ai"]');if(toggle){toggle.setAttribute('aria-expanded','true');toggle.classList.add('selected');toggle.title='收起 AI 对话';}
    drawer.setAttribute('aria-label','AI 对话');const title=drawer.querySelector('.drawer-heading>span');if(title)title.textContent='AI';
@@ -138,8 +165,19 @@
       S.editing=false;R.tools=true;render();
      }
     }
-    else if(action==='review-ai'){if(S.threadBusy)return;if(document.body.classList.contains('discussion-open'))closeDrawer();else{S.selectedNoteBlock=null;openDiscussion();}}
-    else if(action==='review-panel'){R.left=!R.left;render();}
+    else if(action==='review-ai'){
+     if(S.threadBusy)return;
+     if(!document.body.classList.contains('discussion-open')){S.selectedNoteBlock=null;openDiscussion();}
+     else if(window.innerWidth<=850&&R.left&&R.front==='left'){
+      R.front='right';applyPrefs();document.querySelector('#thread-question')?.focus();
+     }else closeDrawer();
+    }
+    else if(action==='review-panel'){
+     if(window.innerWidth<=850&&document.body.classList.contains('discussion-open')&&(!R.left||R.front==='right')){
+      R.left=true;R.front='left';
+     }else R.left=!R.left;
+     render();
+    }
     else if(action==='review-close-panel'){R.left=false;render();}
     else if(action==='review-comment'){editComment(comments().find(m=>m.id===button.dataset.id));}
     else if(action==='review-thread'){selectThread(button.dataset.id);}
@@ -158,15 +196,15 @@
    try{updateCourse(await api(courseUrl('highlight'),mark));R.draft=null;R.error='';selectionAnchor=null;render();}catch(error){R.error=error.message;render();}
   },true);
 
-  function resize(side,value){const main=document.querySelector('.main'),available=main?.clientWidth||window.innerWidth;const other=side==='left'?(document.body.classList.contains('discussion-open')?prefs.right:0):(R.left?prefs.left:0);const min=side==='left'?200:240,max=Math.max(min,Math.min(side==='left'?600:640,available-other-340));prefs[side]=Math.round(Math.max(min,Math.min(max,value)));applyPrefs();}
-  document.addEventListener('pointerdown',event=>{const grip=event.target.closest('[data-review-resize]');if(!grip||S.view!=='note')return;event.preventDefault();drag={side:grip.dataset.reviewResize,start:event.clientX,width:prefs[grip.dataset.reviewResize],grip,pointer:event.pointerId};grip.setPointerCapture(event.pointerId);document.body.classList.add('review-resizing');},true);
+  function resize(side,value){const main=document.querySelector('.review-document-pane')||document.querySelector('.main'),available=main?.clientWidth||window.innerWidth;const other=side==='left'?(document.body.classList.contains('discussion-open')?shown.right:0):(R.left?shown.left:0);const min=side==='left'?200:240,max=Math.max(min,Math.min(side==='left'?600:640,available-other-340));prefs[side]=Math.round(Math.max(min,Math.min(max,value)));applyPrefs();}
+  document.addEventListener('pointerdown',event=>{const grip=event.target.closest('[data-review-resize]');if(!grip||S.view!=='note')return;event.preventDefault();drag={side:grip.dataset.reviewResize,start:event.clientX,width:shown[grip.dataset.reviewResize],grip,pointer:event.pointerId};grip.setPointerCapture(event.pointerId);document.body.classList.add('review-resizing');},true);
   document.addEventListener('pointermove',event=>{if(!drag)return;resize(drag.side,drag.width+(event.clientX-drag.start)*(drag.side==='left'?1:-1));});
   function finishResize(){if(!drag)return;try{drag.grip.releasePointerCapture(drag.pointer);}catch{}drag=null;document.body.classList.remove('review-resizing');savePrefs();}
   document.addEventListener('pointerup',finishResize);document.addEventListener('pointercancel',finishResize);
   document.addEventListener('dblclick',event=>{const grip=event.target.closest('[data-review-resize]');if(!grip)return;prefs[grip.dataset.reviewResize]=grip.dataset.reviewResize==='left'?260:340;applyPrefs();savePrefs();});
-  document.addEventListener('keydown',event=>{const grip=event.target.closest?.('[data-review-resize]');if(!grip||!['ArrowLeft','ArrowRight','Home'].includes(event.key))return;event.preventDefault();const side=grip.dataset.reviewResize;resize(side,event.key==='Home'?(side==='left'?260:340):prefs[side]+(event.key==='ArrowRight'?16:-16)*(side==='left'?1:-1));savePrefs();},true);
+  document.addEventListener('keydown',event=>{const grip=event.target.closest?.('[data-review-resize]');if(!grip||!['ArrowLeft','ArrowRight','Home'].includes(event.key))return;event.preventDefault();const side=grip.dataset.reviewResize;resize(side,event.key==='Home'?(side==='left'?260:340):shown[side]+(event.key==='ArrowRight'?16:-16)*(side==='left'?1:-1));savePrefs();},true);
 
-  window.addEventListener('resize',()=>{if(S.view==='note'){if(R.left)resize('left',prefs.left);if(document.body.classList.contains('discussion-open'))resize('right',prefs.right);}});
+  window.addEventListener('resize',()=>{if(S.view==='note')applyPrefs();});
 
   function showFind(){const find=document.querySelector('.review-document-pane .reading-find');if(find){find.hidden=false;find.querySelector('input').focus();}}
   function setPalette(tool,open){

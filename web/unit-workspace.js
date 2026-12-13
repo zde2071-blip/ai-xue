@@ -68,13 +68,47 @@
   }
   root.StudyUnits.importFile=(file,context={})=>importLearning(context,file);
   root.StudyUnits.importMaterial=id=>importLearning({material_id:id});
+  async function renderTextSource(container,url,relativePath,original,file,plain=false){
+   try{
+    // Read only this file, never the context assembled from linked sources for AI.
+    // A local Markdown or text upload is already available while the agent plans it.
+    const source=file||await fetch(url,{headers:{'X-Study-App':'1'}});
+    const bytes=file?file.size:Number(source.headers.get('Content-Length'));
+    if((!file&&!source.ok)||bytes>1024*1024)throw new Error();
+    const text=new TextDecoder('utf-8',{fatal:true}).decode(await source.arrayBuffer());
+    if(!container.isConnected)return;
+    if(plain){
+     const pre=document.createElement('pre');pre.className='source-plain';pre.textContent=text;
+     container.replaceChildren(pre);
+    }else{
+     container.innerHTML=`<article class="markdown source-markdown">${md(text,relativePath)}</article>`;
+     StudyMarkdown.mount(container);
+    }
+   }catch{
+    if(container.isConnected)container.innerHTML=original;
+   }
+  }
   root.StudyUnits.mountSource=function(previous){
    const slot=document.querySelector('#learning-source-slot');if(!slot)return;
    const c=S.course,key=c.id==='importing'?localSourceUrl:c.id;
    if(previous?.dataset.sourceKey===key){slot.replaceWith(previous);return;}
    const aside=document.createElement('aside');aside.className='learning-source';aside.dataset.sourceKey=key;aside.setAttribute('aria-label','原始材料');
-   const pending=c.id==='importing',name=c.source_name||c.title,ext=name.split('.').pop().toLowerCase(),url=pending?localSourceUrl:'/api/courses/'+encodeURIComponent(c.id)+'/source-preview';
-   aside.innerHTML=`<header><span>${esc(name)}</span>${!pending?`<a class="icon-button" href="/api/courses/${encodeURIComponent(c.id)}/source" target="_blank" rel="noopener" aria-label="打开原文件">${icon('arrow-up-right')}</a>`:''}</header><div class="source-document">${pending&&!['png','jpg','jpeg','webp'].includes(ext)?'<div class="source-loading">'+icon('file-text')+'<span>正在打开原文件…</span></div>':pending&&ext!=='pdf'?`<img alt="${esc(name)}" src="${esc(url)}">`:`<iframe title="原始材料预览" src="${esc(url)}"></iframe>`}</div>`;slot.replaceWith(aside);
+   const pending=c.id==='importing',name=c.source_name||c.title,ext=name.split('.').pop().toLowerCase();
+   const source='/api/courses/'+encodeURIComponent(c.id)+'/source';
+   const url=pending?localSourceUrl:source+'-preview';
+   const local=pending?importRetry?.file:null;
+   const showText=!S.demonstration&&(!pending||local)&&(ext==='md'||ext==='txt');
+   const preview=`<iframe title="原始材料预览" src="${esc(url)}"></iframe>`;
+   const fallback=`<div class="source-loading" role="status">${icon('file-text')}正在打开课件…</div>`;
+   const content=pending?(['png','jpg','jpeg','webp'].includes(ext)?`<img alt="${esc(name)}" src="${esc(url)}">`:fallback):showText?fallback:preview;
+   aside.innerHTML=`<header>${icon('file-text')}<span title="${esc(name)}">${esc(name)}</span>
+    ${pending?'':`<a class="icon-button" href="${source}" target="_blank" rel="noopener" aria-label="打开原文件">${icon('arrow-up-right')}</a>`}
+   </header><div class="source-document">${content}</div>`;
+   slot.replaceWith(aside);
+   if(showText){
+    const file=S.resources.find(r=>r.id==='source-'+c.id)||S.resources.find(r=>r.id===c.origin_material_id);
+    renderTextSource(aside.querySelector('.source-document'),source,file?.relative_path,pending?fallback:preview,local,ext==='txt');
+   }
   };
   submitResourceUpload=async function(form,data){const file=data.attachment;delete data.attachment;if(!file?.size)throw new Error('请选择课件文件。');data.tags={course:data.course_tag||''};for(const [key,name] of [['weeks','week'],['class_type','class_type'],['topic','topic']]){if(String(data[name]||'').trim())data.tags[key]=data[name];else delete data[name];}if(!data.learning_kind)delete data.learning_kind;await importLearning(data,file);};
   sendStudyQuestion=async function(question,mode){if(S.busy||S.threadBusy||!question.trim())return;const request={question,channel:'learning',mode,block_id:S.course.active,quote:S.studyQuote,auto_anchor:false};S.studyDraft=question;S.studyPending=question;S.studyError='';S.threadBusy=true;render();scrollStudyBottom();try{const result=await api(courseUrl('chat'),request);S.conversation=result.conversation;S.studyDraft='';S.studyQuote='';S.studyQuoteBlock='';await refreshUnit();}catch(e){S.studyError=e.message;}finally{S.studyPending='';S.threadBusy=false;if($('#main-question textarea'))$('#main-question textarea').value=S.studyDraft;render();scrollStudyBottom();$('#main-question textarea')?.focus();}};

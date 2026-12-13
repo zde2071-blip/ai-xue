@@ -7,3 +7,31 @@ test('semester calendar retains two-week exam blocks and filters other semesters
 test('preparation marks the current week at both boundaries and leaves settings unmarked',()=>{const t={sources:[{id:'school',kind:'calendar',school_year:2026}],calendar:[{kind:'teaching',week:1,start:'2026-09-14',end:'2026-09-20',source_id:'school'},{kind:'teaching',week:9,start:'2026-11-09',end:'2026-11-15',source_id:'school'}]};for(const today of ['2026-11-09','2026-11-15']){const html=calendar.grid(t,'2026-1',{preparation:true,today});assert.equal((html.match(/class="exam-current-week"/g)||[]).length,1);assert.match(html,/第 9 周/);assert.doesNotMatch(html,/当前|第 9 教学周/);}for(const options of [{preparation:true,today:'2026-11-16'},{today:'2026-11-09'}])assert.doesNotMatch(calendar.grid(t,'2026-1',options),/exam-current-week/);});
 
 test('current time advances proportionally through the week',()=>{assert.equal(calendar.weekProgress('2026-11-09',new Date('2026-11-09T00:00:00')),0);assert.equal(calendar.weekProgress('2026-11-09',new Date('2026-11-12T12:00:00')),0.5);assert.equal(calendar.weekProgress('2026-11-09',new Date('2026-11-16T00:00:00')),1);});
+
+const {remaining,agendaGroups}=require('../web/exam-preparation.js');
+test('countdowns use calendar days and do not invent dates for ranges or unscheduled exams',()=>{
+ const today='2026-10-31';
+ assert.equal(remaining({date:today},today),'今天');
+ assert.equal(remaining({date:'2026-11-01'},today),'明天');
+ assert.equal(remaining({date:'2026-11-02'},today),'还有 2 天');
+ assert.equal(remaining({date:'2026-10-30'},today),'');
+ assert.equal(remaining({date:today,date_end:'2026-11-02'},today),'');
+ assert.equal(remaining({timing:'Reading week'},today),'');
+});
+
+test('exam agenda keeps ongoing ranges, separates past entries, sorts times and leaves inputs intact',()=>{
+ const rows=[
+  {id:'evening',date:'2026-12-30',start:'18:00'},
+  {id:'unknown',timing:'Week 13'},
+  {id:'last',date:'2026-11-15'},
+  {id:'morning',date:'2026-12-30',start:'09:00'},
+  {id:'old',date:'2026-10-01'},
+  {id:'ongoing',date:'2026-11-30',date_end:'2026-12-02'}
+ ];
+ const snapshot=structuredClone(rows);
+ const {groups,past}=agendaGroups(rows,'2026-12-02');
+ assert.deepEqual([...groups.keys()],['2026-11','2026-12','']);
+ assert.deepEqual(groups.get('2026-12').map(r=>r.id),['morning','evening']);
+ assert.deepEqual(past.map(r=>r.id),['last','old']);
+ assert.deepEqual(rows,snapshot);
+});

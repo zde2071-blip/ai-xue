@@ -22,7 +22,7 @@
 
 .exam-date-grid.is-empty{min-width:0}
 
-.prep-overview{display:flex;flex-direction:column;overflow:hidden}.prep-overview>.exam-grid-scroll{flex:1;min-height:0;max-height:none;margin:0}.prep-overview>.exam-undated{flex:none;margin:16px 0 0;max-height:25%;overflow:auto}
+.prep-overview.is-grid{display:flex;flex-direction:column;overflow:hidden}.prep-overview>.exam-grid-scroll{flex:1;min-height:0;max-height:none;margin:0}.prep-overview>.exam-undated{flex:none;margin:16px 0 0;max-height:25%;overflow:auto}
 
 .exam-grid-surface{position:relative;min-width:850px;width:100%}.exam-grid-surface:has(.is-empty){min-width:0}.exam-grid-surface>.exam-date-grid{width:100%}.exam-now-line{position:absolute;left:0;height:2px;background:#c35c3f;z-index:1;pointer-events:none}.exam-now-line[hidden]{display:none}
 
@@ -149,4 +149,117 @@
   .prep-paper-list>li{flex-wrap:wrap}
   .prep-paper-list .prep-actions{margin-left:auto}
   .prep-basic>div,.prep-result-line{grid-template-columns:80px minmax(0,1fr)}
+}
+
+/* Exam agenda and preparation. The same events remain available in the week grid. */
+.prep-page{min-width:0;width:100%;max-width:calc(1080px + 2 * var(--page-edge));padding:32px var(--page-edge) max(var(--bottom-safe),48px)}
+.prep-overview.is-grid{max-width:calc(var(--page-width) + 2 * var(--page-edge))}
+.prep-overview .page-heading,.prep-overview-tools{flex:none}
+.prep-overview-tools{display:flex;gap:12px;align-items:center;justify-content:space-between;margin:28px 0}
+.prep-term{min-width:0;display:flex;align-items:center;gap:8px;position:relative}
+.prep-term select{height:36px;appearance:none;max-width:100%;padding:0 26px 0 0;border:0;border-radius:6px;background:transparent;font-size:16px;font-weight:550;cursor:pointer}
+.prep-term svg{position:absolute;right:2px;pointer-events:none;width:16px;color:var(--sub)}
+.prep-overview .quiet-empty{margin:10vh auto 0}
+.prep-overview .quiet-empty button>svg{height:16px;width:16px;margin:0;color:var(--ink)}
+.exam-month+.exam-month,.past-exams{margin-top:28px}
+.exam-month h2,.past-exams>summary{display:flex;align-items:center;gap:8px;font-size:14px;line-height:24px;font-weight:500;color:var(--sub);padding:0 0 12px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.past-exams>summary{cursor:pointer;list-style:none}
+.past-exams>summary::-webkit-details-marker{display:none}
+.past-exams>summary svg{height:15px}
+.past-exams[open]>summary svg{transform:rotate(180deg)}
+.exam-line{display:flex;align-items:center;width:calc(100% + 24px);gap:20px;text-align:left;padding:20px 12px;margin:0 -12px;border-radius:14px;line-height:1.5}
+.exam-line:hover,.exam-line:focus-visible{background:var(--surface)}
+.exam-line>svg{color:#a0a7b2;width:17px;height:17px}
+.exam-day{width:52px;display:flex;align-items:center;flex:none;flex-direction:column;gap:4px}
+.exam-day strong{font-size:23px;font-variant-numeric:tabular-nums;line-height:26px;font-weight:550;letter-spacing:-.7px}
+.exam-day small{font-size:13px;color:var(--sub)}
+.exam-line-body{flex:1;min-width:0;position:relative;display:flex;flex-direction:column;gap:6px;padding-left:22px;overflow-wrap:anywhere}
+.exam-line-body:before{content:"";position:absolute;left:0;top:1px;bottom:1px;width:4px;border-radius:4px;background:var(--marker)}
+.exam-line-body strong{font-size:17px;font-weight:550;color:var(--ink)}
+.exam-line-body>span{display:flex;gap:3px 17px;flex-wrap:wrap}
+.exam-line-body small{font-size:14px;color:var(--sub)}
+.exam-line-body small:first-child{color:var(--tone);font-weight:500}
+.exam-remaining{color:var(--sub);font-size:14px;font-variant-numeric:tabular-nums}
+.exam-remaining.imminent{color:#b84234;font-weight:550}
+.prep-workspace{max-width:calc(980px + 2 * var(--page-edge))}
+.prep-header .text-button{font-size:14px;gap:8px}
+.prep-header .text-button svg{width:17px;height:17px}
+.prep-workspace .prep-header h1{font-size:25px;margin:24px 0 12px;letter-spacing:-.5px}
+.prep-when{display:flex;align-items:baseline;gap:9px;font-size:14px;color:var(--sub);line-height:1.7;overflow-wrap:anywhere}
+.prep-when svg{align-self:center;width:16px}
+.prep-tabs{gap:30px;align-items:stretch;margin-top:24px;border-color:var(--line)}
+.prep-tabs button{padding:10px 1px 13px;font-size:15px;font-weight:450;color:var(--sub)}
+.prep-tabs button[aria-current]{color:var(--ink)}
+.prep-section{padding:26px 0}
+.prep-section h2{font-size:17px;font-weight:600}
+.prep-content .prep-section button:is(.primary,.outline-button){font-size:14px;padding:8px 13px}
+.prep-material-hint,.prep-needed,.prep-content p.muted{font-size:14px;line-height:1.75;color:var(--sub)}
+.prep-needed{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.prep-needed .text-button{font-weight:550;color:var(--ink)}
+.prep-basic>div{line-height:1.7;font-size:15px;margin:16px 0;grid-template-columns:116px minmax(0,1fr)}
+.prep-basic dt{color:var(--sub)}
+.prep-files li,.prep-scores li,.prep-picker .prep-note{padding-block:14px;font-size:15px}
+.prep-files li:last-child,.prep-scores li:last-child{border:0}
+.prep-files a{text-decoration-color:#ccd1da}
+.prep-content .prep-quiz-main{min-width:0}
+.prep-option,.prep-quiz-number,.prep-answer{border-radius:10px}
+@media(max-width:768px){
+ .prep-page{padding-top:16px}
+ .prep-overview-tools{margin:18px 0 26px}
+ .prep-term select{font-size:14px}
+ .prep-overview .segment-switch button{padding:0 9px;height:30px}
+ .prep-overview .segment-switch button span{display:none}
+ .exam-month h2,.past-exams>summary{font-size:13px;padding-bottom:9px}
+ .exam-line{gap:12px;padding-block:16px;align-items:flex-start}
+ .exam-day{width:36px;gap:4px}
+ .exam-day strong{font-size:21px}
+ .exam-line-body{padding-left:13px;gap:4px}
+ .exam-line-body:before{width:3px}
+ .exam-line-body strong{font-size:16px}
+ .exam-line-body small{font-size:13px}
+ .exam-line-body>span{column-gap:11px}
+ .exam-remaining{font-size:13px;line-height:24px}
+ .past-exams .exam-remaining{max-width:54px;overflow-wrap:anywhere}
+ .exam-line>svg{display:none}
+ .exam-month+.exam-month,.past-exams{margin-top:18px}
+ .workspace:has(.prep-workspace)>.navigation-rail{display:none}
+ .prep-workspace{padding-bottom:calc(32px + env(safe-area-inset-bottom))}
+ .prep-workspace .prep-header h1{margin-top:18px;font-size:21px}
+ .prep-when{font-size:13px}
+ .prep-tabs{margin-top:18px;gap:12px;justify-content:space-between}
+ .prep-tabs button{font-size:14px;padding-bottom:10px}
+ .prep-content .prep-section button:is(.primary,.outline-button){font-size:13px;padding-inline:10px}
+ .prep-basic>div{grid-template-columns:78px minmax(0,1fr);font-size:14px}
+ .prep-content .prep-quiz-layout{display:block}
+ .prep-content .prep-quiz-side{background:#fff;border:0;padding:4px 0 16px;position:static}
+ .prep-content .prep-quiz-numbers{display:flex;gap:6px;overflow:auto}
+ .prep-content .prep-quiz-number{min-width:34px;min-height:34px}
+}
+
+/* The native file picker remains keyboard accessible across the drop area. */
+.prep-dialog .prep-upload{
+ position:relative;display:grid;grid-template-columns:auto 1fr;align-items:center;
+ column-gap:14px;row-gap:3px;margin:4px 0 18px;padding:20px 16px;
+ background:#fafbfc;border:1px dashed #cdd1d8;border-radius:14px;line-height:1.6
+}
+.prep-dialog .prep-upload:focus-within,.prep-dialog .prep-upload:hover{border-color:#9ca4ae;background:var(--surface)}
+.prep-upload>svg{grid-row:1/3;width:22px;height:22px;color:var(--sub)}
+.prep-upload strong{font-weight:550;font-size:15px}
+.prep-upload small{font-size:13px;color:var(--sub)}
+.prep-upload input[type=file]{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.prep-dialog .reference-file-list:empty,.prep-dialog .error-message:empty{display:none}
+.prep-dialog .prep-paste{font-size:14px;gap:8px;margin:18px 0 12px}
+.prep-dialog :is(.prep-paste input,textarea,.prep-fields input){border-color:var(--action-border);border-radius:10px;padding:10px 12px;line-height:1.6;font-size:15px;min-width:0;width:100%}
+.prep-dialog .prep-paste textarea{resize:vertical}
+.prep-dialog .prep-note-picker{accent-color:var(--ink)}
+.prep-dialog .prep-picker-footer{flex-wrap:wrap}
+.prep-dialog .prep-picker-footer>[data-prep-picked]{font-size:13px;color:var(--sub)}
+.prep-workspace .prep-header h1,.exam-line-body strong{text-wrap:balance;overflow-wrap:anywhere}
+.prep-section .prep-files{margin-top:8px}
+.prep-workspace .prep-section .prep-files li{padding-block:14px}
+@media(max-width:768px){
+ .prep-dialog :is(.prep-paste input,textarea,.prep-fields input){font-size:16px}
+ .prep-section .prep-files{margin-top:4px}
+ .prep-workspace .prep-section .prep-files li{padding-block:10px}
+ .prep-dialog .prep-picker-footer{gap:8px}
 }

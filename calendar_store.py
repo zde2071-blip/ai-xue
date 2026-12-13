@@ -9,7 +9,7 @@ MAX_REFERENCES=2000
 FIELDS={'calendar':academic_import.calendar_rows,'timetable':partial(academic_import.timetable_rows,keep_location=False),'events':academic_import.event_rows}
 
 def course_label(value):
-    match = re.match(r'^([a-z]{2,6})\s*(\d{2,4})(?![a-z0-9])', value, re.I | re.ASCII)
+    match = re.match(r'^([a-z]{2,6})\s*(\d{2,4}(?:tc|[a-z])?)(?![a-z0-9])', value, re.I | re.ASCII)
     return (match[1] + match[2]).upper() if match else value
 
 
@@ -119,7 +119,7 @@ class Calendar:
                 if kind=='timetable' and 'course_titles' in row:
                     titles=row['course_titles']
                     if (not isinstance(titles,dict) or len(titles)>300 or
-                            any(not re.fullmatch(r'[A-Z]{2,6}[0-9]{3}[A-Z]?',key) for key in titles)):
+                            any(not re.fullmatch(r'[A-Z]{2,6}[0-9]{3}(?:TC|[A-Z])?',key) for key in titles)):
                         raise ValueError('课程名称无效。')
                     item['course_titles']={k:academic_import.text(v) for k,v in titles.items()}
                 if row.get('calendar_source_id'):

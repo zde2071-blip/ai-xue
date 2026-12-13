@@ -61,3 +61,45 @@ test('retired custom grouping is removed while remaining saved category paths st
 test('automatic list labels hide grouping fields while explicit display choices remain available',()=>{const {context}=installed();const initial=vm.runInContext('library()',context);assert.match(initial,/title="课堂类型"/);assert.doesNotMatch(initial,/class="classified-tag" title="周次"/);const scope=vm.runInContext('sidebar()+library()',context);assert.doesNotMatch(scope,/切换学期|学业范围/);});
 
 test('a completed learning entry opens its most recent review note instead of restarting study',async()=>{const {context}=installed();context.opened=[];vm.runInContext(`S.courses[0].status='completed';S.courses[0].notes=[{id:'older',created_at:'2026-10-01'},{id:'latest',created_at:'2026-10-25'}];openNote=async(cid,nid)=>opened.push([cid,nid]);`,context);await vm.runInContext('loadCourse(S.courses[0].id)',context);assert.equal(context.opened.length,1);assert.equal(context.opened[0][1],'latest');});
+
+test('finishing a session reveals the new note in the tree even after an unrelated search',async()=>{
+ const {context,store,listeners}=installed();
+ store.set('study-navigation-v2-test',JSON.stringify({mode:'review',review:{order:['course','week']}}));
+ vm.runInContext('library()',context);
+ const change=listeners.find(([type,fn])=>type==='input'&&String(fn).includes('classified-search'))[1];
+ change({target:{id:'classified-search',value:'旧笔记',selectionStart:3,selectionEnd:3}});
+ assert.match(vm.runInContext('library()',context),/没有匹配的笔记/);
+ await vm.runInContext(`render=resetScroll=modal.close=toast=()=>{};
+   api=async path=>{
+    if(path!=='/api/library')throw Error(path);
+    return {items:[...S.resources,{id:'note-l-new',title:'本次学习',note_id:'new',course_id:'l',kind:'notes'}]};
+   };
+   showFinishedNote({course:S.courses[0],note:{id:'new',title:'本次学习'}})`,context);
+ const html=vm.runInContext('window.StudyNavigation.reviewTreeMarkup()',context);
+ assert.match(html,/review-tree-file selected[^>]+data-id="note-l-new"/);
+ assert.match(html,/本次学习/);
+ const saved=JSON.parse(store.get('study-navigation-v2-test'));
+ assert.equal(saved.mode,'review');
+ assert.equal(saved.review.query,'');
+ assert.equal(saved.review.scope,'all');
+ assert.deepEqual(saved.review.order,['course','week']);
+});
+
+test('an index failure after saving still opens the finished note',async()=>{
+ const {context}=installed();
+ await vm.runInContext(`render=resetScroll=modal.close=()=>{};toast=message=>window.notice=message;
+  api=async()=>{throw Error('Read failed')};
+  showFinishedNote({course:S.courses[0],note:{id:'saved',title:'保存成功'}})`,context);
+ assert.equal(vm.runInContext('S.view',context),'note');
+ assert.equal(vm.runInContext('S.note.id',context),'saved');
+ assert.match(context.window.notice,/已保存/);
+});
+
+test('a new student can leave an empty review page without searching an empty directory',()=>{
+ const {context,store}=installed();
+ store.set('study-navigation-v2-test',JSON.stringify({mode:'review'}));
+ const html=vm.runInContext('S.resources=[];library()',context);
+ assert.match(html,/还没有笔记/);
+ assert.match(html,/data-mode="learning">去学习/);
+ assert.doesNotMatch(html,/搜索笔记|recent-notes|review-tree-settings/);
+});

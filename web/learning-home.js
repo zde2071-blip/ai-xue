@@ -18,7 +18,7 @@
  const normalized=value=>String(value||'').trim().toLowerCase();
  function courseIdentity(value){
   const name=normalized(value);
-  return name.match(/^[a-z]{2,6}\s*\d{2,4}(?![a-z0-9])/)?.[0].replace(/\s/g,'')||name;
+  return name.match(/^[a-z]{2,6}\s*\d{2,4}(?:tc|[a-z])?(?![a-z0-9])/)?.[0].replace(/\s/g,'')||name;
  }
  function lessonKey(lesson){
   return JSON.stringify([lesson.date,courseIdentity(lesson.course),normalized(lesson.time),normalized(lesson.classType??lesson.class_type)]);
@@ -53,34 +53,86 @@
   return {...week,days:week.days.map(day=>({...day,classes:day.classes.map(lesson=>({...lesson,completed:completed.has(lessonKey(lesson))}))}))};
  }
  if(typeof module!=='undefined'&&module.exports){module.exports={records,markCompleted};return;}
+ let agendaDate='',weekMode='agenda',agendaExpanded=false;
  let owner='',query='',expanded=false,opening=false,calendar=null,request=null,selectedLesson=null,weekCursor=null,importDraft=null;
- function resetOwner(){const next=S.user?.id||'guest';if(next===owner)return;owner=next;query='';expanded=false;calendar=null;request=null;selectedLesson=null;weekCursor=null;importDraft=null;}
+ function resetOwner(){const next=S.user?.id||'guest';if(next===owner)return;owner=next;agendaDate='';agendaExpanded=false;weekMode='agenda';query='';expanded=false;calendar=null;request=null;selectedLesson=null;weekCursor=null;importDraft=null;}
  const weekView=date=>calendar?.document&&root.AcademicCalendar.learningWeek(calendar.document,date||weekCursor||root.AcademicCalendar.today());
  const shortDate=date=>date.slice(5).split('-').map(Number).join('/');
+ const dateLabel=date=>Number(date.slice(5,7))+'月'+Number(date.slice(8))+'日';
+ function agenda(week,today){
+  const days=week.days.map(day=>{
+   const current=day.date===today,selected=agendaDate===day.date;
+   return `<button type="button" data-learning-action="day" data-date="${day.date}" aria-pressed="${selected}" aria-label="${dateLabel(day.date)} ${day.label}，${day.classes.length} 节课" ${current?'aria-current="date"':''}>
+    <span>${day.label.slice(-1)}</span><time datetime="${day.date}">${Number(day.date.slice(-2))}</time>
+    <i aria-hidden="true">${day.classes.slice(0,3).map(l=>`<b data-tone="${root.AcademicCalendar.courseTone(l.course)}"></b>`).join('')}</i>
+   </button>`;
+  }).join('');
+  // A short agenda keeps recent study within reach on a phone, without an inner scroll area.
+  const countLessons=days=>days.reduce((sum,day)=>sum+day.classes.length,0);
+  const total=countLessons(week.days);
+  const fold=!agendaDate&&total>2;
+  const passed=countLessons(week.days.filter(d=>d.date<today));
+  const first=passed<total?passed:0;
+  const visible=index=>!fold||(index>=first&&index<first+2);
+  let count=0;
+  const groups=week.days.filter(d=>agendaDate?d.date===agendaDate:d.classes.length).map(day=>{
+   const groupExtra=fold&&!day.classes.some((_,index)=>visible(count+index));
+   const list=day.classes.map((lesson,index)=>{
+    const extra=!visible(count++);
+    const {course,time,location,classType,completed}=lesson;
+    const times=time?.split(/\s*[–—-]\s*/)||[];
+    return `<button type="button" class="agenda-lesson" ${extra?'data-agenda-extra':''} data-learning-action="lesson" data-date="${day.date}" data-index="${index}" aria-haspopup="dialog" data-tone="${root.AcademicCalendar.courseTone(course)}">
+     <span class="agenda-time">${esc(times[0]||'全天')}<small>${esc(times[1]||'')}</small></span>
+     <span class="agenda-detail"><strong>${esc(course)}</strong><small>${esc([classType,location].filter(Boolean).join(' · '))}</small></span>
+     ${completed?' <span class="agenda-complete" aria-label="已学完课件">'+icon('check-circle-2')+'</span>':''}${icon('chevron-right')}
+    </button>`;
+   }).join('');
+   return `<section class="agenda-group" ${groupExtra?'data-agenda-extra':''}>
+    <h3>${day.date===today?'今天':day.label}<span>${dateLabel(day.date)}</span></h3>
+    ${list||'<p class="learning-no-records">当天没有安排课程</p>'}
+   </section>`;
+  }).join('');
+  const noClasses=calendar.document.timetable?.length?'这一周没有安排课程':'还没有课表';
+  const reset=agendaDate?`<button class="text-button" data-learning-action="all-days">显示整周</button>`:'';
+  const toggle=fold?`<button type="button" class="learning-more agenda-toggle" aria-controls="agenda-list" aria-expanded="${agendaExpanded}" data-learning-action="toggle-week">
+   ${agendaExpanded?'收起课表':'查看本周全部 '+total+' 节课'} ${icon(agendaExpanded?'chevron-up':'chevron-down')}</button>`:'';
+  return `<div class="day-strip" role="group" aria-label="选择日期，再点一次显示整周">${days}</div>
+   <div class="agenda-list" id="agenda-list" ${fold&&!agendaExpanded?'data-compact':''}>${reset}${groups||`<div class="quiet-empty">${icon('calendar-days')}<strong>${noClasses}</strong><button type="button" class="outline-button" data-learning-action="schedule">${calendar.document.timetable?.length?'查看课表':'设置课表'}</button></div>`}</div>${toggle}`;
+ }
  function weekMarkup(){
   if(calendar?.error)return '<header><h2>周课表</h2><button type="button" class="outline-button" data-learning-action="refresh-week">重新加载</button></header><p class="learning-week-empty">暂时无法读取日历。</p>';
   const week=weekView();if(!week)return '';
   const today=root.AcademicCalendar.today(),label=root.AcademicCalendar.teachingWeekLabel(week.weeks);
-  const hasClasses=week.days.some(day=>day.classes.length);
+  const marked=markCompleted(week,S.courses,calendar.document.calendar);
+  const grid=weekMode==='grid';
   return `<header>
    <div class="learning-week-title">
     <h2 aria-live="polite">${label||'周课表'}</h2>
-    ${hasClasses?'<p>点课程卡片，导入课件或继续学习。</p>':''}
+    <span>${shortDate(week.start)} – ${shortDate(week.end)}</span>
    </div>
-   <div class="calendar-date-nav" aria-label="切换周课表">
-    <button type="button" class="icon-button" data-learning-action="previous-week" aria-label="上一周">${icon('chevron-left')}</button>
-    <button type="button" data-learning-action="current-week">本周</button>
-    <button type="button" class="icon-button" data-learning-action="next-week" aria-label="下一周">${icon('chevron-right')}</button>
+   <div class="week-tools">
+    <div class="week-nav" role="group" aria-label="切换周课表">
+     <button type="button" class="icon-button" data-learning-action="previous-week" aria-label="上一周">${icon('chevron-left')}</button>
+     <button type="button" data-learning-action="current-week">本周</button>
+     <button type="button" class="icon-button" data-learning-action="next-week" aria-label="下一周">${icon('chevron-right')}</button>
+    </div>
+    <div class="segment-switch" role="group" aria-label="课表视图">
+     <button type="button" data-learning-action="agenda" aria-label="日程列表" aria-pressed="${!grid}">${icon('list')}</button>
+     <button type="button" data-learning-action="grid" aria-label="周课表网格" aria-pressed="${grid}">${icon('calendar-days')}</button>
+    </div>
    </div>
-  </header>${hasClasses?'':'<p class="learning-week-empty">这一周没有安排课程。</p>'}${root.AcademicCalendar.learningWeekGrid(markCompleted(week,S.courses,calendar.document.calendar),today)}`;
+  </header><div class="week-contents" aria-label="点课程卡片，导入课件或继续学习。">${grid?root.AcademicCalendar.learningWeekGrid(marked,today):agenda(marked,today)}</div>`;
  }
- function paintWeek(focusAction){
+ function paintWeek(focusAction,date=agendaDate){
   const region=document.querySelector('#learning-current-week');
   if(!region)return;
   region.innerHTML=weekMarkup();
   region.hidden=false;
   icons();
-  if(focusAction)region.querySelector(`[data-learning-action="${focusAction}"]`)?.focus({preventScroll:true});
+  if(focusAction){
+   const selector=focusAction==='day'?`[data-learning-action="day"][data-date="${date}"]`:`[data-learning-action="${focusAction}"]`;
+   region.querySelector(selector)?.focus({preventScroll:true});
+  }
  }
  async function mount(){
   resetOwner();if(S.demonstration||request)return;
@@ -108,25 +160,43 @@
     <input type="file" id="learning-lesson-file" accept=".pdf,.ppt,.pptx,.doc,.docx,.md,.txt,.png,.jpg,.jpeg,.webp" hidden>
    </div>`);
  }
- function markup({scope,entries}){
-  resetOwner();const filtered=entries,available=records(S.courses,filtered),items=records(S.courses,filtered,{query}),visible=expanded||query?items:items.slice(0,5),empty=!available.length&&!query;
-  const search=`<label class="learning-history-search">${icon('search')}<input id="learning-history-search" aria-label="搜索学习记录" placeholder="搜索学习记录" value="${esc(query)}"></label>`;
-  const rows=visible.map(r=>{
-   const location=['待开始','尚未开始'].includes(r.location)?'待开始':r.location==='待整理笔记'?r.location:'接着学：'+r.location;
-   return `<button type="button" class="learning-record" data-action="nav-select" data-id="${esc(r.id)}" aria-label="${esc(r.title)}" aria-haspopup="menu"><span class="learning-record-mark">${icon('messages-square')}</span><span class="learning-record-title"><strong>${esc(r.title)}</strong><small><span class="learning-record-course">${esc(r.course||'未设置课程')}</span><span class="learning-record-location">${esc(location)}</span></small></span>${icon('arrow-up-right')}</button>`;
-  }).join('');
+ function recordMarkup(row){
+  const tone=root.AcademicCalendar?.courseTone(row.course)||'';
+  const progress=row.total&&row.completed?`<progress class="record-progress" aria-label="已确认掌握的模块" value="${Math.min(row.completed,row.total)}" max="${row.total}"></progress>`:'';
+  const location=row.location==='尚未开始'?'待开始':row.location;
+  return `<button type="button" class="learning-record" data-action="nav-select" data-id="${esc(row.id)}" aria-label="${esc(row.title)}" data-tone="${tone}">
+    <span class="course-symbol">${icon('book-open')}</span>
+    <span class="learning-record-title"><strong>${esc(row.title)}</strong>
+     <small>${row.course?`<span class="learning-record-course">${esc(root.AcademicCalendar?.courseCode(row.course)||row.course)}</span>`:''}<span class="learning-record-location">${esc(location)}</span></small>
+    </span>${progress}${icon('chevron-right')}
+   </button>`;
+ }
+ function history(entries){
+  const items=records(S.courses,entries,{query});
+  const visible=expanded||query?items:items.slice(0,5);
+  const more=!expanded&&!query&&items.length>5?`<button type="button" class="learning-more" data-learning-action="more">显示更多 ${icon('chevron-down')}</button>`:'';
+  return `<div class="learning-record-list">${visible.map(recordMarkup).join('')||'<p class="learning-no-records">没有找到相关记录</p>'}</div>${more}`;
+ }
+ let currentEntries=[];
+ function markup({entries}){
+  resetOwner();currentEntries=entries;
+  const empty=!records(S.courses,entries).length&&!query;
+  const search=`<label class="learning-history-search quiet-search">${icon('search')}<input id="learning-history-search" type="search" aria-label="搜索学习记录" placeholder="搜索学习记录" value="${esc(query)}"></label>`;
   const timetable=S.demonstration?'':`<section id="learning-current-week" class="learning-week" aria-label="周课表" ${calendar?'':'hidden'}>${weekMarkup()}</section>`;
-  const upload=`<section class="learning-import" aria-label="导入课件" data-learning-drop>
-   <div class="learning-import-copy"><h1>导入课件</h1><p>选择或拖入课件，识别后确认课程。</p></div>
-   <button type="button" class="outline-button learning-choose" data-learning-action="choose" title="PDF、PPTX、Word、文字或图片，最大 15 MB">${icon('plus')}选择课件</button>
-   <input id="learning-home-file" type="file" aria-label="选择新课件" accept=".pdf,.ppt,.pptx,.doc,.docx,.md,.txt,.png,.jpg,.jpeg,.webp" hidden>
+  const upload=`<header class="page-heading learning-import">
+   <h1>学习</h1>
+   <button type="button" class="primary learning-choose" data-learning-action="choose" aria-label="导入课件" title="选择课件或拖入此页，支持 PDF、PPT、Word、文字或图片，最大 15 MB">${icon('plus')}导入课件</button>
+   <input id="learning-home-file" type="file" aria-label="选择课件" accept=".pdf,.ppt,.pptx,.doc,.docx,.md,.txt,.png,.jpg,.jpeg,.webp" hidden>
+  </header>`;
+  const recents=`<section class="learning-recents" aria-label="学习记录">
+   <header><h2>继续学习</h2>${empty?'':search}</header>
+   ${empty?`<div class="quiet-empty">${icon('book-open')}<strong>从一份课件开始</strong><p>把讲义拖到这里，或从周课表选择一节课。</p></div>`:`<div id="learning-history-results">${history(entries)}</div>`}
   </section>`;
-  const more=!expanded&&!query&&items.length>5?'<button type="button" class="learning-more" data-learning-action="more">显示更多</button>':'';
-  const recents=empty?'':`<section class="learning-recents" aria-label="学习记录">
-   <header><h2>继续学习</h2>${search}</header>
-   <div class="learning-record-list">${rows||'<p class="learning-no-records">没有找到相关记录</p>'}</div>${more}
-  </section>`;
-  return `<section class="learning-home has-learning" aria-label="学习首页"><div class="learning-home-content">${timetable}${upload}${recents}</div></section>`;
+  return `<section class="learning-home" aria-label="学习首页" data-learning-drop><div class="learning-home-content">${upload}<div class="learning-columns">${timetable}${recents}</div></div></section>`;
+ }
+ function paintHistory(){
+  const results=document.querySelector('#learning-history-results');
+  if(results){results.innerHTML=history(currentEntries);icons();}
  }
  const classTypes=['Lecture','Tutorial','Lab','Seminar','Workshop','Exercise','Exam'];
  const customType='__custom__';
@@ -264,11 +334,26 @@
    else if(button.dataset.learningAction==='resume-lesson'){modal.close();await loadCourse(button.dataset.id);}
    else if(['previous-week','current-week','next-week'].includes(button.dataset.learningAction)){
     const action=button.dataset.learningAction;
+    agendaDate='';agendaExpanded=false;
     weekCursor=action==='current-week'?null:root.AcademicCalendar.addDays(weekView().start,action==='previous-week'?-7:7);
     paintWeek(action);
    }
    else if(button.dataset.learningAction==='refresh-week')await mount();
-   else if(button.dataset.learningAction==='more'){expanded=true;render();}
+   else if(button.dataset.learningAction==='day'){
+    agendaDate=agendaDate===button.dataset.date?'':button.dataset.date;
+    paintWeek('day',button.dataset.date);
+   }
+   else if(button.dataset.learningAction==='toggle-week'){
+    agendaExpanded=!agendaExpanded;
+    paintWeek('toggle-week');
+    if(!agendaExpanded)document.querySelector('#learning-current-week')?.scrollIntoView?.({block:'nearest'});
+   }
+   else if(button.dataset.learningAction==='all-days'){agendaDate='';paintWeek('current-week');}
+   else if(['agenda','grid'].includes(button.dataset.learningAction)){
+    weekMode=button.dataset.learningAction;agendaDate='';paintWeek(weekMode);
+   }
+   else if(button.dataset.learningAction==='schedule')await root.StudyTemplates.open('timetable');
+   else if(button.dataset.learningAction==='more'){expanded=true;paintHistory();}
   },true);
   document.addEventListener('change',async event=>{
    const input=event.target;
@@ -286,7 +371,7 @@
    const file=input.files[0];input.value='';
    if(file)await openImport(file,input.id==='learning-lesson-file'?selectedLesson:null);
   },true);
-  document.addEventListener('input',event=>{const input=event.target;if(input.form?.id==='learning-import-confirm'){input.dataset.edited='true';if(input.name==='class_type_custom')showImportTemplate(input.form);}if(input.id!=='learning-history-search')return;const start=input.selectionStart,end=input.selectionEnd;query=input.value;render();const next=document.querySelector('#learning-history-search');next?.focus();next?.setSelectionRange(start,end);},true);
+  document.addEventListener('input',event=>{const input=event.target;if(input.form?.id==='learning-import-confirm'){input.dataset.edited='true';if(input.name==='class_type_custom')showImportTemplate(input.form);}if(input.id!=='learning-history-search')return;query=input.value;paintHistory();},true);
   document.addEventListener('dragover',event=>{const target=event.target.closest('[data-learning-drop]');if(!target)return;event.preventDefault();target.classList.add('dragging');});
   document.addEventListener('dragleave',event=>{const target=event.target.closest('[data-learning-drop]');if(target&&!target.contains(event.relatedTarget))target.classList.remove('dragging');});
   document.addEventListener('drop',async event=>{const target=event.target.closest('[data-learning-drop]');if(!target)return;event.preventDefault();target.classList.remove('dragging');if(event.dataTransfer.files.length>1){toast('请每次导入一份课件。');return;}const file=event.dataTransfer.files[0];if(file)await openImport(file);});

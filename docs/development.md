@@ -6,6 +6,9 @@
 
 | 改动位置 | 先检查 |
 | --- | --- |
+| Agent 连接与输出格式 | `ai_services.py`、`learning_templates.py` 与 `tests/test_workspace_ai.py` |
+| 导航与窄屏布局 | `web/workspace.css`、`web/classified-navigation.js` 与 `tests/test_classified_navigation.cjs` |
+| 连接西浦 | `campus.py`、`extensions/ai-xue-campus/` 与 `tests/test_campus.py`、`tests/test_campus.cjs` |
 | 学习单元、学习入口 | `web/unit-workspace.js`、`web/learning-home.js` 与 `tests/test_unit_frontend.cjs` |
 | 复习、标记和编辑 | `web/review-focus.js`、`web/reading-marks.js` 与 `tests/test_review_focus.cjs` |
 | 校历与课表 | `web/academic-workspace.js`、`academic_import.py` 与 `tests/test_academic_import.py` |

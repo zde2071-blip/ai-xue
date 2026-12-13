@@ -38,11 +38,13 @@
  function options(id='',automatic=false){return choicesMarkup(S.templates?.length?S.templates:defaults,id,automatic);}
  function panelMarkup(){
   const state=chat(),speechSupported=!!(root.SpeechRecognition||root.webkitSpeechRecognition);
-  return `<aside class="template-ai" aria-label="模板 AI 助手"><header><span>${icon('sparkles')}AI 整理</span><button type="button" class="icon-button" data-template-action="ai-toggle" aria-label="收起 AI 整理" title="收起">${icon('x')}</button></header><div class="template-ai-history" aria-live="polite">${state.messages.map(message=>`<div class="template-ai-message ${message.role}">${escape(message.content)}</div>`).join('')}${state.proposal?`<section class="template-proposal"><details><summary>查看整理结果</summary><pre>${escape(state.proposal.prompt)}</pre></details><button type="button" class="outline-button" data-template-action="apply">应用到 Prompt</button></section>`:''}${state.busy?'<p class="template-ai-working" role="status">正在整理…</p>':''}</div><div class="template-ai-composer"><div class="template-attachments">${state.files.map((file,i)=>`<span>${icon('file-text')}<span>${escape(file.filename)}</span><button type="button" class="icon-button" data-template-action="remove-file" data-index="${i}" aria-label="移除附件 ${escape(file.filename)}">${icon('x')}</button></span>`).join('')}</div><textarea data-template-field="message" aria-label="告诉 AI 你的模板要求" rows="3" maxlength="40000" placeholder="粘贴模板，或说说你想怎么学…" ${state.busy?'disabled':''}>${escape(state.message)}</textarea><div class="template-ai-tools"><button type="button" class="icon-button" data-template-action="attach" aria-label="导入到 AI 整理" title="添加文件" ${state.busy?'disabled':''}>${icon('paperclip')}</button><button type="button" class="icon-button ${state.recording?'recording':''}" data-template-action="voice" aria-label="${state.recording?'结束口述':'口述模板要求'}" title="${speechSupported?'口述，由浏览器转写':'当前浏览器不支持语音转写，可使用系统听写输入'}" ${!speechSupported||state.busy?'disabled':''}>${icon(state.recording?'square':'mic')}</button><span></span><button type="button" class="template-send" data-template-action="send" aria-label="发送给 AI 整理" title="发送" ${state.busy||state.recording?'disabled':''}>${icon('arrow-up')}</button></div><input type="file" id="template-attachments" aria-label="选择模板参考文件" accept=".md,.txt,.json,.yaml,.yml,.pdf,.docx,.pptx,.png,.jpg,.jpeg,.webp" multiple hidden><p class="template-ai-error" role="alert" ${state.error?'':'hidden'}>${escape(state.error)}</p></div></aside>`;
+  const hint=V.stage==='learning_prompt'?'先用一个例子解释，再给出公式和适用条件。':'按概念和例题分段，最后列出容易出错的地方。';
+  const intro=!state.messages.length&&!state.busy?`<p class="template-ai-hint">试试告诉我「${hint}」</p>`:'';
+  return `<aside class="template-ai" aria-label="模板 AI 助手"><header><span>${icon('sparkles')}AI 整理</span><button type="button" class="icon-button" data-template-action="ai-toggle" aria-label="收起 AI 整理" title="收起">${icon('x')}</button></header><div class="template-ai-history" aria-live="polite">${intro}${state.messages.map(message=>`<div class="template-ai-message ${message.role}">${escape(message.content)}</div>`).join('')}${state.proposal?`<section class="template-proposal"><details><summary>查看整理结果</summary><pre>${escape(state.proposal.prompt)}</pre></details><button type="button" class="outline-button" data-template-action="apply">应用到 Prompt</button></section>`:''}${state.busy?'<p class="template-ai-working" role="status">正在整理…</p>':''}</div><div class="template-ai-composer"><div class="template-attachments">${state.files.map((file,i)=>`<span>${icon('file-text')}<span>${escape(file.filename)}</span><button type="button" class="icon-button" data-template-action="remove-file" data-index="${i}" aria-label="移除附件 ${escape(file.filename)}">${icon('x')}</button></span>`).join('')}</div><textarea data-template-field="message" aria-label="告诉 AI 你的模板要求" rows="3" maxlength="40000" placeholder="粘贴模板，或说说你想怎么学…" ${state.busy?'disabled':''}>${escape(state.message)}</textarea><div class="template-ai-tools"><button type="button" class="icon-button" data-template-action="attach" aria-label="导入到 AI 整理" title="添加文件" ${state.busy?'disabled':''}>${icon('paperclip')}</button><button type="button" class="icon-button ${state.recording?'recording':''}" data-template-action="voice" aria-label="${state.recording?'结束口述':'口述模板要求'}" title="${speechSupported?'口述，由浏览器转写':'当前浏览器不支持语音转写，可使用系统听写输入'}" ${!speechSupported||state.busy?'disabled':''}>${icon(state.recording?'square':'mic')}</button><span></span><button type="button" class="template-send" data-template-action="send" aria-label="发送给 AI 整理" title="发送" ${state.busy||state.recording?'disabled':''}>${icon('arrow-up')}</button></div><input type="file" id="template-attachments" aria-label="选择模板参考文件" accept=".md,.txt,.json,.yaml,.yml,.pdf,.docx,.pptx,.png,.jpg,.jpeg,.webp" multiple hidden><p class="template-ai-error" role="alert" ${state.error?'':'hidden'}>${escape(state.error)}</p></div></aside>`;
  }
  function navigationMarkup(mode,glyph=typeof icon==='function'?icon:name=>`<i data-lucide="${name}"></i>`){
   const active=categoryForMode(mode);
-  return `<aside class="study-settings-nav"><nav aria-label="二级菜单">
+  return `<aside class="study-settings-nav" id="settings-directory"><h2>学习设置</h2><nav aria-label="二级菜单">
    ${settingsCategories.map(([id,label])=>`<button type="button" data-settings-action="category" data-category="${id}"
     ${active===id?'aria-current="true"':''}>${glyph(({courses:'book-open',calendar:'calendar-days',timetable:'table-2',exam:'file-pen-line',templates:'files',learning:'book-open',notes:'notebook-pen'})[id]||'sliders-horizontal')}<span>${label}</span></button>`).join('')}
   </nav></aside>`;
@@ -62,12 +64,12 @@
    <button type="button" class="outline-button" data-template-action="new" aria-label="新建模板" title="新建模板">${icon('plus')}新建</button>
   </div>`;
   const stageSwitch=`<div class="template-stage-switch" role="group" aria-label="Prompt 阶段">${Object.entries(stages).map(([key,label])=>`<button type="button" data-template-action="stage" data-stage="${key}" class="${V.stage===key?'selected':''}" aria-pressed="${V.stage===key}" ${working()||chat().recording?'disabled':''}>${label}</button>`).join('')}</div>`;
-  return `<div class="template-tabs-row prompt-toolbar">${templatePicker}<button type="button" class="outline-button template-ai-toggle" data-template-action="edit-ai">${icon('sparkles')}AI 整理</button></div><div class="template-workspace ${V.aiOpen?'with-ai':''}"><form id="learning-template-form" aria-busy="${V.saving}"><div class="template-editor-header">${stageSwitch}<span>直接编辑，保存后生效</span></div>${V.undo?'<div class="template-editor-tools"><button type="button" class="outline-button" data-template-action="undo">撤销应用</button></div>':''}<fieldset ${V.saving?'disabled':''}>${promptMarkup(V.draft,isNew,V.stage)}</fieldset><div class="template-save-area"><p id="template-error" class="template-error" role="alert" ${V.error?'':'hidden'}>${escape(V.error)}</p><p class="template-notice" role="status" ${V.notice?'':'hidden'}>${escape(V.notice)}</p><footer class="template-actions" ${dirty()?'':'hidden'}><button type="button" class="outline-button" data-template-action="cancel" ${V.saving?'disabled':''}>取消</button><button type="submit" class="primary" ${V.saving?'disabled':''}>${V.saving?'保存中…':'保存'}</button></footer></div></form>${V.aiOpen?panelMarkup():''}</div>`;
+  return `<div class="template-tabs-row prompt-toolbar">${templatePicker}<button type="button" class="outline-button template-ai-toggle" aria-expanded="${V.aiOpen}" data-template-action="edit-ai">${icon('sparkles')}AI 整理</button></div><div class="template-workspace ${V.aiOpen?'with-ai':''}"><form id="learning-template-form" aria-busy="${V.saving}"><div class="template-editor-header">${stageSwitch}<span>直接编辑，保存后生效</span></div>${V.undo?'<div class="template-editor-tools"><button type="button" class="outline-button" data-template-action="undo">撤销应用</button></div>':''}<fieldset ${V.saving?'disabled':''}>${promptMarkup(V.draft,isNew,V.stage)}</fieldset><div class="template-save-area"><p id="template-error" class="template-error" role="alert" ${V.error?'':'hidden'}>${escape(V.error)}</p><p class="template-notice" role="status" ${V.notice?'':'hidden'}>${escape(V.notice)}</p><footer class="template-actions" ${dirty()?'':'hidden'}><button type="button" class="outline-button" data-template-action="cancel" ${V.saving?'disabled':''}>取消</button><button type="submit" class="primary" ${V.saving?'disabled':''}>${V.saving?'保存中…':'保存'}</button></footer></div></form>${V.aiOpen?panelMarkup():''}</div>`;
  }
  function rulesPage(){
   const rows=Object.entries(typeRules.draft).map(([name,kind],i)=>`<div class="template-rule-row"><label for="classroom-template-${i}">${escape(name)}</label><select id="classroom-template-${i}" class="learning-import-select" name="${escape(name)}">${choicesMarkup(typeRules.settings.note_types,kind)}</select></div>`).join('');
   return `<form id="template-type-rules" aria-busy="${V.saving}">
-   <div class="template-rule-head" aria-hidden="true"><span>课堂类型 · 课表</span><span>方案 · 讲解与笔记</span></div>
+   <div class="template-rule-head" aria-hidden="true"><span>课堂类型</span><span>讲解与笔记方案</span></div>
    ${rows?`<fieldset aria-label="课堂类型与讲解和笔记方案" ${V.saving?'disabled':''}>${rows}</fieldset>`:'<p class="template-rules-empty">已保存的课表没有明确的课堂类型。可导入标有课堂类型的课表，或手动添加课程安排。</p>'}
    <p id="template-error" class="template-error" role="alert" ${V.error?'':'hidden'}>${escape(V.error)}</p>
    <footer class="template-actions" ${rulesDirty()?'':'hidden'}>
@@ -84,13 +86,40 @@
   rememberSettings(settings);
  }
  const calendarSurface=mode=>settingsCategories.some(([id])=>id===mode);
+ function settingsHeading(){
+  const label=settingsCategories.find(([key])=>key===categoryForMode(V.mode))[1];
+  const campus=['calendar','timetable','courses'].includes(V.mode)?root.Campus?.button(V.mode)||'':'';
+  const add=['calendar','timetable','exam'].includes(V.mode)?root.AcademicReferences.addButton(V.mode):'';
+  return `<header class="study-settings-heading page-heading">
+   <button type="button" class="icon-button settings-directory-button" data-settings-action="directory" aria-label="学习设置目录" aria-expanded="false" aria-controls="settings-directory">${icon('menu')}</button>
+   <h1>${label}</h1>
+   <div class="settings-heading-actions">${campus}${add}</div>
+  </header>`;
+ }
+ function toggleDirectory(open,restore=true){
+  const container=document.querySelector('.study-settings-shell');
+  if(!container)return;
+  const toggle=container.querySelector('[data-settings-action="directory"]');
+  container.classList.toggle('directory-open',open);
+  toggle.setAttribute('aria-expanded',String(open));
+  container.querySelector('.study-settings-content').inert=open;
+  const rail=document.querySelector('.navigation-rail');
+  if(rail)rail.inert=open;
+  if(open)container.querySelector('.study-settings-nav [aria-current]')?.focus();
+  else if(restore)toggle.focus();
+ }
  function page(){
   if(!V.data||!V.draft)return '';
   const calendar=calendarSurface(V.mode);
   const tabs=pageNavigationMarkup(V.mode);
   const content=V.mode==='courses'?root.Campus.courses():calendar?root.StudySchedule.markup(V.mode):V.mode==='rules'?rulesPage():promptPage();
-  return `<section class="study-settings-shell">${navigationMarkup(V.mode)}
-   <div class="template-page study-settings-content ${calendar?'calendar-settings-content':'timetable-settings-content'} ${tabs?'timetable-category':''}">${tabs?`<header class="timetable-settings-header">${tabs}</header><div class="timetable-settings-body ${calendar?'is-calendar':''}">${content}</div>`:content}</div>
+  return `<section class="study-settings-shell">
+   ${navigationMarkup(V.mode)}
+   <button class="settings-mask" type="button" data-settings-action="close-directory" aria-label="关闭设置目录" tabindex="-1"></button>
+   <div class="template-page study-settings-content ${calendar?'calendar-settings-content':'timetable-settings-content'} ${tabs?'timetable-category':''}">
+    ${settingsHeading()}
+    ${tabs?`<header class="timetable-settings-header">${tabs}</header><div class="timetable-settings-body ${calendar?'is-calendar':''}">${content}</div>`:content}
+   </div>
   </section>`;
  }
  function paint(){
@@ -167,13 +196,21 @@
    const node=event.target.closest('[data-settings-action]');if(!node||working())return;
    event.preventDefault();event.stopImmediatePropagation();
    const {settingsAction,mode,category}=node.dataset;
+   if(settingsAction==='directory'||settingsAction==='close-directory'){toggleDirectory(settingsAction==='directory');return;}
    if(settingsAction==='category'){
+    const mobile=node.closest('.directory-open');
+    if(mobile)toggleDirectory(false);
     if(category!==V.mode&&!await open(category))return;
+    if(mobile){document.querySelector('.settings-directory-button')?.focus();return;}
     document.querySelector(`[data-settings-action="category"][data-category="${category}"]`)?.focus();
    }else if(settingsAction==='mode'&&mode!==V.mode){
     if(await open(mode))document.querySelector(`.timetable-page-navigation [data-mode="${mode}"]`)?.focus();
    }
   },true);
+  root.matchMedia?.('(max-width:768px)').addEventListener('change',()=>toggleDirectory(false,false));
+  document.addEventListener('keydown',event=>{
+   if(event.key==='Escape'&&document.querySelector('.study-settings-shell.directory-open'))toggleDirectory(false);
+  });
   document.addEventListener('pointerdown',event=>{document.querySelectorAll('.settings-action-menu[open]').forEach(menu=>{if(!menu.contains(event.target))menu.removeAttribute('open');});},true);
   document.addEventListener('keydown',event=>{if(event.key==='Escape')document.querySelectorAll('.settings-action-menu[open]').forEach(menu=>menu.removeAttribute('open'));});
   document.addEventListener('input',event=>{
@@ -188,7 +225,11 @@
   document.addEventListener('click',async event=>{
    const button=event.target.closest('[data-template-action]');if(!button)return;
    event.preventDefault();event.stopImmediatePropagation();const action=button.dataset.templateAction;button.closest('.settings-action-menu')?.removeAttribute('open');
-   if(action==='ai-toggle'){V.aiOpen=!V.aiOpen;if(!V.aiOpen)stopVoice();paint();return;}
+   if(action==='ai-toggle'||(action==='edit-ai'&&V.aiOpen)){
+    V.aiOpen=false;stopVoice();paint();
+    document.querySelector('[data-template-action="edit-ai"]')?.focus();
+    return;
+   }
    if(action==='open'){await open();return;}
    if(working())return;
    try{

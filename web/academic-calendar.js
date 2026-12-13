@@ -186,7 +186,13 @@
  }
  function schoolYears(t){return [...schoolYearRows(t).keys()].sort((a,b)=>b-a);}
  function courseCode(name=''){
-  return name.trim().match(/^[a-z]{2,6}\s*\d{2,4}(?![a-z0-9])/i)?.[0].replace(/\s/g,'').toUpperCase()||name;
+  return name.trim().match(/^[a-z]{2,6}\s*\d{2,4}(?:tc|[a-z])?(?![a-z0-9])/i)?.[0].replace(/\s/g,'').toUpperCase()||name;
+ }
+ // A course keeps the same visual marker in the agenda, files and exams.
+ function courseTone(name){
+  let hash=0;
+  for(const char of courseCode(name||'').toLocaleUpperCase())hash=(hash*29+char.charCodeAt(0))>>>0;
+  return ['plum','amber','indigo','blue','teal','rose','green'][hash%7];
  }
  function schoolRows(t,start,end,includeHidden=false){
   const descriptions={break:'假期',exam:'考试期',nonteaching:'其他安排'};
@@ -214,6 +220,7 @@
    if(mapped!=='all'&&(mapped===null||row.weeks.length&&!row.weeks.includes(mapped)))return [];
    const typeColor={lecture:'#7769a9',tutorial:'#a568a1',lab:'#548568','comp.lab':'#527eac'}[row.class_type?.toLowerCase()];
    return [{key:'timetable:'+i,title:row.course,classType:row.class_type,weeks:row.weeks,time:row.time,range:clockRange(row.time),
+    customColor:!!(row.color||sourceOf(t,row)?.color||t.colors?.timetable),
     color:row.color||sourceOf(t,row)?.color||t.colors?.timetable||typeColor||defaultColors.timetable}];
   });
   if(week!==null)return timedClasses;
@@ -226,7 +233,7 @@
   });
   return timedClasses;
  }
- if(typeof module!=='undefined'&&module.exports){module.exports={addDays,weekday,monday,monthDays,moveMonth,weekAt,clockRange,firstDate,entriesForDay,timedLayout,periodLanes,colorFor,colorStyle,localSource,removeCalendarSource,importedDate,editorCategory,learningWeek,learningWeekGrid,schoolBounds,schoolRows,schoolYears,schoolYearRows,timetableEntries,timetableSemesters,semesterForDate,examEntries};return;}
+ if(typeof module!=='undefined'&&module.exports){module.exports={courseCode,courseTone,teachingWeekLabel,addDays,weekday,monday,monthDays,moveMonth,weekAt,clockRange,firstDate,entriesForDay,timedLayout,periodLanes,colorFor,colorStyle,localSource,removeCalendarSource,importedDate,editorCategory,learningWeek,learningWeekGrid,schoolBounds,schoolRows,schoolYears,schoolYearRows,timetableEntries,timetableSemesters,semesterForDate,examEntries};return;}
  const manager=()=>root.StudySchedule?.manager(),term=manager;
  const redraw=()=>root.StudySchedule?.paint();
  function today(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
@@ -281,11 +288,11 @@
    ...lesson,index,title:lesson.course,subtitle:lesson.classType,range:clockRange(lesson.time)
   })));
   const grid=weekGrid(dates,entries,{
-   currentDate,hourHeight:30,minimumHeight:28,fitHours:true,
+   currentDate,hourHeight:44,minimumHeight:41,entryGap:4,fitHours:true,
    renderDay:day=>`<time datetime="${day}" ${day===currentDate?'aria-current="date"':''}>${Number(day.slice(8))}</time>`,
    renderEntry:(entry,layout)=>{
     const label=courseCode(entry.title);
-    return entryButton(entry,layout,`data-learning-action="lesson" data-date="${entry.date}" data-index="${entry.index}" aria-haspopup="dialog"`,{label,showTime:false});
+    return entryButton(entry,layout,`data-tone="${courseTone(entry.title)}" data-learning-action="lesson" data-date="${entry.date}" data-index="${entry.index}" aria-haspopup="dialog"`,{label,showTime:false});
    }
   });
   return `<div class="learning-week-scroll"><div class="semester-week" aria-label="周课表">${grid}</div></div>`;
@@ -300,7 +307,7 @@
   });
  }
  function schoolMarkup(t,s,rows){
-  if(!rows?.length)return '<p class="calendar-overview-empty">添加校历后，这里会显示对应学年的安排。</p>';
+  if(!rows?.length)return emptyCalendar('calendar-days','还没有校历','选择西浦校历，或添加自己的校历来确定教学周。');
   const bounds=schoolBounds(s.cursor,'year'),months=new Map();
   const start=rows.reduce((day,row)=>row.start<day?row.start:day,bounds.start);
   const end=rows.reduce((day,row)=>row.end>day?row.end:day,bounds.end);
@@ -328,15 +335,45 @@
    </tr>`).join('')}</tbody>`).join('')}
   </table></div>`;
  }
+ function emptyCalendar(glyph,title,text){
+  return `<div class="quiet-empty">${icon(glyph)}<strong>${title}</strong><p>${text}</p></div>`;
+ }
+ const compact=root.matchMedia?.('(max-width: 768px)');
+ const displayFor=(s,kind)=>s.displays?.[kind]||(kind==='exam'||compact?.matches?'list':'grid');
+ function displayPicker(s,kind){
+  const list=displayFor(s,kind)==='list';
+  return `<div class="segment-switch" role="group" aria-label="${kind==='timetable'?'课程':'考试'}视图">
+   <button type="button" data-calendar-action="display" data-display="list" aria-pressed="${list}" aria-label="列表">${icon('list')}<span>列表</span></button>
+   <button type="button" data-calendar-action="display" data-display="grid" aria-pressed="${!list}" aria-label="周表">${icon('calendar-days')}<span>周表</span></button>
+  </div>`;
+ }
+ function timetableList(entries){
+  return `<div class="timetable-agenda">${entries.map((rows,index)=>{
+   if(!rows.length)return '';
+   const sorted=[...rows].sort((a,b)=>(a.range?.start??1440)-(b.range?.start??1440));
+   return `<section class="agenda-group"><h3>${dayNames[index]}</h3>${sorted.map(entry=>{
+    const weeks=entry.weeks?.length?'第 '+root.AcademicReferences.formatWeeks(entry.weeks)+' 周':'每个教学周';
+    const [start,end]=(entry.time||'').split(/\s*[–—-]\s*/);
+    return `<button class="agenda-lesson" type="button" data-calendar-action="edit" data-entry="${entry.key}" data-tone="${courseTone(entry.title)}" ${entry.customColor?`style="${colorStyle(entry.color)}--marker:var(--event-color)"`:''}>
+     <span class="agenda-time">${esc(start)}<small>${esc(end||'')}</small></span>
+     <span class="agenda-detail"><strong>${esc(entry.title)}</strong><small>${esc([entry.classType,weeks].filter(Boolean).join(' · '))}</small></span>${icon('pencil')}
+    </button>`;
+   }).join('')}</section>`;
+  }).join('')}</div>`;
+ }
  function timetableMarkup(t,s){
-  if(s.semester===undefined)return '<p class="calendar-overview-empty">添加课表后，这里会显示对应学期的安排。</p>';
+  if(s.semester===undefined)return emptyCalendar('calendar-days','还没有课表','连接西浦读取本学期的上课时间，也可以手动添加或导入文件。');
   const start=monday(s.cursor),dates=Array.from({length:7},(_,i)=>addDays(start,i));
   const entries=dates.map(day=>timetableEntries(t,day,'all',s.semester));
   const populated=new Set((t.timetable||[]).map(row=>row.source_id));
   const unavailable=(t.sources||[]).filter(source=>source.kind==='timetable'&&source.type==='import'&&
    timetableGroup(t,{source_id:source.id})===s.semester&&(source.visible===false||!populated.has(source.id)));
   const importActions=unavailable.length?`<div class="calendar-overview-empty">${unavailable.map(source=>timetableImportButton(source,'管理 '+source.name)).join('')}</div>`:'';
-  const minimumHeight=48;
+  if(displayFor(s,'timetable')==='list'){
+   if(!entries.some(list=>list.length))return importActions||emptyCalendar('calendar-days','本学期还没有安排','可通过上方的「添加」导入课表。');
+   return importActions+timetableList(entries);
+  }
+  const minimumHeight=64;
   const lanes=entries.map(rows=>Math.max(1,...timedLayout(rows,minimumHeight*60/HOUR).map(row=>row.columns)));
   const columns=lanes.map(count=>`minmax(${count*86}px,${count}fr)`).join(' ');
   const width=62+lanes.reduce((total,count)=>total+count*86,0);
@@ -349,18 +386,24 @@
     const alternating=numbers.length>=3&&numbers.slice(1).every((week,i)=>week-numbers[i]===2);
     const shortWeeks=alternating?`第 ${numbers[0]}–${numbers.at(-1)} 周（${numbers[0]%2?'单':'双'}）`:weeks;
     const label=[code,entry.classType,weeks,entry.time].filter(Boolean).join(' · ');
-    return `<button type="button" class="calendar-entry settings-timetable-card" data-calendar-action="edit" data-entry="${entry.key}"
+    return `<button type="button" class="calendar-entry settings-timetable-card ${entry.range&&entry.range.end-entry.range.start<86?'is-compact':''}" ${entry.customColor?'':`data-tone="${courseTone(code)}"`} data-calendar-action="edit" data-entry="${entry.key}"
      aria-label="${esc(label)}" title="${esc(label)}" style="${colorStyle(entry.color)}${layout}"><strong>${esc(code)}</strong>
-     ${entry.classType?`<small>${esc(entry.classType)}</small>`:''}${shortWeeks?`<small class="timetable-card-weeks">${esc(shortWeeks)}</small>`:''}
+     ${entry.classType?`<small class="timetable-card-type">${esc(entry.classType)}</small>`:''}${shortWeeks?`<small class="timetable-card-weeks">${esc(shortWeeks)}</small>`:''}
      ${entry.time?`<small>${esc(entry.time)}</small>`:''}</button>`;
    }
   });
   return `${importActions}<div class="semester-week settings-timetable-grid" style="min-width:${width}px;--timetable-columns:${columns}" aria-label="课表时间网格">${grid}</div>`;
  }
- function examMarkup(t,s){return root.ExamCalendar.grid(t,s.semester);}
+ function examMarkup(t,s){
+  const exams=root.ExamCalendar.exams(t,s.semester);
+  if(!exams.length)return emptyCalendar('calendar-check','暂无考试安排','添加考试后，可以到备考页整理笔记、试卷和复习材料。');
+  if(displayFor(s,'exam')==='list'||!s.semester)return root.ExamPreparation.agenda(exams,true);
+  return root.ExamCalendar.grid(t,s.semester);
+ }
  function examSemesterPicker(t,s){
   const periods=root.ExamCalendar.periods(t),keys=periods.map(p=>p.key);
   if(!keys.includes(s.semester))s.semester=(t.sources||[]).find(r=>r.kind==='exam'&&keys.includes(r.semester))?.semester||keys[0]||'';
+  if(!keys.length)return '';
   return `<select aria-label="考试所属学期" data-timetable-semester>${periods.map(p=>`<option value="${p.key}" ${p.key===s.semester?'selected':''}>${esc(root.ExamCalendar.label(p.key))}</option>`).join('')}</select>`;
  }
  function semesterLabel(key,t){
@@ -514,8 +557,10 @@
   let year=school?schoolYearOf(s.cursor):null;
   if(years.length&&!years.includes(year)){year=years[0];s.cursor=year+'-09-01';}
   const picker=school?schoolYearPicker(years,year):timetable?semesterPicker(t,s):examSemesterPicker(t,s);
-  return `<section class="academic-calendar" aria-label="${school?'校历':timetable?'课表':'考试'}"><div class="calendar-body"><div class="calendar-main">
-   <div class="calendar-navigation-row"><div class="calendar-view-actions academic-period-control">${picker}${periodSettingsButton(t,kind,s)}</div><div class="calendar-view-actions">${school||timetable?root.Campus?.button(kind)||'':''}${root.AcademicReferences.addButton(kind)}</div></div>
+  const tools=periodSettingsButton(t,kind,s);
+  const display=(timetable&&s.semester!==undefined||kind==='exam'&&s.semester&&root.ExamCalendar.exams(t,s.semester).length)?displayPicker(s,kind):'';
+  return `<section class="academic-calendar"  aria-label="${school?'校历':timetable?'课表':'考试'}"><div class="calendar-body"><div class="calendar-main">
+   ${picker||tools||display?`<div class="calendar-navigation-row"><div class="calendar-view-actions academic-period-control">${picker}${tools}</div>${display}</div>`:''}
    ${navigation}${referenceDocuments(t,kind,s)}${message}<div class="calendar-workspace ${s.editor?'has-editor':''}"><div class="calendar-canvas">${school?schoolMarkup(t,s,sections.get(year)):timetable?timetableMarkup(t,s):examMarkup(t,s)}</div>${editorMarkup(t,s)}</div></div></div>
    ${importPanel}${sourceSettingsMarkup(t,s)}</section>`;
  }
@@ -554,7 +599,7 @@
   if(kind==='exam')return open('events',-1,{kind:'exam',title:'',date:today(),start:'',end:'',location:''});
   open('timetable',-1,{course:'',class_type:'',weekday:weekday(day)+1,time:'09:00–10:00',weeks:[]});
  }
- root.AcademicCalendar={openManual,learningWeek,learningWeekGrid,teachingWeekLabel,today,addDays,focusImported(M,kind,rows,source){
+ root.AcademicCalendar={courseCode,courseTone,openManual,learningWeek,learningWeekGrid,teachingWeekLabel,today,addDays,focusImported(M,kind,rows,source){
    const s=view(M);
    if(kind==='timetable'){
     if(source?.type==='import')s.semester=timetableGroup(M,{source_id:source.id});
@@ -571,6 +616,11 @@
  function setColor(node,value){if(!manager()||manager().saving||root.AcademicReferences.busy(manager())||value&&!validColor(value))return;if(node.hasAttribute('data-source-settings-color')&&view().sourceEditor){view().sourceEditor.draft.color=value;redraw();}else if(node.hasAttribute('data-calendar-source-color')){const source=sourceOf(manager(),{source_id:node.dataset.calendarSourceColor});if(source)source.color=value;redraw();}else if(node.hasAttribute('data-calendar-category-color')){manager().colors||={};manager().colors[node.dataset.calendarCategoryColor]=value;redraw();}else if(node.hasAttribute('data-calendar-editor-color')&&view().editor){view().editor.draft.color=value;view().editor.dirty=true;redraw();}}
  document.addEventListener('click',event=>{const node=event.target.closest('button[data-color]');if(!node||!node.closest('.study-settings-shell'))return;event.preventDefault();setColor(node,node.dataset.color);},true);
  document.addEventListener('change',event=>{if(event.target.type==='color')setColor(event.target,event.target.value);if(event.target.hasAttribute('data-calendar-source')){const source=sourceOf(manager(),{source_id:event.target.dataset.calendarSource});if(source)source.visible=event.target.checked;redraw();}if(event.target.hasAttribute('data-source-name')){const source=sourceOf(manager(),{source_id:event.target.dataset.sourceName});if(source)source.name=event.target.value.trim()||source.name;redraw();}});
+ compact?.addEventListener('change',()=>{
+  if(!manager()||!document.querySelector('.academic-calendar[aria-label="课表"]'))return;
+  const s=view();
+  if(!s.editor&&!s.sourceEditor&&!s.displays?.timetable&&!root.AcademicReferences.pending(manager()))redraw();
+ });
  document.addEventListener('click',async event=>{
   if(!manager()||!term())return;
   const suppressed=suppressedSlotClick;suppressedSlotClick=null;
@@ -582,6 +632,12 @@
    if(s.editor?.dirty&&!['close-editor','delete','existing-choice'].includes(action)){s.error='请先完成或取消当前编辑。';redraw();return;}
 
    if(action==='existing-choice'){if(s.editor){s.editor.draft['_custom_'+node.dataset.field]=false;redraw();}return;}
+   if(action==='display'){
+    s.displays||={};s.displays[s.scope]=node.dataset.display;
+    redraw();
+    document.querySelector('.calendar-navigation-row [aria-pressed="true"]')?.focus({preventScroll:true});
+    return;
+   }
    if(action==='period-settings'){
     if(s.editor){root.StudySchedule.reportError('请先完成或取消安排编辑。');return;}
     const sources=periodSources(t,s.scope,s);if(!sources.length)return;

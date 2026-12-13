@@ -8,7 +8,13 @@ test('learning opens on import and conversation records, while review uses a nes
  for(const name of ['unit-workspace.js','academic-workspace.js','learning-home.js','classified-navigation.js','app.js'])vm.runInContext(readFileSync(join(__dirname,'../web',name),'utf8').replace(/\ninit\(\);\s*$/,''),context);
  vm.runInContext(`S.user={id:'home-test'};S.profile={};S.view='library';S.courses=${JSON.stringify(courses)};S.resources=${JSON.stringify(entries.map(r=>({...r,kind:'originals'})))};`,context);
  const home=vm.runInContext('library()',context);assert.match(home,/学习首页/);assert.match(home,/选择课件/);assert.match(home,/继续学习/);assert.doesNotMatch(home,/全部记录|data-learning-action="filter"|learning-import-mark|learning-drop-hint/);assert.doesNotMatch(home,/classified-columns|快速分类|排序方式/);assert.doesNotMatch(home,/切换学期/);
- const review=vm.runInContext(`S.view='note';library()`,context);assert.match(review,/review-file-tree/);assert.doesNotMatch(review,/learning-import/);
+ const review=vm.runInContext(`S.view='note';
+  S.resources.push({id:'note-a-partial-note',kind:'notes',note_id:'partial-note',title:'集合的学习笔记',course_id:'a',weeks:[2]});
+  library()`,context);
+ assert.match(review,/review-file-tree/);
+ assert.match(review,/最近的笔记/);
+ assert.match(review,/集合的学习笔记/);
+ assert.doesNotMatch(review,/learning-import/);
 });
 
 test('confirmed blocks awaiting note finalization stay reachable with an accurate label',()=>{const row=records([{...courses[0],completed:['b1','b2']}],entries)[0];assert.equal(row.location,'待整理笔记');});
@@ -99,4 +105,34 @@ test('one completed course only checks the exact lesson when the same class meet
  assert.deepEqual(checks([linked]),[false,true]);
  assert.deepEqual(checks([{...linked,status:'learning',blocks:[{id:'a'},{id:'b'}],completed:['a']}]),[false,false]);
  assert.deepEqual(checks([{...linked,status:'learning',blocks:[{id:'a'}],completed:['a']}]),[false,true]);
+});
+
+test('short agenda prioritizes the next class, keeps all entries on expansion and resets when changing week',async()=>{
+ const helper=require('../web/academic-calendar.js'),events={},region={querySelector:()=>null};
+ const today='2026-11-05';
+ const calendar={
+  timetable:[1,2,4,5].map(weekday=>({course:'ADS10'+weekday,weekday,time:'09:00–10:00',weeks:[8]})),
+  calendar:[{kind:'teaching',week:8,start:'2026-11-02',end:'2026-11-08'}]
+ };
+ const window={AcademicCalendar:{...helper,today:()=>today}};
+ const ctx=vm.createContext({window,document:{
+  querySelector:()=>region,addEventListener:(name,listener)=>{events[name]=listener;}
+ },S:{user:{id:'local'},courses:[]},api:async()=>calendar,icons(){},esc:String,icon:()=>''});
+ vm.runInContext(readFileSync(join(__dirname,'../web/learning-home.js'),'utf8'),ctx);
+ window.StudyLearningHome.install();await window.StudyLearningHome.mount();
+ const click=(learningAction,date)=>events.click({target:{closest:()=>({dataset:{learningAction,date}})},preventDefault(){},stopImmediatePropagation(){}});
+ assert.match(region.innerHTML,/查看本周全部 4 节课/);
+ assert.match(region.innerHTML,/class="agenda-lesson" data-agenda-extra [^>]+data-date="2026-11-02"/);
+ assert.match(region.innerHTML,/class="agenda-lesson" +data-learning-action="lesson" data-date="2026-11-05"/);
+ await click('toggle-week');
+ assert.match(region.innerHTML,/aria-expanded="true"/);
+ assert.equal((region.innerHTML.match(/class="agenda-lesson"/g)||[]).length,4);
+ await click('day','2026-11-03');
+ assert.equal((region.innerHTML.match(/class="agenda-lesson"/g)||[]).length,1);
+ assert.match(region.innerHTML,/data-learning-action="all-days"/);
+ await click('day','2026-11-03');
+ await click('next-week');
+ assert.doesNotMatch(region.innerHTML,/2026-11-03|data-learning-action="all-days"|查看本周全部/);
+ await click('current-week');
+ assert.match(region.innerHTML,/aria-expanded="false"/);
 });

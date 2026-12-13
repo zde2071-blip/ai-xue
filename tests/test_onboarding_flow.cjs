@@ -29,7 +29,7 @@ function wizard({connected=true, saved, respond, references={}}={}) {
   window.StudyOnboarding.install();
   const fire = (type, extra) => events[type]({preventDefault() {},stopPropagation() {},...extra});
   const click = action=>fire('click',{target:{closest:()=>({dataset:{onboardingAction:action}})}});
-  return {dialog,state,requests,element,fire,click,open:window.StudyOnboarding.open,
+  return {window,dialog,state,requests,element,fire,click,open:window.StudyOnboarding.open,
     saved:()=>JSON.parse(storage.get('study-onboarding-local')),
     submit:(form={dataset:{onboardingForm:'asset'}})=>fire('submit',{target:form}),
     url:value=>fire('input',{target:{name:'url',value}})};
@@ -179,4 +179,23 @@ test('empty subscription results leave the link editable and do not offer to sav
   assert.match(w.dialog.innerHTML,/订阅中没有读到安排/);
   assert.match(w.dialog.innerHTML,/value="https:\/\/school\.test\/empty"/);
   assert.doesNotMatch(w.dialog.innerHTML,/data-onboarding-action="confirm"/);
+});
+
+test('onboarding lists installed agents and hands off to the school import without calling an agent',async()=>{
+ const w=wizard({connected:false,respond:path=>{
+  assert.equal(path,'/api/ai');
+  return {agents:[{id:'codex',name:'Codex CLI',installed:true},{id:'claude',name:'Claude Code',installed:false}]};
+ }});
+ const steps=[];
+ w.window.StudyTemplates={open:async mode=>{steps.push('settings-'+mode);return true;}};
+ w.window.Campus={open:async mode=>steps.push('campus-'+mode)};
+ await w.open();
+ assert.match(w.dialog.innerHTML,/type="radio" name="agent" value="codex" checked/);
+ assert.doesNotMatch(w.dialog.innerHTML,/value="claude"/);
+ assert.match(w.dialog.innerHTML,/data-onboarding-action="campus"/);
+ await w.click('campus');
+ assert.equal(w.dialog.open,false);
+ assert.deepEqual(w.saved(),{step:'calendar',open:false});
+ assert.deepEqual(steps,['settings-timetable','campus-timetable']);
+ assert.equal(w.requests.length,1);
 });

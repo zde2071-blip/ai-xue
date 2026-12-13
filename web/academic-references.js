@@ -20,7 +20,7 @@
  const pending=M=>!!M&&(!!state(M).open||!!root.AcademicCalendar?.pending(M));
  const busy=M=>!!M&&state(M).busy;
  function validate(M){if(root.AcademicCalendar?.pending(M))throw new Error('请先完成或取消安排编辑。');if(state(M).open)throw new Error('请先完成或取消导入。');}
- function addButton(kind){return `<button type="button" class="outline-button calendar-add-button" aria-label="添加${names[kind]}" data-reference-action="add" data-kind="${kind}">${icon('plus')}<span>添加</span></button>`;}
+ function addButton(kind){return `<button type="button" class="primary calendar-add-button" aria-label="添加${names[kind]}" data-reference-action="add" data-kind="${kind}">${icon('plus')}<span>添加</span></button>`;}
  const modes={
   ai:['sparkles','AI 导入','多份图片、PDF 或文档'],
   subscription:['link','订阅链接','学校提供的 iCalendar 地址'],

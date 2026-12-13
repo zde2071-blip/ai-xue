@@ -51,6 +51,11 @@ class ServerArchitectureTests(unittest.TestCase):
         self.assertTrue(callable(server.route_post))
         self.assertTrue(callable(server.initialize))
 
+    def test_server_accepts_initial_styles_and_scripts_in_one_burst(self):
+        page = (ROOT / 'web/index.html').read_text(encoding='utf-8')
+        count = page.count('<script ') + page.count('rel="stylesheet"')
+        self.assertGreaterEqual(server.ThreadingHTTPServer.request_queue_size, count)
+
     def test_live_configuration_and_write_hook(self):
         with tempfile.TemporaryDirectory() as tmp:
             vault = Path(tmp) / 'vault'

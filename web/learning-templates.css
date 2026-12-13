@@ -66,19 +66,6 @@
 @media(pointer:coarse){.template-prompt-size,.template-prompt,.template-name,.template-ai-composer>textarea{font-size:16px}.template-ai-tools>.icon-button,.template-send{min-height:38px;min-width:38px}}
 
 /* Category navigation and in-page timetable navigation. */
-.study-settings-shell{height:100%;min-height:0;display:flex;background:#fff;--action-ink:#333;--action-border:#ddd;--action-radius:6px}
-.study-settings-shell>.study-settings-nav{box-sizing:border-box;min-width:0;flex:0 0 126px;overflow:auto;background:#f7f7f7;border-right:1px solid #e8e8e8;padding:18px 10px}
-.study-settings-nav nav{display:grid;gap:2px}
-.study-settings-nav button{width:100%;min-height:34px;padding:6px 8px;text-align:left;border-radius:6px;color:#575757;font-size:13px;white-space:nowrap}
-.study-settings-nav button:hover{background:#efefef;color:#252525}
-.study-settings-nav [aria-current="true"]{background:#e9e9e9;color:#242424}
-.timetable-settings-header{flex:none;margin-bottom:16px}
-.timetable-page-navigation{display:flex;gap:16px;flex:none;overflow-x:auto;border-bottom:1px solid #e8e8e8}
-.timetable-page-navigation button{flex:none;padding:6px 2px 8px;border-bottom:2px solid transparent;border-radius:0;color:#666;font-size:13px;white-space:nowrap}
-.timetable-page-navigation button:hover{color:#242424}
-.timetable-page-navigation [aria-current="page"]{border-bottom-color:#424242;color:#242424;font-weight:600}
-.timetable-page-navigation button:focus-visible{outline-offset:-3px}
-.study-settings-content{min-width:0;flex:1;padding:24px 28px 0;overflow:hidden}
 .study-settings-content>.template-tabs-row{margin-bottom:16px}
 .study-settings-content .template-editor-tools{height:38px;min-height:38px;margin-bottom:15px}
 @media(max-width:900px){.study-settings-content{padding-left:20px;padding-right:20px}}
@@ -101,15 +88,6 @@
 .timetable-template-picker select { width: min(180px,100%); min-width: 0; height: 34px; padding: 4px 8px; color: inherit; background: #fff; border: 1px solid #ddd; border-radius: 6px; font: inherit; }
 .timetable-template-picker button { flex: none; width: 34px; height: 34px; min-height: 34px; padding: 0; }
 .timetable-template-picker svg { width: 14px; height: 14px; }
-@media(max-width:720px) {
- .study-settings-shell { display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
- .study-settings-shell > .study-settings-nav { width: auto; padding: 7px 12px; border-right: 0; border-bottom: 1px solid #e8e8e8; }
- .study-settings-nav nav { display: flex; gap: 4px; }
- .study-settings-nav button { width: auto; padding-inline: 9px; }
- .study-settings-shell > .study-settings-content { height: 100%; }
- .timetable-page-navigation { gap: 12px; }
-}
-
 /* A single scheme toolbar, with the two independent prompts inside the editor. */
 .prompt-toolbar{justify-content:space-between;flex-wrap:wrap;gap:12px;border:0;padding:4px 0 16px}
 .template-picker-label{display:flex;align-items:center;gap:10px;font-size:13px;color:#777;min-width:0;white-space:nowrap;flex:none}
@@ -127,13 +105,110 @@
 .template-workspace.with-ai{gap:20px}
 @media(max-width:760px){#learning-template-form{padding:15px}.template-editor-header{gap:10px}.template-editor-header>span{font-size:11px}.template-workspace.with-ai{gap:20px}.template-picker-label select{max-width:160px}.prompt-toolbar{gap:8px}}
 
-/* Keep the same tab header mounted above each timetable page's scrolling body. */
-.study-settings-shell > .study-settings-content.timetable-category{--timetable-gutter:28px;padding:0;overflow:hidden}
-.timetable-category > .timetable-settings-header{flex:none;margin:20px var(--timetable-gutter) 16px}
-.timetable-settings-body{flex:1;min-height:0;min-width:0;overflow:auto;margin-inline:var(--timetable-gutter);padding:0}
+/* The same content edge is used by the calendar, course list and editor. */
+.study-settings-shell{
+ --settings-edge:clamp(24px,3.2vw,56px);height:100%;min-height:0;display:flex;background:#fff;
+}
+.study-settings-shell>.study-settings-nav{
+ width:clamp(176px,15.5vw,218px);flex:none;overflow:auto;padding:22px 12px;border-right:1px solid var(--line);background:#f8f9fa;
+}
+.study-settings-nav h2{font-size:18px;padding:4px 14px;margin:0 0 24px;color:var(--ink);letter-spacing:-.3px}
+.study-settings-nav nav{display:flex;flex-direction:column;gap:5px}
+.study-settings-nav nav button{
+ display:flex;align-items:center;gap:12px;padding:0 14px;min-height:44px;text-align:left;white-space:nowrap;
+ border-radius:12px;font-size:15px;color:#4e545d;font-weight:450;
+}
+.study-settings-nav nav button svg{width:18px;height:18px;color:var(--sub)}
+.study-settings-nav nav button:hover{background:#eef0f3}
+.study-settings-nav nav button[aria-current=true]{background:var(--selection);font-weight:550;color:var(--ink)}
+.study-settings-nav nav button[aria-current=true] svg{color:var(--ink)}
+.study-settings-shell>.template-page.study-settings-content{
+ display:flex;min-width:0;flex:1;flex-direction:column;padding:0;overflow:hidden;color:var(--ink);
+}
+.study-settings-shell .study-settings-heading{min-height:84px;padding:22px var(--settings-edge);flex:none;gap:12px}
+.study-settings-heading h1{flex:1;min-width:0}
+.study-settings-shell .settings-mask,.study-settings-shell .settings-directory-button{display:none}
+.settings-heading-actions{display:flex;align-items:center;gap:10px}
+.settings-heading-actions:empty{display:none}
+.study-settings-heading .settings-heading-actions button{height:38px;min-height:38px;padding:7px 14px;gap:7px;font-size:14px}
+.study-settings-heading .settings-heading-actions button>svg{width:17px;height:17px}
+.study-settings-content>.timetable-settings-header{margin:0 var(--settings-edge) 22px;flex:none}
+.timetable-page-navigation{display:flex;gap:28px;overflow-x:auto;border-bottom:1px solid var(--line)}
+.timetable-page-navigation button{white-space:nowrap;flex:none;padding:5px 0 13px;border-bottom:2px solid transparent;font-weight:450;font-size:15px;color:var(--sub);line-height:22px}
+.timetable-page-navigation button:hover{color:var(--ink)}
+.timetable-page-navigation button[aria-current]{color:var(--ink);font-weight:600;border-bottom-color:var(--ink)}
+.timetable-page-navigation button:focus-visible{outline-offset:-2px}
+.timetable-settings-body{min-width:0;flex:1;min-height:0;overflow:auto;padding:0 var(--settings-edge) max(24px,var(--bottom-safe))}
 .timetable-settings-body.is-calendar{display:flex;flex-direction:column;overflow:hidden;padding:0}
-.timetable-settings-body .template-tabs-row{margin-bottom:16px}
-.timetable-settings-body .academic-calendar .calendar-navigation-row{padding-top:0;padding-inline:0}
-@media(max-width:850px){
- .study-settings-shell > .study-settings-content.timetable-category{--timetable-gutter:16px}
+.timetable-settings-body .template-tabs-row{margin-bottom:10px}
+.timetable-settings-body .template-rule-head{font-size:14px;color:var(--sub);padding-block:10px}
+.timetable-settings-body .template-rule-row{min-height:66px;font-size:15px}
+.timetable-settings-body .template-rule-row label{font-weight:500}
+.timetable-settings-body #template-type-rules{max-width:890px}
+.timetable-settings-body .template-rule-row select,.timetable-settings-body .template-picker-label select{border-color:var(--action-border);border-radius:10px;font-size:14px;min-height:38px;padding-inline:12px}
+.timetable-settings-body .template-picker-label{font-size:14px;color:var(--sub)}
+.timetable-settings-body #learning-template-form{border-radius:16px;padding:22px 24px;border-color:var(--line)}
+.timetable-settings-body .template-editor-header>span{color:var(--sub);font-size:13px}
+.timetable-settings-body .template-prompt,.timetable-settings-body .template-prompt-size{line-height:1.9;font-size:15px}
+.timetable-settings-body .template-stage-switch{border-radius:10px;background:#eeeff2;gap:2px;padding:3px}
+.timetable-settings-body .template-stage-switch button{border-radius:8px;font-size:14px;line-height:22px}
+.timetable-settings-body .template-stage-switch [aria-pressed=true]{box-shadow:0 1px 3px #17192118}
+@media(max-width:960px){
+ .study-settings-shell{--settings-edge:22px}
+ .study-settings-shell>.study-settings-nav{width:164px}
+ .timetable-settings-body .template-workspace.with-ai{display:flex;flex-direction:column;gap:16px}
+ .timetable-settings-body .template-workspace.with-ai>.template-ai{width:100%!important;min-height:350px;padding:0;border:0;border-top:1px solid var(--line)}
+}
+@media(max-width:768px){
+ .study-settings-shell{--settings-edge:var(--page-edge)}
+ .study-settings-shell>.study-settings-nav{display:none}
+ .study-settings-shell.directory-open>.study-settings-nav{
+  display:block;position:fixed;inset:0 auto 0 0;z-index:151;padding-top:calc(24px + env(safe-area-inset-top));
+  width:min(76vw,290px)!important;box-shadow:10px 0 60px #25283312;border:0;background:#fff;
+ }
+ .study-settings-shell.directory-open .settings-mask{display:block;position:fixed;inset:0;z-index:150;background:#19233436;backdrop-filter:blur(3px)}
+ .study-settings-shell .settings-directory-button{display:grid;margin-left:-7px;width:34px;height:36px}
+ .study-settings-shell .settings-directory-button svg{width:20px;height:20px}
+ .study-settings-shell .study-settings-heading{min-height:72px;padding-block:16px;gap:6px}
+ .study-settings-shell .study-settings-heading h1{font-size:22px}
+ .study-settings-shell .settings-heading-actions{gap:8px}
+ .study-settings-heading .settings-heading-actions button{padding-inline:11px;gap:5px;font-size:13px}
+ .timetable-page-navigation{gap:24px}
+ .timetable-page-navigation button{font-size:14px;padding-bottom:11px}
+ .study-settings-content>.timetable-settings-header{margin-bottom:15px}
+ .timetable-settings-body .template-tabs-row.prompt-toolbar{flex-wrap:wrap;align-items:center;row-gap:8px;padding:0;margin-bottom:15px;justify-content:space-between}
+ .timetable-settings-body .template-rule-head,.timetable-settings-body .template-rule-row{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)}
+ .timetable-settings-body .template-picker-label select{width:130px;padding-inline:6px}
+ .timetable-settings-body #learning-template-form{padding:14px}
+ .timetable-settings-body .template-picker-label{font-size:0;gap:0}
+ .timetable-settings-body .template-editor-header>span{font-size:12px}
+ .template-workspace .template-prompt-size,.template-workspace .template-prompt{font-size:16px}
+ .timetable-settings-body .template-ai-composer{padding-bottom:12px}
+}
+@media(max-width:360px){
+ .study-settings-heading [data-campus] svg{display:none}
+ .study-settings-heading .settings-heading-actions button{padding-inline:9px}
+ .timetable-settings-body .template-picker-label select{width:112px}
+}
+
+/* The same compact composer as learning and review. */
+.template-workspace .template-ai{border-color:var(--line);height:clamp(370px,calc(100dvh - 284px),720px);position:sticky;top:0}
+.template-workspace .template-ai>header{color:var(--ink);font-size:15px;font-weight:550}
+.template-workspace .template-ai>header svg{width:17px;height:17px}
+.template-ai-hint{color:var(--sub);font-size:14px;line-height:1.75;margin-top:8px}
+.template-workspace .template-ai-message{font-size:14px;color:var(--ink)}
+.template-workspace .template-ai-message.user{background:var(--surface);border-radius:14px}
+.template-workspace .template-ai-composer{padding:0 0 4px}
+.template-workspace .template-ai-composer>textarea{border-radius:16px 16px 0 0;border-color:var(--action-border);font-size:15px;line-height:1.65;color:var(--ink);resize:none;padding:14px 15px 3px}
+.template-workspace .template-ai-composer>textarea::placeholder{color:#898e98}
+.template-workspace .template-ai-tools{border-color:var(--action-border);border-radius:0 0 16px 16px;padding:5px 10px 10px}
+.template-workspace .template-ai-tools>.icon-button,.template-workspace .template-ai>header .icon-button{width:34px;height:34px;color:var(--sub)}
+.template-workspace .template-ai-tools svg{width:17px;height:17px}
+.template-workspace .template-send{background:var(--ink);border-radius:50%;width:34px;height:34px}
+.template-workspace .template-ai-composer:focus-within :is(.template-ai-tools,textarea){border-color:#a6afbb}
+.template-workspace .template-ai-error{font-size:14px;color:#a13729}
+@media(max-width:960px){
+ .template-workspace .template-ai{position:static;flex:none;height:clamp(350px,54dvh,600px)}
+ .template-workspace .template-ai-composer>textarea{font-size:16px}
+ .timetable-settings-body .template-workspace.with-ai>#learning-template-form{flex:none;width:100%}
 }

@@ -212,3 +212,12 @@ test('explicit calendar school year changes its grouping without changing dated 
  const doc={sources:[{id:'school',kind:'calendar',school_year:2027}],calendar:[{source_id:'school',kind:'teaching',week:1,start:'2026-09-07',end:'2026-09-13'}]};
  assert.deepEqual(C.schoolYears(doc),[2027]);assert.equal(C.schoolYearRows(doc).get(2027)[0].start,'2026-09-07');
 });
+
+test('course identifiers have stable colours in class, note and exam views',()=>{
+ const tone=C.courseTone('MTH101');
+ assert.equal(C.courseTone(' mth 101 · Calculus '),tone);
+ assert.equal(C.courseTone('MTH101 Lecture'),tone);
+ assert.equal(C.courseTone('离散数学'),C.courseTone('离散数学'));
+ assert.notEqual(C.courseTone('ADS102'),tone);
+ assert.match(C.courseTone('<img onload=bad>'),/^(plum|amber|indigo|blue|teal|rose|green)$/);
+});

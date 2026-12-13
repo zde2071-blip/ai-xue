@@ -78,7 +78,7 @@
   root.StudyLearningHome?.install({scopeKey});
   function displayedKeys(){const v=activeView();return v.displayEdited?v.display:['week','type'].filter(key=>v.query.trim()||!v.order.includes(key));}
   function browse(){const v=activeView(),all=entries();if(v.scope!=='all'&&!scopeOptions().includes(v.scope))v.scope='all';let scoped=all.filter(r=>v.scope==='all'||scopeKey(r.academic)===v.scope);scoped.sort((a,b)=>compareRows(a,b,v.sort));const tree=v.query.trim()?{columns:[],path:[],rows:scoped.filter(r=>matches(r,v.query))}:classify(scoped,v.order,v.path);if(!v.query.trim())v.path=tree.path;if(!tree.rows.some(r=>r.id===v.selected))v.selected=tree.rows[0]?.id||'';return {...tree,all,selected:tree.rows.find(r=>r.id===v.selected),query:v.query};}
-  sidebar=function(){const active=S.view==='templates'?'templates':activeMode(),rail=document.querySelector('.navigation-rail'),hovered=rail?.matches?.(':hover')||rail?.classList?.contains?.('pointer-hover');return `<aside class="sidebar tool-rail navigation-rail${hovered?' pointer-hover':''}" aria-label="工具导航"><nav class="sidebar-nav" aria-label="主导航">${[['learning','book-open','学习'],['review','notebook-pen','复习'],['preparation','clipboard-check','备考']].map(([key,glyph,label])=>`<button data-action="nav-mode" data-mode="${key}" class="${active===key?'active':''}" aria-label="${label}" ${active===key?'aria-current="page"':''}>${icon(glyph)}<span>${label}</span></button>`).join('')}<button data-template-action="open" class="${active==='templates'?'active':''}" aria-label="学习设置" ${active==='templates'?'aria-current="page"':''}>${icon('sliders-horizontal')}<span>学习设置</span></button></nav><div class="tool-rail-bottom"><footer class="sidebar-footer" aria-label="个人与设置"><button class="profile-button" data-action="account-menu" aria-label="个人设置" aria-haspopup="menu" aria-expanded="false"><span class="profile-avatar">${avatarMarkup(S.profile)}</span><span class="rail-account-label">个人设置</span></button></footer></div></aside>`;};
+  sidebar=function(){const active=S.view==='templates'?'templates':activeMode(),rail=document.querySelector('.navigation-rail'),hovered=rail?.matches?.(':hover')||rail?.classList?.contains?.('pointer-hover');return `<aside class="sidebar tool-rail navigation-rail${hovered?' pointer-hover':''}" aria-label="工具导航"><nav class="sidebar-nav" aria-label="主导航">${[['learning','book-open','学习'],['review','notebook-pen','复习'],['preparation','clipboard-check','备考']].map(([key,glyph,label])=>`<button data-action="nav-mode" data-mode="${key}" class="${active===key?'active':''}" aria-label="${label}" ${active===key?'aria-current="page"':''}>${icon(glyph)}<span>${label}</span></button>`).join('')}<button data-template-action="open" class="${active==='templates'?'active':''}" aria-label="学习设置" ${active==='templates'?'aria-current="page"':''}>${icon('sliders-horizontal')}<span>学习设置</span></button></nav><div class="tool-rail-bottom"><footer class="sidebar-footer" aria-label="个人与设置"><button class="profile-button" data-action="account-menu" aria-label="个人设置" aria-haspopup="menu" aria-expanded="false"><span class="profile-avatar">${avatarMarkup(S.profile)}</span><span class="rail-account-label">个人设置</span><span class="rail-mobile-label">我的</span></button></footer></div></aside>`;};
   header=function(){activeMode();return base.header().replace(/<div class="toggle-group unit-mode"[\s\S]*?<\/div>/,'').replace(/(<button class="text-button" data-action="browser-return">[\s\S]*?<\/i>)资料/,'$1返回');};
   function rowMarkup(r,selected,searching){const isNote=!!r.note_id||r.kind==='notes';return `<button class="classified-file ${selected?'selected':''}" data-action="nav-select" aria-haspopup="menu" data-id="${esc(r.id)}" aria-pressed="${selected}" aria-label="${esc(r.title)}">${icon(isNote?'notebook-pen':r.kind==='exercises'?'list-checks':'file-text')}<span><strong>${esc(r.title)}</strong>${searching?`<small>${esc([r.course||'未设置课程',r.weeks.length?'Week '+r.weeks.join(', '):'',r.class_type].filter(Boolean).join(' / '))}</small>`:''}</span><span class="classified-file-tags">${visibleTags(r,displayedKeys()).map(t=>`<span class="classified-tag" title="${esc(displayLabels[t.key])}">${esc(t.label)}</span>`).join('')}</span>${r.available===false?'<small>文件已移走</small>':''}</button>`;}
   const treeClosed=new Map();
@@ -89,20 +89,84 @@
     return `<button data-action="nav-order" data-key="${key}" aria-pressed="${active}" aria-label="${active?'第 '+(index+1)+' 级，'+label:'添加'+label+'分类'}"><span class="review-grouping-rank" aria-hidden="true">${active?index+1:icon('plus')}</span><span>${label}</span></button>`;
    }).join('');
   }
-  function reviewTreeMarkup(){
-   ensure();const v=views.review;v.order=v.order.filter(k=>k!=='session');const rows=entries('review').filter(r=>(v.scope==='all'||scopeKey(r.academic)===v.scope)&&(!v.query.trim()||matches(r,v.query))).sort((a,b)=>compareRows(a,b,v.sort));
+  function reviewRows(){
+   ensure();
+   const v=views.review;
+   return entries('review').filter(r=>(v.scope==='all'||scopeKey(r.academic)===v.scope)&&(!v.query.trim()||matches(r,v.query)));
+  }
+  function reviewHome(){
+   if(!entries('review').length){
+    return `<section class="review-browser empty-review">
+     <header class="page-heading"><h1>复习</h1></header>
+     <div class="quiet-empty">${icon('notebook-pen')}<strong>还没有笔记</strong>
+      <p>在学习页点「结束并整理笔记」后即可复习。</p>
+      <button class="outline-button" data-action="nav-mode" data-mode="learning">去学习</button>
+     </div></section>`;
+   }
+   return `<section class="review-browser">${reviewTreeMarkup()}<section class="recent-notes" aria-label="笔记列表">${recentNotes()}</section></section>`;
+  }
+  function recentNotes(){
+   const query=views.review.query.trim();
+   const rows=reviewRows().sort((a,b)=>compareRows(a,b,'recent'));
+   if(!rows.length)return `<div class="quiet-empty">${icon('search')}<strong>没有匹配的笔记</strong></div>`;
+   return `<div class="recent-notes-inner"><h1>${query?'搜索结果':'最近的笔记'}</h1>
+    ${(query?rows:rows.slice(0,10)).map(row=>{
+     const meta=[row.course,row.class_type,row.weeks.length?'第 '+row.weeks.join('、')+' 周':'',row.available===false?'文件已移走':''].filter(Boolean);
+     const time=String(row.created_at||'').slice(0,10);
+     return `<button type="button" data-action="nav-select" data-id="${esc(row.id)}" class="recent-note" data-tone="${root.AcademicCalendar?.courseTone(row.course)||''}">
+      <span class="course-symbol">${icon('notebook')}</span>
+      <span class="recent-note-name"><strong>${esc(row.title.replace(/\.md$/i,''))}</strong>${meta.length?`<small>${esc(meta.join(' · '))}</small>`:''}</span>
+      <time>${esc(time)}</time>${icon('chevron-right')}
+     </button>`;
+    }).join('')}</div>`;
+  }
+  function reviewTreeContents(){
+   const v=views.review;
+   const rows=reviewRows().sort((a,b)=>compareRows(a,b,v.sort));
    function branch(items,depth=0,path=[],context={}){
     if(depth>=v.order.length||v.query.trim())return items.map(r=>`<button class="review-tree-file ${S.note?.id===r.note_id?'selected':''}" data-action="nav-select" data-id="${esc(r.id)}" aria-label="${esc(r.title)}">${icon('file-text')}<span>${esc(r.title.replace(/\.md$/i,''))}</span></button>`).join('');
-    const key=v.order[depth],groups=new Map();for(const row of items)for(const value of new Set(valuesFor(row,key,context))){if(!groups.has(value))groups.set(value,[]);groups.get(value).push(row);}
-    return [...groups].sort(([a],[b])=>natural(a,b)).map(([value,group])=>{const id=JSON.stringify([S.user?.id,...path,key,value]);return `<details class="review-tree-folder" data-tree-key="${esc(id)}" ${treeClosed.get(id)?'':'open'}><summary>${icon('chevron-right')}<span>${esc(groupLabel(key,value))}</span></summary><div class="review-tree-children">${branch(group,depth+1,[...path,key,value],{...context,[key]:value})}</div></details>`;}).join('');
+    const key=v.order[depth],groups=new Map();
+    for(const row of items)for(const value of new Set(valuesFor(row,key,context))){
+     if(!groups.has(value))groups.set(value,[]);
+     groups.get(value).push(row);
+    }
+    // A single unassigned subgroup adds no navigation choice.
+    if(depth&&groups.size===1&&groups.has(''))return branch(items,depth+1,path,context);
+    return [...groups].sort(([a],[b])=>natural(a,b)).map(([value,group])=>{
+     const id=JSON.stringify([S.user?.id,...path,key,value]);
+     const marker=key==='course'?`<i aria-hidden="true" data-tone="${root.AcademicCalendar?.courseTone(value)||''}"></i>`:'';
+     return `<details class="review-tree-folder" data-tree-key="${esc(id)}" ${treeClosed.get(id)?'':'open'}>
+      <summary>${icon('chevron-right')}${marker}<span>${esc(groupLabel(key,value))}</span></summary>
+      <div class="review-tree-children">${branch(group,depth+1,[...path,key,value],{...context,[key]:value})}</div></details>`;
+    }).join('');
    }
-   return `<aside class="review-file-tree" aria-label="笔记目录"><header><strong>笔记</strong><details class="review-tree-settings"><summary class="icon-button" aria-label="目录分类">${icon('list-filter')}</summary><div aria-label="目录层级">${reviewGroupingMarkup(v.order)}</div></details></header><label class="review-tree-search">${icon('search')}<input id="classified-search" aria-label="搜索笔记" placeholder="搜索笔记" value="${esc(v.query)}"></label><div class="review-tree-scroll">${branch(rows)||'<p class="muted">暂无笔记</p>'}</div></aside>`;
+   return branch(rows)||`<p class="muted">${v.query.trim()?'没有匹配的笔记':'整理后的笔记会出现在这里。'}</p>`;
+  }
+  function reviewTreeMarkup(){
+   ensure();
+   const v=views.review;v.order=v.order.filter(k=>k!=='session');
+   return `<aside class="review-file-tree" aria-label="笔记目录">
+    <header><strong>复习</strong>
+     <details class="review-tree-settings"><summary class="icon-button" aria-label="目录分类">${icon('list-filter')}</summary><div aria-label="目录层级">${reviewGroupingMarkup(v.order)}</div></details>
+    </header>
+    <label class="review-tree-search quiet-search">${icon('search')}<input type="search" id="classified-search" aria-label="搜索笔记" placeholder="搜索笔记" value="${esc(v.query)}"></label>
+    <div class="review-tree-scroll">${reviewTreeContents()}</div></aside>`;
   }
   root.StudyNavigation.reviewTreeMarkup=reviewTreeMarkup;
+  root.StudyNavigation.revealFinishedNote=()=>{
+   ensure();mode='review';
+   const v=views.review,row=entries('review').find(r=>r.note_id===S.note.id&&r.course_id===S.course.id);
+   if(row){
+    if(v.query.trim()&&!matches(row,v.query))v.query='';
+    if(v.scope!=='all'&&v.scope!==scopeKey(row.academic))v.scope='all';
+    v.selected=row.id;
+   }
+   save();
+  };
   document.addEventListener('toggle',event=>{const el=event.target;if(el.matches?.('[data-tree-key]')&&el.isConnected)treeClosed.set(el.dataset.treeKey,!el.open);},true);
-  document.addEventListener('pointermove',event=>{const hovered=event.target.closest?.('.navigation-rail');document.querySelectorAll('.navigation-rail.pointer-hover').forEach(rail=>{if(rail!==hovered)rail.classList.remove('pointer-hover');});if(hovered)hovered.classList.add('pointer-hover');},{passive:true});
+  document.addEventListener('pointermove',event=>{const hovered=event.pointerType==='touch'?null:event.target.closest?.('.navigation-rail');document.querySelectorAll('.navigation-rail.pointer-hover').forEach(rail=>{if(rail!==hovered)rail.classList.remove('pointer-hover');});if(hovered)hovered.classList.add('pointer-hover');},{passive:true});
   window.addEventListener('blur',()=>document.querySelectorAll('.navigation-rail.pointer-hover').forEach(rail=>rail.classList.remove('pointer-hover')));
-  library=function(){const active=activeMode(),v=activeView();if(active==='preparation')return root.ExamPreparation?.markup()||'';if(active==='learning'&&root.StudyLearningHome){if(v.scope!=='all'&&!scopeOptions().includes(v.scope))v.scope='all';return root.StudyLearningHome.markup({scope:v.scope,entries:entries()});}if(active==='review')return `<section class="review-browser">${reviewTreeMarkup()}<div class="review-empty-reading">选择一篇笔记</div></section>`;const d=browse(),isReview=active==='review';const scopes=scopeOptions(),unused=Object.keys(dimensions).filter(key=>!v.order.includes(key));
+  library=function(){const active=activeMode(),v=activeView();if(active==='preparation')return root.ExamPreparation?.markup()||'';if(active==='learning'&&root.StudyLearningHome){if(v.scope!=='all'&&!scopeOptions().includes(v.scope))v.scope='all';return root.StudyLearningHome.markup({scope:v.scope,entries:entries()});}if(active==='review')return reviewHome();const d=browse(),isReview=active==='review';const scopes=scopeOptions(),unused=Object.keys(dimensions).filter(key=>!v.order.includes(key));
    const grouping=`<div class="classified-organization"><nav aria-label="快速分类">${v.order.map((key,index)=>`<button class="selected" data-action="nav-order" data-key="${key}" draggable="true" aria-pressed="true" aria-label="第 ${index+1} 级：${dimensions[key]}，再次点击取消" title="拖动调整分类顺序"><b>${index+1}</b><span>${dimensions[key]}</span></button>`).join('')}${unused.length?`<details class="classified-extra"><summary title="添加分类" aria-label="添加分类">${icon('plus')}<span>分类</span></summary><div class="classified-extra-popover">${unused.map(key=>`<button data-action="nav-order" data-key="${key}" aria-label="按${dimensions[key]}分类">${dimensions[key]}</button>`).join('')}</div></details>`:''}</nav></div>`;
    const listTools=`<div class="classified-list-tools"><select id="classified-sort" aria-label="排序方式"><option value="name" ${v.sort==='name'?'selected':''}>按名称</option><option value="recent" ${v.sort==='recent'?'selected':''}>最近添加</option>${Object.entries(dimensions).map(([key,label])=>`<option value="${key}" ${v.sort===key?'selected':''}>按${label}</option>`).join('')}</select><details class="classified-display"><summary class="icon-button" title="显示标签" aria-label="显示标签">${icon('sliders-horizontal')}</summary><div class="classified-display-popover" role="group" aria-label="列表显示标签"><strong>显示标签</strong>${Object.entries(displayLabels).map(([key,label])=>`<label><input type="checkbox" data-display-tag="${key}" ${displayedKeys().includes(key)?'checked':''}><span>${label}</span></label>`).join('')}</div></details></div>`;
    return `<section class="classified-browser"><header class="classified-toolbar">${grouping}<div class="classified-toolbar-right"><label class="classified-search">${icon('search')}<input id="classified-search" aria-label="搜索${isReview?'笔记':'学习资料'}" placeholder="搜索${isReview?'笔记':'资料'}" value="${esc(v.query)}">${v.query?`<button class="icon-button" data-action="nav-clear-search" aria-label="清除搜索">${icon('x')}</button>`:''}</label>${S.demonstration?'<span class="classified-demo">示例</span>':''}</div></header><div class="classified-columns ${d.query.trim()?'search-results':''}">${d.columns.map((column,depth)=>`<section class="classified-column" aria-label="${dimensions[column.key]}分类"><div class="classified-column-heading">${dimensions[column.key]}</div><div class="classified-column-scroll">${column.options.map(g=>`<button class="classified-group ${g.value===column.selected?'selected':''}" data-action="nav-group" data-depth="${depth}" data-value="${esc(g.value)}" aria-pressed="${g.value===column.selected}" title="${esc(g.label)}">${icon(depth===0?'folder':'folder-open')}<span>${esc(g.label)}</span>${icon('chevron-right')}</button>`).join('')}</div></section>`).join('')}<section class="classified-results" aria-label="${isReview?'笔记列表':'学习资料列表'}"><div class="classified-column-heading"><span>${d.query.trim()?'搜索结果':isReview?'笔记':'资料'}</span>${listTools}</div><div class="classified-column-scroll">${d.rows.map(r=>rowMarkup(r,r.id===v.selected,!!v.query.trim())).join('')||`<div class="classified-empty">${icon(isReview?'notebook-pen':'files')}<p>${v.query.trim()?'没有找到相关内容':isReview?'学完后整理的笔记会显示在这里':'导入课件，开始学习'}</p></div>`}</div></section></div></section>`;
@@ -162,7 +226,7 @@
    const bounds=rowButton?.getBoundingClientRect(),x=event.clientX??bounds?.left??100,y=event.clientY??bounds?.bottom??100;
    contextMenu.style.left=Math.max(8,Math.min(x,window.innerWidth-contextMenu.offsetWidth-8))+'px';contextMenu.style.top=Math.max(8,Math.min(y,window.innerHeight-contextMenu.offsetHeight-8))+'px';contextMenu.querySelector('[role="menuitem"]:not(:disabled)')?.focus();
   }
-  document.addEventListener('contextmenu',event=>{const area=event.target.closest('.classified-browser,.learning-home,.review-file-tree');if(!area)return;event.preventDefault();event.stopPropagation();showContextMenu(event,event.target.closest('[data-action="nav-select"]'));});
+  document.addEventListener('contextmenu',event=>{const area=event.target.closest('.classified-browser,.learning-home,.review-file-tree,.recent-notes');if(!area)return;event.preventDefault();event.stopPropagation();showContextMenu(event,event.target.closest('[data-action="nav-select"]'));});
   document.addEventListener('pointerdown',event=>{if(contextMenu&&!contextMenu.contains(event.target))closeContextMenu();},true);
   document.addEventListener('click',event=>{if(contextMenu)closeContextMenu();},true);
   document.addEventListener('scroll',()=>closeContextMenu(),true);
@@ -200,6 +264,14 @@
   document.addEventListener('change',event=>{const key=event.target.dataset?.displayTag;if(key&&Object.hasOwn(displayLabels,key)){const v=activeView();if(!v.displayEdited)v.display=displayedKeys();v.displayEdited=true;v.display=event.target.checked?[...new Set([...v.display,key])]:v.display.filter(k=>k!==key);save();const d=browse();document.querySelectorAll('.classified-results .classified-file-tags').forEach((el,i)=>{el.innerHTML=visibleTags(d.rows[i],v.display).map(t=>`<span class="classified-tag" title="${esc(displayLabels[t.key])}">${esc(t.label)}</span>`).join('');});return;}if(event.target.id!=='classified-sort')return;const v=activeView();v.sort=event.target.value;save();render();});
   document.addEventListener('pointerdown',event=>{for(const cls of ['.classified-display','.classified-extra'])if(!event.target.closest(cls))document.querySelector(cls)?.removeAttribute('open');},true);
   document.addEventListener('keydown',event=>{if(event.key==='Escape')for(const cls of ['.classified-display','.classified-extra'])document.querySelector(cls)?.removeAttribute('open');});
-  document.addEventListener('input',event=>{if(event.target.id!=='classified-search')return;const input=event.target,start=input.selectionStart,end=input.selectionEnd,v=activeView();v.query=input.value;render();const next=$('#classified-search');next?.focus();next?.setSelectionRange(start,end);});
+  document.addEventListener('input',event=>{if(event.target.id!=='classified-search')return;const input=event.target,start=input.selectionStart,end=input.selectionEnd,v=activeView();v.query=input.value;
+   const tree=document.querySelector('.review-tree-scroll');
+   if(tree){
+    tree.innerHTML=reviewTreeContents();
+    const list=document.querySelector('.recent-notes');
+    if(list)list.innerHTML=recentNotes();
+    icons();return;
+   }
+   render();const next=$('#classified-search');next?.focus();next?.setSelectionRange(start,end);});
  }};
 })(typeof window==='undefined'?{}:window);

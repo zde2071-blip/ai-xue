@@ -58,6 +58,13 @@ class CampusTest(unittest.TestCase):
                 app.route_post('/api/campus/save',dict(self.data,classes=[self.row,dict(self.row,**change)]))
         self.assertFalse(self.store.path.exists())
 
+    def test_campus_suffix_and_labeled_title_survive_save(self):
+        row=dict(self.row,code='ABC101TC',title='Numerical Analysis')
+        app.route_post('/api/campus/save',dict(self.data,classes=[row]))
+        document=self.store.document()
+        self.assertEqual(document['timetable'][0]['course'],'ABC101TC')
+        self.assertEqual(document['sources'][-1]['course_titles'],{'ABC101TC':'Numerical Analysis'})
+
     def test_extension_package(self):
         with zipfile.ZipFile(io.BytesIO(campus.extension(app.ROOT))) as archive:
             manifest=json.loads(archive.read('manifest.json'))

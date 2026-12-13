@@ -3,11 +3,12 @@
  'use strict';
  const steps=['model','calendar','timetable','done'];
  const labels={model:'AI 服务',calendar:'校历',timetable:'课表'};
+ const titles={model:'连接本机 Agent',calendar:'导入校历',timetable:'导入课表',done:'可以开始学习了'};
  const prompts={
-  model:'请选择已在终端登录的 Agent。验证只发送测试消息，学习时会通过该账户处理课件和问题。',
-  calendar:'西浦学生可跳过这两步，去「学习设置 → 课表 → 连接西浦」一次导入。也可发送校历截图、PDF 或订阅链接。',
-  timetable:'请发你的课表截图、PDF，或粘贴学校提供的日历订阅链接。',
-  done:'设置完成。可以回到学习页，从本周课表选一节课，或直接导入课件。'
+  model:'选择已在终端登录的 Agent。验证只发送一条测试消息，学习时会使用该账户处理课件和问题。',
+  calendar:'可以上传校历截图、PDF，或粘贴学校提供的日历订阅链接。',
+  timetable:'可以上传课表截图、PDF，或粘贴学校提供的课表订阅链接。',
+  done:'从本周课表选一节课，或直接导入手边的课件。'
  };
  const key=id=>'study-onboarding-'+id;
  const read=id=>{try{return JSON.parse(localStorage.getItem(key(id))||'null');}catch{return null;}};
@@ -32,10 +33,24 @@
  }
  function modelFields(f){
   const agents=f.ai.agents.filter(a=>a.installed);
-  return `<form data-onboarding-form="model" class="onboarding-model"><fieldset>
-    ${agents.length?`<label>本机 Agent<select name="agent">${agents.map(a=>`<option value="${esc(a.id)}" ${a.id===f.ai.agent?'selected':''}>${esc(a.name)}${a.id==='claude'?'（仅文字）':''}</option>`).join('')}</select></label>
-    <button type="submit" class="primary">验证并使用</button>`:'<p>未检测到 Agent。安装并登录 Codex CLI 或 Claude Code 后重新检测。</p><button type="button" class="outline-button" data-onboarding-action="reload">重新检测</button>'}
-   </fieldset></form>`;
+  const selected=agents.find(a=>a.id===f.ai.agent)||agents[0];
+  return `<form data-onboarding-form="model" class="onboarding-model"><fieldset ${attr(f.busy)}>
+    ${agents.length?agents.map(a=>`<label>
+     <span class="agent-icon">${icon(a.id==='claude'?'asterisk':'square-terminal')}</span>
+     <span class="agent-description"><strong>${esc(a.name)}</strong><small>${a.id==='claude'?'仅文字':'文字与图片'}</small></span>
+     <input type="radio" name="agent" value="${esc(a.id)}" ${a===selected?'checked':''}>
+    </label>`).join(''):'<p>未检测到 Agent。请安装并登录 Codex CLI 或 Claude Code。</p>'}
+    <div class="onboarding-buttons">
+     <button type="button" class="text-button" data-onboarding-action="reload">${icon('refresh-cw')}重新检测</button>
+     ${agents.length?'<button type="submit" class="primary">验证并使用</button>':''}
+    </div></fieldset></form>`;
+ }
+ function campusEntry(f){
+  if(f.step==='done'||f.review||f.file||f.busy||f.promptSent)return '';
+  return `<div class="onboarding-campus" ${f.url?'hidden':''}>
+   <span>${icon('graduation-cap')}<span>西浦学生可以一次导入校历、课表和课程</span></span>
+   <button type="button" class="outline-button" data-onboarding-action="campus">连接西浦</button>
+  </div>`;
  }
  function assetForm(f){
   const accept='.png,.jpg,.jpeg,.webp,.gif,.pdf,.docx,.pptx,.md,.txt';
@@ -78,24 +93,28 @@
  }
  function draw(f){
   const el=dialog();
-  el.innerHTML=`<header class="onboarding-header"><h2 id="onboarding-title">新手引导</h2>
+  el.innerHTML=`<header class="onboarding-header"><h2 id="onboarding-title">${titles[f.step]}</h2>
     <button class="text-button" data-onboarding-action="pause" ${attr(f.busy)}>${f.step==='done'?'关闭':'稍后设置'}</button></header>
-   <ol class="onboarding-steps" aria-label="设置步骤">${steps.slice(0,-1).map((step,i)=>`<li ${step===f.step?'aria-current="step"':''}><span>${i+1}</span>${labels[step]}</li>`).join('')}</ol>
+   <ol class="onboarding-steps" aria-label="设置步骤">${steps.slice(0,-1).map((step,i)=>`<li class="${i<steps.indexOf(f.step)?'is-done':''}" ${step===f.step?'aria-current="step"':''}><span>${i<steps.indexOf(f.step)?icon('check'):i+1}</span>${labels[step]}</li>`).join('')}</ol>
    <div class="onboarding-chat" aria-label="引导对话">
     ${f.messages.map(m=>`<div class="onboarding-turn ${m.author==='user'?'onboarding-user':''}">${m.author==='user'?'':icon('sparkles')}<p>${esc(m.text)}</p></div>`).join('')}
-    ${f.promptSent?'':`<div class="onboarding-turn">${icon('sparkles')}<p>${esc(prompts[f.step])}</p></div>`}
+    ${f.promptSent?'':`<p class="onboarding-copy">${esc(prompts[f.step])}</p>`}
     ${f.review?reviewMarkup(f):''}
     ${f.busy?`<p class="onboarding-status" role="status">${icon('loader-circle')}${esc(f.busy)}</p>`:''}
     <p class="onboarding-error" role="alert" ${f.error?'':'hidden'}>${esc(f.error)}</p>
    </div>
    ${f.step==='model'?(f.ai?modelFields(f):f.error?'<button class="outline-button onboarding-retry" data-onboarding-action="reload">重试</button>':''):
     f.step==='done'?'<footer class="onboarding-finish"><button class="primary" data-onboarding-action="finish">开始学习</button></footer>':
-    f.review?'':f.calendar?assetForm(f):f.error?'<button class="outline-button onboarding-retry" data-onboarding-action="reload">重试</button>':''}`;
+    f.review?'':f.calendar?assetForm(f):f.error?'<button class="outline-button onboarding-retry" data-onboarding-action="reload">重试</button>':''}
+   ${campusEntry(f)}`;
   if(!el.open)el.showModal();
   icons();
   const chat=el.querySelector('.onboarding-chat');
   chat.scrollTop=f.review?chat.querySelector('.onboarding-review').offsetTop-chat.offsetTop:chat.scrollHeight;
-  if(!f.busy&&!f.review&&f.step!=='model')el.querySelector('[name="url"],[data-onboarding-action="attach"],[data-onboarding-action="finish"]')?.focus({preventScroll:true});
+  if(!f.busy&&!f.review){
+   const focus=f.step==='model'?'input[name="agent"]:checked,[data-onboarding-action="reload"]':'[data-onboarding-action="attach"],[data-onboarding-action="finish"]';
+   el.querySelector(focus)?.focus({preventScroll:true});
+  }
  }
  function report(f,message,hint=false){
   if(!live(f))return;
@@ -103,7 +122,7 @@
   f.error=hint?'':message;box.hidden=!message;box.textContent=message;box.classList.toggle('onboarding-hint',hint);
  }
  async function load(f){
-  f.busy='正在读取设置…';draw(f);
+  f.error='';f.busy='正在读取设置…';draw(f);
   try{
    if(f.step==='model'){f.ai=await api('/api/ai');}
    else if(f.step!=='done')f.calendar=await api('/api/calendar');
@@ -127,6 +146,8 @@
   if(!agent){report(f,'请选择本机 Agent。');return;}
   f.busy='正在验证连接…';
   const fieldset=form.querySelector('fieldset'),pause=dialog().querySelector('[data-onboarding-action="pause"]');
+  const campus=dialog().querySelector('[data-onboarding-action="campus"]');
+  if(campus)campus.disabled=true;
   fieldset.disabled=pause.disabled=true;report(f,f.busy,true);
   try{
    const result=await api('/api/ai/connect',{agent});
@@ -135,7 +156,7 @@
    say(f,'assistant','已连接 '+result.model+'。');
    go(f,f.afterModel);await load(f);
   }catch(error){report(f,error.message);}
-  finally{if(live(f)){f.busy='';fieldset.disabled=pause.disabled=false;}}
+  finally{if(live(f)){f.busy='';fieldset.disabled=pause.disabled=false;if(campus)campus.disabled=false;}}
  }
  function selectFile(f,files){
   if(f.busy||f.review||!f.calendar||f.step==='done'||!files.length)return;
@@ -200,6 +221,11 @@
    if(action==='confirm'){await confirm(f);return;}
    if(action==='pause'||action==='finish'){pause(f);return;}
    if(action==='reload'){await load(f);return;}
+   if(action==='campus'){
+    pause(f);
+    if(await root.StudyTemplates.open('timetable'))await root.Campus.open('timetable');
+    return;
+   }
    if(action==='skip'){if(!f.promptSent)say(f,'assistant',prompts[f.step]);say(f,'assistant','已跳过'+labels[f.step]+'，之后可以在学习设置里补上。');next(f);}
    if(action==='clear-file'){f.file=null;f.error='';}
    if(action==='retry'){f.review=null;f.error='';}
@@ -213,6 +239,8 @@
   el.addEventListener('input',event=>{
    if(!flow||event.target.name!=='url')return;
    flow.url=event.target.value.trim();
+   const school=el.querySelector('.onboarding-campus');
+   if(school)school.hidden=!!flow.url;
    if(flow.url&&flow.file){flow.file=null;el.querySelector('.onboarding-file')?.remove();}
   });
   el.addEventListener('paste',event=>{

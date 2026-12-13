@@ -32,7 +32,7 @@ import traceback
 import ai_services
 from contextlib import closing
 from datetime import datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as _ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse, unquote, quote, parse_qs
@@ -157,6 +157,12 @@ workspace_profile = MethodType(library_service.workspace_profile, _app)
 save_workspace_profile = MethodType(library_service.save_workspace_profile, _app)
 
 route_post = MethodType(http_handler.route_post, _app)
+
+
+class ThreadingHTTPServer(_ThreadingHTTPServer):
+    # Chromium requests the independent script and style assets in a burst.
+    # macOS can refuse those connections with socketserver's default backlog of five.
+    request_queue_size = 128
 
 
 class Handler(http_handler.Handler):

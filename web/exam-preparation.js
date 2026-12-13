@@ -1,17 +1,42 @@
 /* Each exam has its own materials, extracted information and quiz attempts. */
 (function(root){
  'use strict';
- const code=value=>String(value||'').trim().replace(/^([a-z]{2,6})\s*(\d{2,4})(?![a-z0-9]).*$/i,(_,a,b)=>(a+b).toUpperCase());
+ const code=value=>String(value||'').trim().replace(/^([a-z]{2,6})\s*(\d{2,4}(?:tc|[a-z])?)(?![a-z0-9]).*$/i,(_,a,b)=>(a+b).toUpperCase());
  const when=r=>r.date?(r.date_end?`${r.date} 至 ${r.date_end}`:[r.date,r.start].filter(Boolean).join(' ')):(r.timing||'日期待确认');
- if(typeof module!=='undefined'&&module.exports){module.exports={code,when};return;}
- let D=null,loading=false,error='',examId='',semester='',dialog=null,saving=false,tab='materials',paperSession=null,viewedAttempt='',questionIndex=0,starredOnly=false,reportedDraftError=false;
+ function remaining(exam,today){
+  if(!exam.date||exam.date_end)return '';
+  // Date-only ISO strings use UTC. A change in daylight saving cannot add a day.
+  const days=(Date.parse(exam.date)-Date.parse(today))/86400000;
+  if(!Number.isInteger(days)||days<0)return '';
+  return days===0?'今天':days===1?'明天':`还有 ${days} 天`;
+ }
+ function agendaGroups(exams,today){
+  const ordered=[...exams].sort((a,b)=>[a.date||'9999',a.start||'24:00',a.course].join().localeCompare([b.date||'9999',b.start||'24:00',b.course].join()));
+  const groups=new Map(),past=[];
+  for(const exam of ordered){
+   if((exam.date_end||exam.date||'9999')<today){past.unshift(exam);continue;}
+   const key=exam.date?.slice(0,7)||'';
+   if(!groups.has(key))groups.set(key,[]);
+   groups.get(key).push(exam);
+  }
+  return {groups,past};
+ }
+ if(typeof module!=='undefined'&&module.exports){module.exports={code,when,remaining,agendaGroups};return;}
+ let overviewView='list';
+ let D=null,loading=false,error='',examId='',semester=null,dialog=null,saving=false,tab='materials',paperSession=null,viewedAttempt='',questionIndex=0,starredOnly=false,reportedDraftError=false;
  const E=v=>esc(v),I=v=>icon(v);
- async function load(){if(loading)return;loading=true;try{D=await api('/api/preparation');error='';}catch(e){error=e.message;}finally{loading=false;render();requestAnimationFrame(focusCalendar);}}
+ async function load(){
+  if(loading)return;
+  loading=true;
+  try{D=await api('/api/preparation');error='';}
+  catch(e){error=e.message||'暂时无法读取考试安排。';}
+  finally{loading=false;render();requestAnimationFrame(focusCalendar);}
+ }
  function focusCalendar(){root.ExamCalendar.updateCurrentLine();const box=document.querySelector('.prep-page .exam-grid-scroll');if(!box)return;const day=root.AcademicCalendar.today(),row=[...box.querySelectorAll('[data-exam-week-start]')].find(r=>r.dataset.examWeekStart<=day&&r.dataset.examWeekEnd>=day);if(row)box.scrollTop+=row.getBoundingClientRect().top-box.getBoundingClientRect().top-52;}
  function notes(){const owners=new Map((S.courses||[]).map(c=>[c.id,c]));return (S.resources||[]).filter(r=>r.kind==='notes').map(r=>{const c=owners.get(r.unit_id||r.course_id)||{},tags=r.tags||c.tags;return {...r,code:code(r.tags?.course||c.tags?.course||c.course_label||r.course_title),weeks:[...new Set([...(tags?.weeks||r.weeks||[]),...(r.sessions||c.sessions||[]).map(s=>s.week).filter(Number.isInteger)])]};});}
  function originals(refs){return refs?.length?`<div class="prep-originals">原件：${refs.map(r=>`<a href="/api/academic-references/${E(r.id)}" target="_blank" rel="noopener">${E(r.filename)}</a>`).join('')}</div>`:'';}
 
- const tabs=[['materials','原始材料'],['exam','考试基本信息'],['mock','模拟题'],['summary','知识点总结']];
+ const tabs=[['materials','复习材料'],['exam','考试信息'],['mock','模拟题'],['summary','知识总结']];
  const questionKinds={single:'单选',multiple:'多选',blank:'填空',written:'简答'};
  const currentExam=()=>D?.exams.find(r=>r.id===examId);
  const currentWorkspace=()=>D?.workspaces?.[examId]||{};
@@ -40,12 +65,14 @@
  }
  const noteWeeks=note=>note.weeks.length?'第 '+note.weeks.join('、')+' 周':'';
  function materialsPanel(exam,workspace){
-  const choices=new Set(workspace.notes||[]),list=noteList(exam).filter(r=>choices.has(r.id)),files=workspace.materials||[];
+  const choices=new Set(workspace.notes||[]),notes=noteList(exam),list=notes.filter(r=>choices.has(r.id)),files=workspace.materials||[];
+  const count=notes.filter(row=>row.available!==false).length;
+  const available=count?`这门课有 ${count} 篇笔记可选。`:'这门课还没有复习笔记。';
   return '<section class="prep-section prep-material-section"><header><h2>复习笔记</h2><button class="outline-button" data-prep="choose-notes" aria-haspopup="dialog" '+disabled()+'>'+I('list-checks')+'选择笔记</button></header>'+
    (list.length?'<ul class="prep-files">'+list.map(r=>'<li><div>'+E(r.title)+(r.available===false?'<small>文件已移走</small>':r.weeks.length?'<small>'+E(noteWeeks(r))+'</small>':'')+'</div>'+
-    (r.available===false?'':'<button class="text-button" data-prep="note" data-id="'+E(r.id)+'">查看笔记</button>')+'</li>').join('')+'</ul>':'')+
+    (r.available===false?'':'<button class="text-button" data-prep="note" data-id="'+E(r.id)+'">查看笔记</button>')+'</li>').join('')+'</ul>':'<p class="prep-material-hint">'+available+'</p>')+
    '</section><section class="prep-section prep-material-section"><header><h2>外部材料</h2><button class="outline-button" data-prep="materials" '+disabled()+'>'+I('plus')+'添加材料</button></header>'+
-   (files.length?'<ul class="prep-files">'+files.map(r=>'<li><a href="/api/preparation/files/'+encodeURIComponent(r.id)+'" target="_blank" rel="noopener">'+E(r.filename)+'</a><small>'+E(formatOf(r.filename))+'</small></li>').join('')+'</ul>':'')+'</section>';
+   (files.length?'<ul class="prep-files">'+files.map(r=>'<li><a href="/api/preparation/files/'+encodeURIComponent(r.id)+'" target="_blank" rel="noopener">'+E(r.filename)+'</a><small>'+E(formatOf(r.filename))+'</small></li>').join('')+'</ul>':'<p class="prep-material-hint">可添加考试通知、往年试卷或课程手册。</p>')+'</section>';
  }
  function syncNotePicker(d){
   const picker=document.querySelector('.prep-note-picker');
@@ -220,33 +247,80 @@
   }).join('');
   const previous=(workspace.practice||[]).map(r=>'<details class="prep-result"><summary>'+E(r.question)+'</summary>'+markdown(r.answer||'')+(r.feedback?markdown(r.feedback):'')+(r.next?markdown(r.next):'')+'</details>').join('');
   return '<section class="prep-section"><header><h2>试卷</h2>'+generateButton('mock',workspace.mock_scan?'重新识别':'识别试卷',workspace.materials?.length)+'</header>'+
-   (rows?'<ul class="prep-files prep-paper-list">'+rows+'</ul>':'<p class="muted">暂无试卷</p>')+
+   (rows?'<ul class="prep-files prep-paper-list">'+rows+'</ul>':workspace.materials?.length?'<p class="muted">暂无试卷</p>':materialsLink('先添加一份试卷，再识别题目。'))+
    (previous?'<details class="prep-legacy"><summary>手动练习记录</summary>'+previous+'</details>':'')+'</section>';
+ }
+ function materialsLink(text){
+  return `<div class="prep-needed"><span>${E(text)}</span><button class="text-button" data-prep="tab" data-tab="materials">查看复习材料 ${I('arrow-right')}</button></div>`;
  }
  function summaryPanel(workspace){
   const summary=workspace.summary?.markdown,available=workspace.notes?.length||workspace.materials?.length;
   return '<section class="prep-section"><header><h2>复习笔记</h2><div class="prep-actions">'+
    (summary?'<button class="outline-button" data-prep="download-summary">下载笔记</button>':'')+
    generateButton('summary',summary?'重新生成笔记':'生成复习笔记',available)+'</div></header>'+
-   (summary?markdown(summary):'')+'</section>';
+   (summary?markdown(summary):available?'<p class="prep-material-hint">根据已选笔记和外部材料整理知识点，保留原始出处。</p>':materialsLink('选择笔记或添加材料后，就能生成知识总结。'))+'</section>';
+ }
+ function examLine(exam,today,past,settings){
+  const trigger=settings?`data-exam-detail="${E(exam.id)}"`:`data-prep="open-exam" data-exam-id="${E(exam.id)}"`;
+  const date=exam.date;
+  const weekday=date?'周'+'日一二三四五六'[new Date(date+'T12:00:00Z').getUTCDay()]:'';
+  const day=date?Number(date.slice(8)):'';
+  const range=exam.date_end?when(exam)+' · 具体日期待确认':!date?(exam.timing||'日期待确认'):'';
+  const moment=range||[exam.start,exam.end].filter(Boolean).join(' – ');
+  const left=past?(date||''):remaining(exam,today);
+  const detail=[code(exam.course),moment,exam.location,exam.weight?'占比 '+exam.weight:''].filter(Boolean);
+  return `<button class="exam-line" type="button" ${trigger} data-tone="${root.AcademicCalendar.courseTone?.(exam.course)||''}">
+   <span class="exam-day">${range?I('calendar-range'):`<strong>${day}</strong><small>${weekday}</small>`}</span>
+   <span class="exam-line-body"><strong>${E(exam.title)}</strong><span>${detail.map(part=>`<small>${E(part)}</small>`).join('')}</span></span>
+   ${left?`<span class="exam-remaining ${['今天','明天'].includes(left)?'imminent':''}">${E(left)}</span>`:''}${I(settings?'pencil':'chevron-right')}
+  </button>`;
+ }
+ function agenda(exams,settings=false){
+  const today=root.AcademicCalendar.today();
+  const {groups,past}=agendaGroups(exams,today);
+  const upcoming=[...groups].map(([month,rows])=>{
+   const title=month?month.slice(0,4)+' 年 '+Number(month.slice(5))+' 月':'日期待确认';
+   return `<section class="exam-month"><h2>${E(title)}</h2>${rows.map(exam=>examLine(exam,today,false,settings)).join('')}</section>`;
+  }).join('');
+  return `<div class="exam-agenda">${upcoming}${past.length?`<details class="past-exams" ${upcoming?'':'open'}><summary>已结束 ${I('chevron-down')}</summary>${past.map(exam=>examLine(exam,today,true,settings)).join('')}</details>`:''}</div>`;
+ }
+ function overview(periods){
+  const hidden=new Set((D.calendar?.sources||[]).filter(s=>s.visible===false).map(s=>s.id));
+  const visible=D.exams.filter(r=>!hidden.has(r.source_id));
+  const exams=visible.filter(r=>!semester||r.semester===semester);
+  const orphan=visible.some(e=>!periods.some(p=>p.key===e.semester));
+  const picker=periods.length?`<div class="prep-term"><select aria-label="备考学期" id="prep-term">
+   ${orphan?`<option value="" ${!semester?'selected':''}>全部学期</option>`:''}
+   ${periods.map(p=>`<option value="${E(p.key)}" ${p.key===semester?'selected':''}>${E(root.ExamCalendar.label(p.key))}</option>`).join('')}
+  </select>${I('chevron-down')}</div>`:'';
+  const canGrid=!!semester&&exams.some(r=>!r.legacy);
+  const grid=canGrid&&overviewView==='calendar';
+  const toggle=canGrid?`<div class="segment-switch" role="group" aria-label="考试视图">
+   <button type="button" data-prep="display" data-view="list" aria-pressed="${!grid}" aria-label="考试列表">${I('list')}<span>列表</span></button>
+   <button type="button" data-prep="display" data-view="calendar" aria-pressed="${grid}" aria-label="考试周表">${I('calendar-days')}<span>周表</span></button>
+  </div>`:'';
+  const settings=`<button type="button" class="outline-button" data-prep="settings">${I('sliders-horizontal')}考试设置</button>`;
+  const empty=`<div class="quiet-empty">${I('calendar-check')}<strong>${semester?'本学期还没有考试':'还没有考试安排'}</strong><p>在学习设置中添加考试，就可以按科目整理材料和练习。</p>${settings}</div>`;
+  const toolbar=picker||toggle?`<div class="prep-overview-tools">${picker}${toggle}</div>`:'';
+  return `<section class="prep-page prep-overview ${grid?'is-grid':'is-list'}">
+   <header class="page-heading"><h1>备考</h1>${exams.length?settings:''}</header>
+   ${toolbar}${!exams.length?empty:grid?root.ExamCalendar.grid(D.calendar,semester,{preparation:true}):agenda(exams)}
+  </section>`;
  }
  function markup(){
   if(!D&&!loading&&!error)queueMicrotask(load);
-  if(!D)return '<section class="prep-page"><p>'+E(error||'正在读取…')+'</p>'+(error?'<button data-prep="reload">重试</button>':'')+'</section>';
+  if(error)return `<section class="prep-page"><div class="quiet-empty" role="alert">${I('cloud-off')}<strong>加载备考资料失败</strong><p>${E(error)}</p><button class="outline-button" type="button" data-prep="reload">重试</button></div></section>`;
+  if(!D)return '<section class="prep-page"><p role="status">正在读取…</p></section>';
   const periods=D.semesters||[];
-  if(!periods.some(p=>p.key===semester)){
+  if(semester!==''&&!periods.some(p=>p.key===semester)){
    const today=root.AcademicCalendar.today();
    semester=periods.find(p=>p.start<=today&&p.end>=today)?.key||D.exams.find(r=>periods.some(p=>p.key===r.semester))?.semester||periods[0]?.key||'';
   }
   const exam=currentExam(),workspace=currentWorkspace();
-  if(!exam){
-   requestAnimationFrame(()=>root.ExamCalendar.updateCurrentLine());
-   const hasExams=D.exams.some(r=>!semester||r.semester===semester);
-   return '<section class="prep-page prep-overview">'+root.ExamCalendar.grid(D.calendar,semester,{preparation:true})+
-    (hasExams?'':'<p class="prep-empty">请先在学习设置中添加考试信息。</p>')+'</section>';
-  }
+  if(!exam)return overview(periods);
   const panel={materials:()=>materialsPanel(exam,workspace),exam:()=>examPanel(exam,workspace),mock:()=>mockPanel(workspace),summary:()=>summaryPanel(workspace)}[tab]();
-  return '<section class="prep-page prep-workspace"><header class="prep-header"><div><button class="text-button" data-prep="back">← 考试日历</button><h1>'+E(code(exam.course)+' · '+exam.title)+'</h1></div></header>'+
+  return '<section class="prep-page prep-workspace"><header class="prep-header"><div><button class="text-button" data-prep="back">'+I('arrow-left')+'返回备考</button><h1>'+E(code(exam.course)+' · '+exam.title)+'</h1>'+
+   (tab!=='exam'?'<p class="prep-when">'+I('calendar-days')+E([when(exam),exam.location,remaining(exam,root.AcademicCalendar.today())].filter(Boolean).join(' · '))+'</p>':'')+'</div></header>'+
    '<nav class="prep-tabs" aria-label="备考内容">'+tabs.map(([key,label])=>'<button type="button" data-prep="tab" data-tab="'+key+'" '+(tab===key?'aria-current="page"':'')+'>'+label+'</button>').join('')+
    '</nav><div class="prep-content">'+panel+'</div></section>';
  }
@@ -256,6 +330,13 @@
   else requestAnimationFrame(focusCalendar);
  }
  async function workspaceAction(action,button){
+  if(action==='settings'){await root.StudyTemplates.open('exam');return true;}
+  if(action==='display'){
+   overviewView=button.dataset.view;render();
+   document.querySelector('.prep-overview [aria-pressed="true"]')?.focus({preventScroll:true});
+   if(overviewView==='calendar')requestAnimationFrame(focusCalendar);
+   return true;
+  }
   if(action==='open-exam'){if(D?.exams.some(r=>r.id===button.dataset.examId))openExam(button.dataset.examId);return true;}
   if(action==='back'){openExam('');return true;}
   const exam=currentExam(),workspace=currentWorkspace();
@@ -339,10 +420,10 @@
  function input(key,label,value,type='text'){return `<label><span>${label}</span><input data-exam-field="${key}" type="${type}" value="${E(value||'')}"></label>`;}
  function drawDialog(){const d=dialog;if(!d)return;
  if(d.mode==='notes'){drawNotePicker(d);return;}
- const files=`<label class="prep-upload">${I('upload')}选择多个文件<input type="file" data-prep-files multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.docx,.pptx,.md,.txt" ${d.busy?'disabled':''}></label><ul class="reference-file-list">${d.files.map((f,i)=>`<li><span>${i+1}. ${E(f.filename)}</span><button type="button" data-prep="remove-file" data-index="${i}" ${d.busy?'disabled':''}>移除</button></li>`).join('')}</ul>`;
+ const files=`<label class="prep-upload">${I('upload')}<strong>选择文件</strong><small>支持图片、PDF 或文档，每次最多 10 份</small><input type="file" aria-label="选择多个文件" data-prep-files multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.docx,.pptx,.md,.txt" ${d.busy?'disabled':''}></label><ul class="reference-file-list">${d.files.map((f,i)=>`<li><span>${i+1}. ${E(f.filename)}</span><button type="button" data-prep="remove-file" data-index="${i}" ${d.busy?'disabled':''}>移除</button></li>`).join('')}</ul>`;
  let body='';
  if(d.mode==='materials')body=`${files}<label class="prep-paste">粘贴文字<textarea id="prep-material-text" rows="4" placeholder="老师通知、邮件或例题正文" ${d.busy?'disabled':''}>${E(d.text||'')}</textarea></label><label class="prep-paste">文字材料名称<input id="prep-material-name" value="${E(d.textName||'')}" placeholder="选填" maxlength="120" ${d.busy?'disabled':''}></label>`;
- else if(!d.rows)body=`<p class="muted">考试安排、老师通知、Module Handbook 可一起上传；连续截图按选择顺序读取。</p>${files}<textarea id="prep-instructions" rows="3" placeholder="补充说明或更正，例如 ISA104 改为第 10 周周二">${E(d.text)}</textarea>`;
+ else if(!d.rows)body=`<p class="muted">考试安排、老师通知、Module Handbook 可一起上传，连续截图按选择顺序读取。</p>${files}<textarea id="prep-instructions" rows="3" placeholder="补充说明或更正，例如 ISA104 改为第 10 周周二">${E(d.text)}</textarea>`;
  else body=`${!d.manager&&!d.source_id?`<label class="field">所属学期<select id="prep-import-semester">${(D.semesters||[]).map(p=>`<option value="${p.key}" ${p.key===(d.semester||semester)?'selected':''}>${E(root.ExamCalendar.label(p.key))}</option>`).join('')}</select></label>`:''}${d.rows.length===1?originals(d.rows[0].originals):''}<p class="muted">核对后保存。资料未提供的信息可留空。</p><div class="prep-draft">${d.rows.map((r,i)=>`<details class="prep-draft-item" ${i===0?'open':''}><summary>${E(r.course||'新考核')} · ${E(r.title||'考试信息')}<small>${E(when(r))}</small></summary><fieldset data-exam-index="${i}"><div class="prep-fields">${input('course','课程代码',r.course)}${input('title','考试／考核名称',r.title)}${input('date','具体日期／范围开始',r.date,'date')}${input('date_end','范围结束（非范围留空）',r.date_end,'date')}${input('start','开始时间',r.start,'time')}${input('end','结束时间',r.end,'time')}${input('timing','教学周／日期说明',r.timing)}${input('location','地点',r.location)}${input('duration','时长',r.duration)}${input('question_types','题型',r.question_types)}${input('scope','考试范围',r.scope)}${input('requirements','要求与提醒',r.requirements)}${input('weight','占比',r.weight)}</div>${r.evidence?`<details><summary>原文依据</summary><p>${E(r.evidence)}</p></details>`:''}<button type="button" class="text-button" data-prep="remove-exam" data-index="${i}">移除此项</button></fieldset></details>`).join('')}</div>`;
  modalContent(d.mode==='materials'?'添加备考材料':d.rows?'核对考试信息':'AI 导入',`<div class="prep-dialog">${body}<p id="prep-error" role="alert" class="error-message">${E(d.error||'')}</p><footer><button class="outline-button" data-prep="cancel" ${d.busy?'disabled':''}>取消</button><button class="primary" data-prep="${d.mode==='materials'?'save-materials':d.rows?'save-exams':'recognize'}" ${d.busy?'disabled':''}>${d.busy?'正在处理…':d.mode==='materials'||d.rows?'保存':'识别'}</button></footer></div>`);icons();
  }
@@ -414,6 +495,11 @@
  });
  document.addEventListener('change',async event=>{
   const el=event.target;
+  if(el.id==='prep-term'){
+   semester=el.value;render();
+   document.querySelector('#prep-term')?.focus({preventScroll:true});
+   requestAnimationFrame(focusCalendar);return;
+  }
   if(el.hasAttribute('data-prep-files')){await choose([...el.files]);return;}
   const d=dialog;
   if(d?.mode!=='notes'||d.busy||!el.matches('[data-prep-week],[data-prep-note]'))return;
@@ -427,7 +513,7 @@
   if(files.length){event.preventDefault();choose(files);}
  });
  document.querySelector('#modal').addEventListener('close',()=>{dialog=null;});
- document.addEventListener('click',async event=>{const button=event.target.closest('[data-exam-detail]');if(!button)return;event.preventDefault();event.stopImmediatePropagation();await load();await act('edit',{dataset:{id:button.dataset.examDetail}});},true);
+ document.addEventListener('click',async event=>{const button=event.target.closest('[data-exam-detail]');if(!button)return;event.preventDefault();event.stopImmediatePropagation();await load();if(error){toast(error);return;}await act('edit',{dataset:{id:button.dataset.examDetail}});},true);
  document.addEventListener('keydown',event=>{
   if(event.key==='Enter'&&event.target.matches('#prep-quiz input[type=text]'))event.preventDefault();
  });
@@ -443,5 +529,5 @@
  });
  root.addEventListener('resize',()=>root.ExamCalendar.updateCurrentLine());
  setInterval(()=>root.ExamCalendar.updateCurrentLine(),60000);
- root.ExamPreparation={markup,enter(){semester=root.StudySchedule.manager()?.calendarView?.semester||'';openExam('');return load();},manualInCalendar(manager){dialog={mode:'manual',rows:[{course:'',title:''}],files:[],manager};drawDialog();}};
+ root.ExamPreparation={markup,agenda,enter(){semester=root.StudySchedule.manager()?.calendarView?.semester||null;openExam('');return load();},manualInCalendar(manager){dialog={mode:'manual',rows:[{course:'',title:''}],files:[],manager};drawDialog();}};
 })(typeof window==='undefined'?{}:window);

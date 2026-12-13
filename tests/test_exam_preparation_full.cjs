@@ -69,6 +69,11 @@ async function workspace() {
 
 test('semester calendar and exam workspace render the same date range and escaped exam name',async()=>{
   const h=await workspace();
+  assert.match(h.html,/exam-agenda/);
+  assert.match(h.html,/Final &lt;term&gt;/);
+  assert.match(h.html,/具体日期待确认/);
+  assert.doesNotMatch(h.html,/还有 \d+ 天/);
+  await h.click('display',{view:'calendar'});
   assert.match(h.html,/rowspan="2"/);
   assert.match(h.html,/data-exam-id="e"><strong>Final &lt;term&gt;/);
   await h.click('open-exam',{examId:'e'});

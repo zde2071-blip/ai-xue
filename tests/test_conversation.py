@@ -69,3 +69,18 @@ class Conversation(unittest.TestCase):
         self.assertEqual(self.c['session_blocks'],[])
         self.assertEqual(self.c['completed'],[])
         self.assertEqual(result['conversation'][-2]['content'],'先学什么？')
+
+class NoteHeadings(unittest.TestCase):
+    def test_existing_numbered_heading_is_used_once(self):
+        from course_notes import _section
+        title = '向量加法（Vector Addition）'
+        summary = '## 1 ' + title + '\n\n### 1.1 核心概念\n\n对应分量相加。'
+        heading, body = _section(title, summary)
+        self.assertEqual(heading, '## 1 ' + title)
+        self.assertEqual(body, '### 1.1 核心概念\n\n对应分量相加。')
+
+    def test_different_subheadings_and_verbatim_content_are_preserved(self):
+        from course_notes import _section
+        for body in ['### 例题\n\n题干', '## 2 向量加法的应用\n\n例题',
+                     '```md\n## 向量加法\n```', '## 向量加法']:
+            self.assertEqual(_section('向量加法', body), ('## 向量加法', body))

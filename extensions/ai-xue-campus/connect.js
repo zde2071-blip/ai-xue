@@ -17,7 +17,8 @@
         !button.dataset.request || !button.getClientRects().length) return;
     cancel();
     const request = active = button.dataset.request;
-    const accepted = await chrome.runtime.sendMessage({type:'connect',request}).catch(()=>false);
+    const term=document.querySelector('#campus-term')?.value;
+    const accepted = await chrome.runtime.sendMessage({type:'connect',request,term}).catch(()=>false);
     if (!accepted && active === request) {
       active = '';
       send('closed',request);
@@ -27,7 +28,7 @@
   window.addEventListener('pagehide',cancel);
   chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     if (sender.id !== chrome.runtime.id || !active || message.request !== active) return reply(false);
-    if (message.type === 'complete' || message.type === 'closed') active = '';
+    if (message.type !== 'waiting') active = '';
     send(message.type,message.request,message.classes);
     reply(true);
   });

@@ -15,6 +15,8 @@ async function forget(source, request) {
   for (const [key, job] of Object.entries(await state.get(null))) {
     if (job.expires < Date.now() || (job.source === source && (!request || job.request === request))) {
       await state.remove(key);
+      const target=Number(key.slice('school:'.length));
+      await chrome.tabs.sendMessage(target,{type:'stop'}).catch(()=>{});
     }
   }
 }
@@ -28,14 +30,24 @@ async function route(message,sender) {
       await forget(tab,message.request);
       return true;
     }
-    if (message.type !== 'connect' || !sender.documentId) return false;
+    if (message.type !== 'connect' || !sender.documentId || !sender.tab.active ||
+        !/^20\d\d-[12]$/.test(message.term)) return false;
     await forget(tab);
     const child = await chrome.tabs.create({url:'about:blank',windowId:sender.tab.windowId});
     const job = {source:tab, document:sender.documentId, request:message.request,
-      expires:Date.now()+lifetime, hops:0};
+      term:message.term, expires:Date.now()+lifetime, hops:0};
     await state.set({[keyFor(child.id)]:job});
-    await chrome.tabs.update(child.id, {url:PORTAL+'/'});
-    return true;
+    if (!await notify(job,'waiting')) {
+      await state.remove(keyFor(child.id));
+      return false;
+    }
+    try {
+      await chrome.tabs.update(child.id, {url:PORTAL+'/'});
+      return true;
+    } catch {
+      await state.remove(keyFor(child.id));
+      return false;
+    }
   }
   if (sender.origin !== PORTAL) return false;
   const key = keyFor(tab);
@@ -49,11 +61,16 @@ async function route(message,sender) {
       await state.remove(key);
       return false;
     }
-    return {expires:job.expires};
+    return {expires:job.expires,term:job.term};
   }
   if (message.type === 'follow' && job.hops < 3) {
     await state.set({[key]:{...job,hops:job.hops+1}});
     return true;
+  }
+  if (message.type==='unsupported'||message.type==='follow'){
+    await state.remove(key);
+    await notify(job,'unsupported');
+    return false;
   }
   if (message.type === 'complete' && Array.isArray(message.classes) &&
       message.classes.length && message.classes.length <= 500) {

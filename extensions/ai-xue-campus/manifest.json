@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "AI 学 Campus",
   "description": "Bring your XJTLU classes into AI 学 when you choose to connect e-Bridge.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "minimum_chrome_version": "106",
   "permissions": ["storage"],
   "background": {"service_worker": "worker.js"},

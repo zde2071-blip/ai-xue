@@ -34,7 +34,7 @@ def timetable(term, classes):
         if not isinstance(row,dict) or set(row)-{'code','title','kind','start','end','weekday','weeks','date'}:
             raise ValueError
         code, title, kind = (row.get(k,'') for k in ('code','title','kind'))
-        if (not re.fullmatch('[A-Z]{2,6}[0-9]{3}[A-Z]?',code) or not isinstance(title,str)
+        if (not re.fullmatch('[A-Z]{2,6}[0-9]{3}(?:TC|[A-Z])?',code) or not isinstance(title,str)
                 or len(title)>150 or not isinstance(kind,str) or len(kind)>60):
             raise ValueError
         start,end = row['start'],row['end']

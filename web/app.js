@@ -53,10 +53,44 @@ async function saveProfile(form,data){
 function sidebar(){
  return `<aside class="sidebar tool-rail" aria-label="工具导航"><nav class="sidebar-nav" aria-label="主导航"><button data-action="workspace" class="active" aria-label="学习资料">${icon('library')}<span>资料</span></button></nav><div class="tool-rail-bottom">${sidebarFooter()}</div></aside>`;
 }
+function studyPaneSwitch(){
+  const tabs=[['source','课件'],['chat','讲解'],['progress','进度']];
+  return `<nav class="learning-pane-nav" aria-label="学习分栏">${tabs.map(([key,label])=>`<button type="button" data-action="study-pane" data-pane="${key}" aria-pressed="${S.studyPane===key}">${label}</button>`).join('')}</nav>`;
+}
+function showStudyPane(pane){
+  if(!['chat','source','progress'].includes(pane))return;
+  S.studyPane=pane;
+  const view=$('.workspace.has-status');
+  if(!view)return;
+  view.dataset.pane=pane;
+  for(const tab of $$('[data-action="study-pane"]',view))tab.setAttribute('aria-pressed',String(tab.dataset.pane===pane));
+}
 function statusPanel(){
   const c=S.course;if(!c||!['overview','learn'].includes(S.view))return '';
   const pending=!!S.importPending||!!S.importError,waiting=S.busy||S.threadBusy||pending,planned=c.status==='planning';
-  return `<aside class="status-panel" aria-label="学习进度"><div class="status-heading"><h2>学习模块</h2></div>${pending?(S.importError?'<p class="muted">未生成学习目录</p>':'<p class="muted">正在整理…</p>'):`<nav class="status-outline" aria-label="学习目录">${c.blocks.map((b,i)=>`<div class="status-step ${c.completed.includes(b.id)?'done':''} ${b.id===c.active?'current':''}" ${b.id===c.active?'aria-current="step"':''}><span class="status-step-number">${c.completed.includes(b.id)?icon('check'):i+1}</span><span><strong>${esc(b.title)}</strong><small>${c.completed.includes(b.id)?'已完成':b.id===c.active&&!planned?'正在学习':'待学习'}</small></span></div>`).join('')}</nav><div class="status-course-actions"><button class="primary" data-action="${planned?'start':['paused','completed'].includes(c.status)?'resume-study':'complete'}" ${waiting?'disabled':''}>${planned?'开始学习':'继续'} ${icon('arrow-right')}</button>${c.session_blocks.length?`<button class="outline-button" data-action="finish" ${waiting?'disabled':''}>结束并整理笔记</button>`:''}</div>`}</aside>`;
+  const action=planned?'start':['paused','completed'].includes(c.status)?'resume-study':'complete';
+  const last=c.active===c.blocks.at(-1)?.id;
+  const next=c.learning_kind==='solutions'?'下一题':'下一节';
+  const label=planned?'开始学习':action==='resume-study'?'继续学习':c.completed.includes(c.active)?(last?'整理笔记':next):last?'确认学会':'学会了，'+next;
+  const lessons=new Set((S.conversation||[]).filter(m=>m.kind==='lesson').map(m=>m.block_id));
+  const steps=c.blocks.map((b,i)=>{
+    const complete=c.completed.includes(b.id),current=b.id===c.active&&!planned;
+    const jump=lessons.has(b.id),tag=jump?'button':'div';
+    const state=complete?'已完成':current?'正在学习':'待学习';
+    return `<${tag} class="status-step ${complete?'done':''} ${current?'current':''}" ${current?'aria-current="step"':''}
+      ${jump?`type="button" data-action="locate-lesson" data-id="${esc(b.id)}" title="查看这节讲解"`:''}>
+      <span class="status-step-number">${complete?icon('check'):i+1}</span>
+      <span><strong>${esc(b.title)}</strong><small>${state}</small></span>
+     </${tag}>`;
+  }).join('');
+  const heading='<div class="status-heading"><h2>学习模块</h2></div>';
+  if(pending)return `<aside class="status-panel" aria-label="学习进度">${heading}<p class="muted">${S.importError?'未生成学习目录':'正在整理…'}</p></aside>`;
+  return `<aside class="status-panel" aria-label="学习进度">${heading}
+    <nav class="status-outline" aria-label="学习目录">${steps}</nav>
+    <div class="status-course-actions">
+     <button class="primary" data-action="${action}" ${waiting?'disabled':''}>${label} ${icon('arrow-right')}</button>
+     ${c.session_blocks.length?`<button class="outline-button" data-action="finish" ${waiting?'disabled':''}>结束并整理笔记</button>`:''}
+    </div></aside>`;
 }
 
 function header(){
@@ -75,13 +109,14 @@ function studyMessages(){return S.conversation.length?S.conversation:initialConv
 function studyMessage(m){
   const block=S.course.blocks.find(b=>b.id===m.block_id),isLesson=m.kind==='lesson';
   if(m.role==='user')return `<div class="study-message study-user" data-message-id="${esc(m.id)}">${m.kind==='source'?`<div class="study-file">${icon('file-text')}<span>${esc(m.content)}</span></div><p>帮我梳理这份课件，再一块一块讲。</p>`:`${m.quote?`<blockquote>${esc(m.quote)}</blockquote>`:''}<p>${esc(m.content)}</p>`}</div>`;
-  return `<section class="study-message study-assistant" data-message-id="${esc(m.id)}" ${isLesson?`id="turn-${esc(m.block_id)}"`:''} data-block="${esc(m.block_id||'')}"><div class="study-speaker">学记${isLesson&&block?`<span>第 ${S.course.blocks.indexOf(block)+1} 块 · ${esc(block.title)}</span>`:m.kind==='overview'?'<span>课程总览</span>':''}</div><div ${isLesson&&m.block_id===S.course.active?'id="lesson-body"':''} class="markdown" data-selectable="lesson">${md(m.content, `课程/${S.course.id}/讲解/${m.block_id || "总览"}.md`)}</div></section>`;
+  return `<section class="study-message study-assistant" data-message-id="${esc(m.id)}" ${isLesson?`id="turn-${esc(m.block_id)}"`:''} data-block="${esc(m.block_id||'')}"><div class="study-speaker">AI 学${isLesson&&block?`<span>第 ${S.course.blocks.indexOf(block)+1} 块 · ${esc(block.title)}</span>`:m.kind==='overview'?'<span>课程总览</span>':''}</div><div ${isLesson&&m.block_id===S.course.active?'id="lesson-body"':''} class="markdown" data-selectable="lesson">${md(m.content, `课程/${S.course.id}/讲解/${m.block_id || "总览"}.md`)}</div></section>`;
 }
 function overview(){return learn();}
 function learn(){
   if(S.importPending)return `<article class="study-conversation import-waiting" aria-label="学习对话"><div role="status">${icon('loader-circle')}正在整理课件…</div></article>`;
   if(S.importError)return `<article class="study-conversation import-waiting"><p role="alert">${esc(S.importError)}</p><div class="context-actions"><button class="outline-button" data-action="settings">AI 服务</button><button class="outline-button" data-action="unit-retry-import">重试</button></div></article>`;
-  return `<article class="study-conversation" aria-label="学习对话">${studyMessages().map(studyMessage).join('')}${S.studyPending?`<div class="study-message study-user"><p>${esc(S.studyPending)}</p></div>`:''}${S.threadBusy?`<div class="study-message study-assistant study-waiting" role="status">${icon('loader-circle')}正在回答…</div>`:''}<div id="study-bottom"></div></article>`;
+  const next=S.threadBusy||S.busy||S.demonstration?'':`<button type="button" class="study-progress-link" data-action="view-progress">${S.course.status==='planning'?'查看模块，准备开始':'查看学习进度'} ${icon('arrow-right')}</button>`;
+  return `<article class="study-conversation" aria-label="学习对话">${studyMessages().map(studyMessage).join('')}${S.studyPending?`<div class="study-message study-user"><p>${esc(S.studyPending)}</p></div>`:''}${S.threadBusy?`<div class="study-message study-assistant study-waiting" role="status">${icon('loader-circle')}正在回答…</div>`:''}${next}<div id="study-bottom"></div></article>`;
 }
 function composer(){
   if(S.demonstration)return `<footer class="learning-footer"><p class="small muted">示例对话 · 真实学习请返回你的资料</p></footer>`;
@@ -317,9 +352,11 @@ function render(){
   selectionAnchor=null;
   const scroll=$('.content-scroll')?.scrollTop||0,input=$('#main-question textarea')?.value;rememberBrowserScroll();
   const panel=statusPanel(),studying=['overview','learn'].includes(S.view);
-  const oldSource=$('.learning-source');if(oldSource)oldSource.remove();
+  const oldSource=$('.learning-source');
+  if(!studying||!oldSource||oldSource.dataset.sourceKey!==S.course?.id)S.studyPane='chat';
+  if(oldSource)oldSource.remove();
   if(noteEditor){editorSnapshot={id:noteEditor.noteId,state:noteEditor.view.state};noteEditor.destroy();noteEditor=null;}
-  $('#app').innerHTML=`<div class="workspace view-${S.view} ${panel?'has-status':''}">${sidebar()}${studying?'<div id="learning-source-slot"></div>':''}<main class="main">${header()}${S.view==='note'&&!S.editing?readingToolbar():''}${S.busy?`<div class="busybar" role="status">${icon('loader-circle')}${esc(S.busyText)}</div>`:''}<div class="content-scroll">${S.view==='courses'?coursesPage():S.view==='overview'?overview():S.view==='learn'?learn():S.view==='library'?library():notePage()}</div>${['overview','learn'].includes(S.view)?composer():''}</main>${panel}</div>`;
+  $('#app').innerHTML=`<div class="workspace view-${S.view} ${panel?'has-status':''}" ${studying?`data-pane="${S.studyPane}"`:''}>${sidebar()}${studying?studyPaneSwitch()+'<div id="learning-source-slot"></div>':''}<main class="main">${header()}${S.view==='note'&&!S.editing?readingToolbar():''}${S.busy?`<div class="busybar" role="status">${icon('loader-circle')}${esc(S.busyText)}</div>`:''}<div class="content-scroll">${S.view==='courses'?coursesPage():S.view==='overview'?overview():S.view==='learn'?learn():S.view==='library'?library():notePage()}</div>${['overview','learn'].includes(S.view)?composer():''}</main>${panel}</div>`;
   if(studying)window.StudyUnits.mountSource?.(oldSource);
   if(!hadLearningHome&&$('#learning-current-week'))window.StudyLearningHome?.mount();
   if(input&&$('#main-question textarea')&&!S.threadBusy)$('#main-question textarea').value=S.studyDraft||input;
@@ -335,7 +372,11 @@ async function loadCourse(cid){
   if($('#main-question textarea'))$('#main-question textarea').value='';
   updateCourse(c);S.view=c.status==='planning'?'overview':'learn';S.note=null;
   await task('正在读取对话…',async()=>{S.conversation=(await api(courseUrl('conversation'))).conversation;});
-  S.lesson=studyMessages().find(m=>m.kind==='lesson'&&m.block_id===c.active)?.content||'';render();scrollStudyBottom();
+  S.lesson=studyMessages().find(m=>m.kind==='lesson'&&m.block_id===c.active)?.content||'';render();
+  const latest=studyMessages().at(-1);
+  if(latest?.kind==='lesson')requestAnimationFrame(()=>document.getElementById('turn-'+latest.block_id)?.scrollIntoView({block:'start'}));
+  else if(latest?.kind==='overview')resetScroll();
+  else scrollStudyBottom();
 }
 async function openBlock(id){
   if(!canLeave()||S.busy)return;closeDrawer();S.selectedNoteBlock=null;S.studyQuote='';S.studyQuoteBlock='';
@@ -347,6 +388,21 @@ async function openNote(cid,nid){
   stopPronunciation();
   if(!canLeave()||S.busy)return;rememberBrowserScroll();saveBrowser();closeDrawer();
   await task('正在打开笔记…',async()=>{S.note=await api(`/api/courses/${cid}/notes/${nid}`);updateCourse(S.courses.find(c=>c.id===cid));S.view='note';S.editing=false;});resetScroll();
+}
+
+async function showFinishedNote(result){
+  // A successful finish already saved the note. An index read failure must not
+  // send the student back through generation or discard the returned content.
+  let synced=false;
+  try{
+    const {items}=await api('/api/library');
+    if(Array.isArray(items)){S.resources=items;synced=true;}
+  }catch{}
+  updateCourse(result.course);
+  S.note=result.note;S.view='note';S.editing=false;
+  window.StudyNavigation?.revealFinishedNote?.();
+  modal.close();render();resetScroll();
+  toast(synced?'笔记已保存':'笔记已保存，返回目录后可刷新列表。');
 }
 
 function modalContent(title,body){modal.classList.remove('ai-service-dialog');modal.setAttribute('aria-label',title);modal.classList.toggle('account-dialog',body.includes('class="account-settings"'));modal.innerHTML=`<div class="modal-head"><h2>${title}</h2><button class="icon-button" data-action="close-modal" aria-label="关闭">${icon('x')}</button></div><div class="modal-body">${body}</div>`;if(!modal.open)modal.showModal();icons();StudyMarkdown.mount(modal);}
@@ -429,13 +485,20 @@ function showAccountMenu(){
 }
 function accountProfileForm(){return `<div class="settings-page-title"><h2>个人资料</h2></div><form id="profile-form"><div class="profile-photo-field"><span class="profile-avatar large">${avatarMarkup(S.profile)}</span><div class="profile-photo-copy"><strong>${esc(S.profile.name||'本机用户')}</strong><label class="avatar-picker">更换头像<input type="file" name="avatar" accept="image/png,image/jpeg,image/webp" aria-label="更换头像"></label></div></div><label class="field"><span class="field-label">昵称</span><input name="name" value="${esc(S.profile.name)}" placeholder="你的名字" maxlength="32" autocomplete="nickname"></label><div id="modal-error" class="error-message" role="alert"></div><div class="modal-actions"><button type="submit" class="primary">保存修改</button></div></form>`;}
 function accountAIHome(){
- return `<div class="settings-page-title"><h2>AI 服务</h2></div>
- <p class="agent-copy">用本机已登录的 Agent 讲解课件、回答问题和整理笔记。相关材料会交给所选 Agent，使用其账户额度。</p>
- ${accountAI.agents.map(a=>`<div class="agent-choice"><div><strong>${esc(a.name)}</strong><small>${!a.installed?'未检测到 CLI':a.id===accountAI.agent?'已选用':'已安装'}${a.id==='claude'?' · 仅文字':' · 文字与图片'}</small></div>
- <button type="button" class="outline-button" data-action="agent-connect" data-id="${a.id}" ${a.installed?'':'disabled'}>${accountAI.agent===a.id?'重新验证':'验证并使用'}</button></div>`).join('')}
- <p class="agent-copy">先在终端运行 codex 或 claude 登录，然后重新打开设置。验证只发送一条测试消息。</p>
- ${accountAI.agent?'<button class="text-button" data-action="agent-disconnect">断开 AI 学连接</button>':''}
- <div id="modal-error" role="status" class="error-message"></div>`;
+ const choices=accountAI.agents.map(a=>{
+  const chosen=a.installed&&a.id===accountAI.agent;
+  const status=!a.installed?'未检测到':chosen?'已选用':'已安装';
+  return `<div class="agent-choice">
+   <span class="agent-icon">${icon(a.id==='claude'?'asterisk':'square-terminal')}</span>
+   <div class="agent-description"><strong>${esc(a.name)}</strong><small><span class="${chosen?'agent-active':''}">${status}</span> · ${a.id==='claude'?'仅文字':'文字与图片'}</small></div>
+   <button type="button" class="outline-button" data-action="agent-connect" data-id="${esc(a.id)}" ${a.installed?'':'disabled'}>${chosen?'重新验证':'验证并使用'}</button></div>`;
+ }).join('');
+ return `<div class="settings-page-title"><h2>AI 服务</h2><button class="text-button" data-action="account-refresh">${icon('refresh-cw')}重新检测</button></div>
+ <p class="agent-copy">使用本机已登录的 Agent 讲解课件、回答问题和整理笔记。相关材料会交给所选 Agent 处理，并使用其账户额度。</p>
+ <div class="agent-list">${choices}</div>
+ <p class="agent-copy agent-help">在终端运行 <code>codex</code> 或 <code>claude</code> 登录后，点击「重新检测」。验证只会发送一条测试消息。</p>
+ <div id="modal-error" role="status" class="error-message"></div>
+ ${accountAI.agent?'<button class="text-button agent-disconnect" data-action="agent-disconnect">断开 AI 学连接</button>':''}`;
 }
 function renderAccount(){
 
@@ -447,7 +510,7 @@ async function showSettings(tab='ai'){
 }
 
 async function aiOperation(label,fn){
- if(aiBusy)return;aiBusy=true;modal.dataset.working='1';const controls=$$('input,select,button',modal),oldDisabled=controls.map(c=>c.disabled);controls.forEach(c=>c.disabled=true);const message=$('#modal-error');if(message)message.textContent=label;
+ if(aiBusy)return;aiBusy=true;modal.dataset.working='1';const controls=$$('input,select,button',modal),oldDisabled=controls.map(c=>c.disabled);controls.forEach(c=>c.disabled=true);const message=$('#modal-error');if(message)message.innerHTML=`${icon('loader-circle')}${esc(label)}`;icons();
  try{await fn();}catch(error){if($('#modal-error'))$('#modal-error').textContent=error.message;else toast(error.message);}
  finally{aiBusy=false;delete modal.dataset.working;controls.forEach((c,i)=>c.disabled=oldDisabled[i]);icons();}
 }
@@ -473,10 +536,39 @@ function openDiscussion(quote='',thread=null){
   if(S.threadBusy)return;document.body.classList.add('discussion-open');
   S.pendingQuote=quote;S.thread=thread;threadQuestionDraft='';$('#selection-tools').hidden=true;window.getSelection()?.removeAllRanges();renderDrawer();setTimeout(()=>$('#thread-question')?.focus(),50);
 }
+function discussionMessages(thread){
+  const history=thread?.messages||[];
+  const turns=history.map(m=>m.role==='user'
+    ? `<div class="thread-message user">${esc(m.content)}</div>`
+    : `<div class="thread-message assistant"><div class="thread-role">${icon('sparkles')}AI 讲解</div><div class="markdown">${md(m.content)}</div></div>`
+  ).join('');
+  // The review panel already shows the summary. Keep every new reply visible in chat.
+  if(!thread?.summary||S.view==='note')return turns;
+  return `<div class="annotation-summary">${md(thread.summary)}</div>
+    <details class="history-details"><summary>完整讨论</summary>${turns}</details>`;
+}
 function renderDrawer(){
-  const thread=S.thread,history=thread?.messages || [];
+  const thread=S.thread,history=thread?.messages||[];
   const context=S.course.blocks.find(b=>b.id===(thread?.block_id||S.selectedNoteBlock||S.course.active));
-  $('#drawer-root').innerHTML=`<div class="drawer-backdrop" data-action="close-drawer"></div><section class="discussion-drawer" aria-label="知识点旁注"><header class="drawer-heading"><span>${icon('message-square')}${S.view==='note'?'学习旁注':'追问'}</span><button class="icon-button" data-action="close-drawer" aria-label="关闭旁注" ${S.threadBusy?'disabled':''}>${icon('x')}</button></header><div class="drawer-context"><span>关联内容</span><strong>${esc(context?.title||S.course.title)}</strong></div><div class="drawer-content">${(thread?.quote||S.pendingQuote)?`<div class="quote-box">${esc(thread?.quote||S.pendingQuote)}</div>`:''}${thread?.summary?`<div class="annotation-summary">${md(thread.summary)}</div><details class="history-details"><summary>完整讨论</summary>`:''}${history.map(m=>m.role==='user'?`<div class="thread-message user">${esc(m.content)}</div>`:`<div class="thread-message assistant"><div class="thread-role">${icon('sparkles')}AI 讲解</div><div class="markdown">${md(m.content)}</div></div>`).join('')}${thread?.summary?'</details>':''}${!history.length&&!S.pendingQuote?'<div class="thread-empty">围绕这个学习块提问，讨论会保存在这里。</div>':''}${S.threadBusy?`<div class="loading-answer">${icon('loader-circle')}正在回答…</div>`:''}<div id="thread-error" class="error-message" role="alert"></div></div><div class="drawer-composer"><form class="composer" id="thread-form"><textarea id="thread-question" name="question" aria-label="继续追问" placeholder="${history.length?'继续提问…':'输入你的问题…'}" ${S.threadBusy?'disabled':''}>${esc(threadQuestionDraft)}</textarea><button class="send-button" aria-label="发送追问" ${S.threadBusy?'disabled':''}>${icon('arrow-up')}</button></form><div class="composer-caption"><span>${S.course.demo&&!S.settings.connected?'离线演示':''}</span></div></div></section>`;
+  const quote=thread?.quote||S.pendingQuote;
+  $('#drawer-root').innerHTML=`<div class="drawer-backdrop" data-action="close-drawer"></div>
+    <section class="discussion-drawer" aria-label="知识点旁注">
+     <header class="drawer-heading"><span>${icon('message-square')}${S.view==='note'?'学习旁注':'追问'}</span>
+      <button class="icon-button" data-action="close-drawer" aria-label="关闭旁注" ${S.threadBusy?'disabled':''}>${icon('x')}</button></header>
+     <div class="drawer-context"><span>关联内容</span><strong>${esc(context?.title||S.course.title)}</strong></div>
+     <div class="drawer-content">
+      ${quote?`<div class="quote-box">${esc(quote)}</div>`:''}
+      ${discussionMessages(thread)}
+      ${!history.length&&!quote?'<div class="thread-empty">围绕这个学习块提问，讨论会保存在这里。</div>':''}
+      ${S.threadBusy?`<div class="loading-answer">${icon('loader-circle')}正在回答…</div>`:''}
+      <div id="thread-error" class="error-message" role="alert"></div>
+     </div>
+     <div class="drawer-composer"><form class="composer" id="thread-form">
+      <textarea id="thread-question" name="question" aria-label="继续追问" placeholder="${history.length?'继续提问…':'输入你的问题…'}" ${S.threadBusy?'disabled':''}>${esc(threadQuestionDraft)}</textarea>
+      <button class="send-button" aria-label="发送追问" ${S.threadBusy?'disabled':''}>${icon('arrow-up')}</button></form>
+      <div class="composer-caption"><span>${S.course.demo&&!S.settings.connected?'离线演示':''}</span></div>
+     </div>
+    </section>`;
   icons();$('.loading-answer svg')?.classList.add('spin');$('.drawer-content').scrollTop=100000;
 }
 async function sendQuestion(question,mode){
@@ -614,12 +706,29 @@ document.addEventListener('click',async e=>{
   if(['browser-return','browser-search','import','workspace','library','course-notes','overview','course','start','block','note','read-note','reload-note'].includes(action))pendingNavigation=()=>button.click();
   if(S.editing&&S.dirty&&['browser-return','browser-search','import','workspace','library','course-notes','overview','course','start','block','note'].includes(action)&&!(await saveEditingNote()))return;
   try{
+    if(action==='study-pane'){showStudyPane(button.dataset.pane);return;}
+    if(action==='view-progress'){
+      showStudyPane('progress');
+      $('.learning-pane-nav [data-pane="progress"]')?.focus({preventScroll:true});
+      return;
+    }
+    if(action==='locate-lesson'){
+      showStudyPane('chat');
+      document.getElementById('turn-'+button.dataset.id)?.scrollIntoView({block:'start'});
+      return;
+    }
+    if(['start','complete','resume-study'].includes(action))S.studyPane='chat';
     if(action==='import'){if(canLeave())showImport();}
     else if(action==='settings')await showSettings();
     else if(action==='onboarding'){closeAccountMenu();await window.StudyOnboarding?.open();}
     else if(action==='account-menu')showAccountMenu();
     else if(action==='account-profile'){accountTab='profile';renderAccount();}
     else if(action==='account-ai'){accountTab='ai';renderAccount();}
+    else if(action==='account-refresh'){
+      await aiOperation('正在检测本机 Agent…',async()=>{
+        accountAI=await api('/api/ai');renderAccount();toast('已重新检测本机 Agent');
+      });
+    }
     else if(action==='agent-connect'||action==='agent-disconnect'){
       const connect=action==='agent-connect';
       await aiOperation(connect?'正在验证…':'正在断开…',async()=>{
@@ -739,7 +848,8 @@ document.addEventListener('submit',async e=>{
       const c=await api('/api/import',data);S.conversation=[];S.studyDraft='';S.studyQuote='';S.studyError='';if($('#main-question textarea'))$('#main-question textarea').value='';updateCourse(c);S.libraryCourse=c.id;await assignAcademic(c.id,data);B.statusVisible=true;saveBrowser();S.view='overview';S.note=null;modal.close();render();resetScroll();toast('学习分块已生成');
 
     }else if(form.getAttribute('id')==='finish-form'){
-      submit.textContent='正在整理笔记与旁注…';const result=await api(courseUrl('finish'),data);updateCourse(result.course);S.note=result.note;S.view='note';S.editing=false;modal.close();render();resetScroll();toast('笔记已保存');
+      submit.textContent='正在整理笔记与旁注…';
+      await showFinishedNote(await api(courseUrl('finish'),data));
     }else if(form.getAttribute('id')==='outline-form'){
       readOutline();updateCourse(await api(courseUrl('outline'),{blocks:outlineDraft}));modal.close();render();
     }else if(form.getAttribute('id')==='method-form'){

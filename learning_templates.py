@@ -104,9 +104,12 @@ class Templates:
     def prompt(self,key,stage):
         value=self.get(key)
         field='notes_prompt' if stage=='notes' else 'learning_prompt'
+        output=('保持接口要求的 JSON 格式和原学习块 ID。' if stage in ('overview','notes')
+                else '直接给出面向学生的 Markdown 正文，省略接口字段和学习块 ID。')
         return ('\n使用用户为当前阶段填写的 Prompt：\n<学习Prompt>\n'+value[field]+'\n</学习Prompt>\n当前任务阶段：'+
                 {'overview':'生成总览与学习目录','lesson':'讲解当前指定内容','notes':'整理本次学习笔记','question':'回答当前追问，只处理当前疑问，不重新展开整份材料'}[stage]+
-                '。遵循上述 Prompt 的表达方式和排版，不强制增加固定栏目或编号。当前接口要求的 JSON 格式、原学习块 ID、事实准确性与用户确认进度的规则仍需保持；不要把未学习的内容当作已掌握。')
+                '。遵循上述 Prompt 的表达方式和排版，不强制增加固定栏目或编号。'+output+
+                '确保内容准确，学习进度由学生确认。不要把未学习的内容当作已掌握。')
     def lesson(self,key,text,index):
         self.get(key)
         return text
