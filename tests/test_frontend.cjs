@@ -36,9 +36,11 @@ test('live editor round trip preserves metadata comments tables and math',()=>{
  const source='---\ntitle: Test\n---\n# 标题\n\n<!-- block:abc -->\n\n正文 **粗体** $a+b$\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```js\nx()\n```\n';
  const result=vm.runInContext(`(()=>{const s=splitEditor(${JSON.stringify(source)});return s.prefix+s.parts.join('')})()`,context);assert.equal(result,source);
 });
-test('adding the first AI service works without a default model',()=>{
- const result=vm.runInContext(`(()=>{const old=renderAccount;renderAccount=()=>{};try{accountAI={services:[],defaults:{learning:null,translation:null},providers:{deepseek:{name:'DeepSeek',base:'https://api.deepseek.com'}}};openAIEditor();return {id:aiEdit.id,model:aiEdit.model,provider:aiEdit.provider};}finally{renderAccount=old;}})()`,context);
- assert.deepEqual(JSON.parse(JSON.stringify(result)),{id:'',model:'',provider:'deepseek'});
+test('local agent selection is available without a provider profile',()=>{
+ const result=vm.runInContext(`accountAI={agents:[{id:'codex',installed:true,name:'Codex CLI'},{id:'claude',installed:false,name:'Claude Code'}]};accountAIHome()`,context);
+ assert.match(result,/Codex CLI/);
+ assert.match(result,/data-id="claude" disabled/);
+ assert.doesNotMatch(result,/API Key|服务商|type="password"/);
 });
 test('typed continuation remains a question about the current module',()=>{
  for(const q of ['继续','OK','下一块','好的','学会了','为什么'])assert.equal(vm.runInContext(`studyIntent(${JSON.stringify(q)})`,context),'question');

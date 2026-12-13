@@ -9,7 +9,9 @@ import server as app
 
 class SettingsTests(unittest.TestCase):
     def setUp(self):
-        self.tmp=tempfile.TemporaryDirectory();self.saved=app.VAULT;app.VAULT=Path(self.tmp.name)/'one'
+        self.tmp=tempfile.TemporaryDirectory()
+        self.enterContext(patch.object(app,"CONFIG",Path(self.tmp.name)/"provider.json"))
+        self.saved=app.VAULT;app.VAULT=Path(self.tmp.name)/'one'
     def tearDown(self):app.VAULT=self.saved;self.tmp.cleanup()
     def save(self,groups=None,etag=None):
         doc=app.settings_store().document()

@@ -3,7 +3,6 @@ import argparse
 import importlib
 import os
 from pathlib import Path
-import runpy
 import sys
 import threading
 from urllib.error import HTTPError, URLError
@@ -38,54 +37,6 @@ def watch_health(service, stopped, *, interval=30):
             return
 
 
-def restore_connection(app):
-    source = os.environ.get('AI_XUE_CONNECTION_SOURCE')
-    if not source:
-        return True
-    scope = {}
-    try:
-        scope = runpy.run_path(source)
-        config = scope['cfg']
-        document = app.ai_document()
-        learning = document['defaults'].get('learning')
-        profile = next((row for row in document['services'] if learning and row['id'] == learning['id']), None)
-        if not profile or profile['base'] != config['base'] or profile['provider'] != config['provider']:
-            return True
-        if app.ai_memory().get(profile['id'], {}).get('key'):
-            return True
-        models = {choice['model'] for choice in document['defaults'].values() if choice and choice['id'] == profile['id']}
-        for model in models:
-            app.ai_services.chat_messages(
-                {'provider': profile['provider'], 'base': profile['base'], 'key': config['key'], 'model': model},
-                [{'role': 'user', 'content': 'Reply OK.'}], max_tokens=32,
-            )
-        with app.LOCK:
-            current = app.ai_document()
-            if current['defaults'].get('learning') != learning or next((row for row in current['services'] if row['id'] == profile['id']), None) != profile:
-                return True
-            if app.ai_memory().get(profile['id'], {}).get('key'):
-                return True
-            app.ai_memory()[profile['id']] = {'key': config['key'], 'verified': models}
-            app.sync_active_ai()
-        print('Saved model connection restored.', flush=True)
-        return True
-    except (Exception, SystemExit) as error:
-        print('Model connection could not be restored: '+type(error).__name__, file=sys.stderr, flush=True)
-        return False
-    finally:
-        scope.clear()
-
-
-def restore_when_available(app, stopped):
-    delay = 5
-    while not stopped.is_set():
-        if restore_connection(app):
-            return
-        if stopped.wait(delay):
-            return
-        delay = min(delay * 2, 60)
-
-
 def serve(port):
     sys.path.insert(0, str(ROOT))
     app = importlib.import_module('server')
@@ -93,7 +44,6 @@ def serve(port):
     stopped = threading.Event()
     with app.ThreadingHTTPServer(('127.0.0.1', port), app.Handler) as service:
         service.daemon_threads = True
-        threading.Thread(target=restore_when_available, args=(app, stopped), daemon=True).start()
         threading.Thread(target=watch_health, args=(service, stopped), daemon=True).start()
         print(f'AI Xue is listening on http://127.0.0.1:{port}', flush=True)
         try:

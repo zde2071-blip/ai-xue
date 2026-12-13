@@ -7,11 +7,11 @@ import server as app
 class Conversation(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
-        self.saved=(app.VAULT,app.CONFIG,app.KEY,app.VERIFIED,app.PROVIDER.copy())
-        app.VAULT=Path(self.tmp.name)/'vault';app.CONFIG=Path(self.tmp.name)/'provider.json';app.KEY='';app.VERIFIED=False
+        self.saved=(app.VAULT,app.CONFIG)
+        app.VAULT=Path(self.tmp.name)/'vault';app.CONFIG=Path(self.tmp.name)/'provider.json'
         self.c=app.seed_demo()
     def tearDown(self):
-        app.VAULT,app.CONFIG,app.KEY,app.VERIFIED,app.PROVIDER=self.saved
+        app.VAULT,app.CONFIG=self.saved
         self.tmp.cleanup()
     def post(self,action,**data):
         result=app.route_post(f'/api/courses/{self.c["id"]}/{action}',data)
@@ -31,7 +31,7 @@ class Conversation(unittest.TestCase):
     def test_followups_share_context_across_blocks_and_survive_reload(self):
         a,b=self.c['blocks'][:2]
         self.post('lesson',block_id=a['id'])
-        active={'key':'test','connected':True}
+        active={'connected':True}
         with patch.object(app,'active_ai',return_value=active),patch.object(app,'ask',return_value='先回答这个疑问') as ask:
             first=self.post('chat',block_id=a['id'],channel='learning',question='为什么分母变化？')
             second=self.post('chat',block_id=a['id'],channel='learning',question='再举个例子')
@@ -45,7 +45,7 @@ class Conversation(unittest.TestCase):
     def test_failure_does_not_persist_fake_turn_or_lose_prior_dialogue(self):
         bid=self.c['active'];self.post('lesson',block_id=bid)
         before=app.conversation(self.c)
-        with patch.object(app,'active_ai',return_value={'key':'test'}),patch.object(app,'ask',side_effect=app.Problem('模型不可用',502)):
+        with patch.object(app,'active_ai',return_value={'connected':True}),patch.object(app,'ask',side_effect=app.Problem('模型不可用',502)):
             with self.assertRaises(app.Problem):self.post('chat',block_id=bid,channel='learning',question='失败的问题')
         self.assertEqual(app.conversation(self.c),before)
     def test_finish_keeps_questions_in_annotations_and_transcript(self):

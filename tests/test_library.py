@@ -1,3 +1,4 @@
+from unittest.mock import patch
 import base64
 import tempfile
 import unittest
@@ -6,7 +7,9 @@ import server as app
 
 class Library(unittest.TestCase):
     def setUp(self):
-        self.tmp=tempfile.TemporaryDirectory();self.old=app.VAULT
+        self.tmp=tempfile.TemporaryDirectory()
+        self.enterContext(patch.object(app,"CONFIG",Path(self.tmp.name)/"provider.json"))
+        self.old=app.VAULT
         app.VAULT=Path(self.tmp.name)/'vault';self.course=app.seed_demo();app.ensure_library_folders()
     def tearDown(self):
         app.VAULT=self.old;self.tmp.cleanup()

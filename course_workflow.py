@@ -64,7 +64,7 @@ def get_block(app, c, bid):
 def state(app):
     courses = app.course_records()
     courses.sort(key=lambda c: c['updated_at'], reverse=True)
-    return {'courses': courses, 'settings': {**app.PROVIDER, 'connected': app.active_ai()['connected'], 'translation_connected':app.active_ai('translation')['connected'], 'has_key': bool(app.active_ai()['key'])}, 'vault': str(app.VAULT), 'method': app.METHOD, 'resources': app.library_items(courses), 'semester_context': app.background_context(),'academic_settings':app.academic_store().document(courses),'units':app.unit_store().index()['items'],'tag_catalog':app.unit_store().catalog()}
+    return {'courses': courses, 'settings': app.active_ai(), 'vault': str(app.VAULT), 'method': app.METHOD, 'resources': app.library_items(courses), 'semester_context': app.background_context(),'academic_settings':app.academic_store().document(courses),'units':app.unit_store().index()['items'],'tag_catalog':app.unit_store().catalog()}
 
 
 def course_command(app, cid, action, data):

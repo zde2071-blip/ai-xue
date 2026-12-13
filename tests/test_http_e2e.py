@@ -17,8 +17,7 @@ class HttpJourneys(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.multiple(app, VAULT=root / 'vault', CONFIG=root / 'provider.json',
-                                         AI_MEMORY={}, KEY='', VERIFIED=False, COURSE_LOCKS={},
-                                         PROVIDER=app.PROVIDER.copy()))
+                                         COURSE_LOCKS={}))
         app.initialize()
         server = ThreadingHTTPServer(('127.0.0.1', 0), app.Handler)
         self.port = server.server_port
@@ -91,7 +90,7 @@ class HttpJourneys(unittest.TestCase):
 
     def test_settings_and_request_errors(self):
         before = self.api('state')['settings']
-        self.api('settings', {'base_url': 'invalid', 'model': 'm'}, status=400)
+        self.api('settings', {'base_url': 'invalid', 'model': 'm'}, status=410)
         self.assertEqual(before, self.api('state')['settings'])
         self.api('missing', {}, status=404)
         self.api('settings', {}, status=403, **{'X-Study-App': '0'})

@@ -104,7 +104,7 @@ def chat(app, c, data):
     question = app.clean_text(data.get('question'), 6000)
     if not question:
         raise app.Problem('请输入你的问题。')
-    if data.get('mode') == 'translation' and not app.active_ai('translation')['key']:
+    if data.get('mode') == 'translation' and not app.active_ai('translation')['connected']:
         raise app.Problem('请先连接 AI，再翻译选中的单词或句子。')
     if data.get('note_id'):app.get_note(c['id'],app.valid_id(data['note_id']))
     in_learning = data.get('channel') == 'learning'
@@ -132,7 +132,7 @@ def chat(app, c, data):
     if not lesson_path.exists() and not data.get('auto_anchor') and not in_learning:
         raise app.Problem('请先打开这个学习块。')
     lesson = lesson_path.read_text(encoding='utf-8') if lesson_path.exists() else block['title']+'\n'+block['description']+'\n'+'、'.join(block.get('points',[]))
-    if c['demo'] and not app.active_ai('translation' if data.get('mode')=='translation' else 'learning')['key']:
+    if c['demo'] and not app.active_ai('translation' if data.get('mode')=='translation' else 'learning')['connected']:
         answer = '这是离线演示，下面是当前知识点的预置补充说明，并非针对问题生成的实时回答。\n\n' + (c.get('demo_answers',{}).get(bid) or app.DEMO_ANSWERS[block.get('demo_index', c['blocks'].index(block))])
     else:
         note_context = ''

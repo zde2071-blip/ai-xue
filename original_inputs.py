@@ -1,4 +1,4 @@
-"""Lossless original inputs; no OCR, text extraction, or silent fallback."""
+"""Preserve text and images, render selected document pages without OCR."""
 import base64
 import copy
 from pathlib import Path
@@ -22,17 +22,35 @@ def attach(cfg,messages,originals,fail):
             parts.append({'type':'text','text':heading+'\n'+text});continue
         mime=MIMES.get(suffix)
         if not mime:raise fail('当前尚不支持直传这种原件格式，请使用 PDF、PPTX、DOCX、图片或文字文件。')
-        encoded=base64.b64encode(raw).decode()
-        parts.append({'type':'text','text':heading})
+        if cfg.get('agent')=='claude':
+            raise fail('Claude Code 当前仅支持文字。请在 AI 服务中切换到 Codex CLI 后重试。')
         if mime.startswith('image/'):
-            parts.append({'type':'image_url','image_url':{'url':f'data:{mime};base64,{encoded}'}})
+            pages=[raw]
         else:
-            provider=cfg['provider']
-            supported=provider=='openai' or suffix=='.pdf' and provider in ('claude','gemini','custom')
-            if not supported:
-                label='DeepSeek Flash' if provider=='deepseek' else '当前服务'
-                raise fail(label+' 不支持 '+suffix[1:].upper()+' 原件，请在 AI 服务中切换到支持该文件的模型后重试。')
-            parts.append({'type':'file','file':{'filename':name,'file_data':f'data:{mime};base64,{encoded}'}})
+            import source_preview
+            import pypdfium2 as pdfium
+            try:
+                pdf,_=source_preview.preview_bytes(name,raw)
+                with source_preview._pdf_lock, pdfium.PdfDocument(pdf) as doc:
+                    count=len(doc)
+                if not count or count>100:
+                    raise fail('请按页关联 1–100 页课件。')
+                pages=(source_preview.pdf_page(pdf,i) for i in range(count))
+                mime='image/png'
+            except ValueError as error:
+                raise fail(str(error)) from None
+            except pdfium.PdfiumError:
+                raise fail('无法打开原件，请检查文件。') from None
+        parts.append({'type':'text','text':heading})
+        try:
+            for page in pages:
+                total+=len(page)
+                if total>80*1024*1024:
+                    raise fail('课件页面过大，请减少关联页数。')
+                encoded=base64.b64encode(page).decode()
+                parts.append({'type':'image_url','image_url':{'url':f'data:{mime};base64,{encoded}'}})
+        except (ValueError, RuntimeError):
+            raise fail('无法渲染课件页面，请检查文件。') from None
     if not parts:raise fail('没有可发送的课件原件，请检查关联材料。')
     last=next((row for row in reversed(result) if row['role']=='user'),None)
     if last is None:raise fail('缺少本次学习要求。')

@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "AI 学 Campus",
+  "description": "Bring your XJTLU classes into AI 学 when you choose to connect e-Bridge.",
+  "version": "1.0.0",
+  "minimum_chrome_version": "106",
+  "permissions": ["storage"],
+  "background": {"service_worker": "worker.js"},
+  "content_scripts": [
+    {"matches": ["http://127.0.0.1/*", "http://localhost/*"], "js": ["connect.js"], "run_at": "document_end"},
+    {"matches": ["https://ebridge.xjtlu.edu.cn/*"], "js": ["timetable.js", "portal.js"], "run_at": "document_idle"}
+  ]
+}

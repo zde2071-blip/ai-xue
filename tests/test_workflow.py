@@ -7,7 +7,6 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import server as app
 
@@ -15,15 +14,13 @@ import server as app
 class LearningWorkflow(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.saved = (app.VAULT, app.CONFIG, app.KEY, app.PROVIDER.copy(), app.VERIFIED)
+        self.saved = (app.VAULT, app.CONFIG)
         app.VAULT = Path(self.tmp.name) / 'vault'
         app.CONFIG = Path(self.tmp.name) / 'provider.json'
-        app.KEY = ''
-        app.VERIFIED = False
         self.c = app.seed_demo()
 
     def tearDown(self):
-        app.VAULT, app.CONFIG, app.KEY, app.PROVIDER, app.VERIFIED = self.saved
+        app.VAULT, app.CONFIG = self.saved
         self.tmp.cleanup()
 
     def post(self, action, **data):
@@ -127,14 +124,11 @@ class LearningWorkflow(unittest.TestCase):
         latest = app.get_note(self.c['id'], note['id'])
         self.assertEqual(len(latest['discussions']), 1)
 
-    def test_credentials_never_persist_and_need_test(self):
-        result = app.route_post('/api/settings', {'base_url':'https://example.com/v1','model':'example','key':'test-only-secret'})
-        self.assertFalse(result['connected'])
-        self.assertNotIn('test-only-secret', app.CONFIG.read_text())
+    def test_credentials_are_rejected(self):
+        with self.assertRaises(app.Problem):
+            app.route_post('/api/settings', {'base_url':'https://example.com/v1','model':'example','key':'test-only-secret'})
+        self.assertFalse(app.CONFIG.exists())
         self.assertNotIn('test-only-secret', json.dumps(app.state()))
-        with patch.object(app, 'ask', return_value='成功'):
-            app.route_post('/api/test', {})
-        self.assertTrue(app.state()['settings']['connected'])
 
     def test_http_origin_and_path_guard(self):
         http = app.ThreadingHTTPServer(('127.0.0.1', 0), app.Handler)
@@ -162,35 +156,23 @@ class LearningWorkflow(unittest.TestCase):
             http.shutdown()
             http.server_close()
 
-    def test_compatible_model_end_to_end_over_http(self):
-        """Exercise the real client transport with a local, deterministic model stub."""
+    def test_agent_learning_with_history(self):
         received = []
-        class ModelHandler(BaseHTTPRequestHandler):
-            def log_message(self, *args):
-                pass
-            def do_POST(self):
-                data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-                received.append(data)
-                system = data['messages'][0]['content']
-                if '只输出 JSON' in system:
-                    content = json.dumps({'title':'向量','overview':'认识向量','blocks':[{'title':'相加','description':'理解坐标相加','points':['坐标','加法']}]}, ensure_ascii=False)
-                elif '把本次真实学习内容整理' in system:
-                    source = json.loads(data['messages'][1]['content'])
-                    content = json.dumps({'blocks':[{'id':b['id'],'summary':'向量按坐标相加。'} for b in source['blocks']], 'annotations':[{'id':t['id'],'summary':'疑问：坐标怎样相加？逐个相加。'} for t in source['discussions']]}, ensure_ascii=False)
-                elif '大学课程讲师' in system:
-                    content = '### 向量相加\n\n$(1,2)+(3,4)=(4,6)$。'
-                else:
-                    content = '将对应坐标分别相加。'
-                output = json.dumps({'choices':[{'message':{'content':content}}]}).encode()
-                self.send_response(200)
-                self.send_header('Content-Type','application/json')
-                self.end_headers()
-                self.wfile.write(output)
-        model = ThreadingHTTPServer(('127.0.0.1', 0), ModelHandler)
-        threading.Thread(target=model.serve_forever, daemon=True).start()
-        try:
-            app.KEY = 'local-test-placeholder'
-            app.PROVIDER = {'base_url':f'http://127.0.0.1:{model.server_port}/v1','model':'test-model'}
+        def reply(cfg,messages,**kwargs):
+            data = {'messages':messages, **kwargs}
+            received.append(data)
+            system = data['messages'][0]['content']
+            if '只输出 JSON' in system:
+                content = json.dumps({'title':'向量','overview':'认识向量','blocks':[{'title':'相加','description':'理解坐标相加','points':['坐标','加法']}]}, ensure_ascii=False)
+            elif '把本次真实学习内容整理' in system:
+                source = json.loads(data['messages'][1]['content'])
+                content = json.dumps({'blocks':[{'id':b['id'],'summary':'向量按坐标相加。'} for b in source['blocks']], 'annotations':[{'id':t['id'],'summary':'疑问：坐标怎样相加？逐个相加。'} for t in source['discussions']]}, ensure_ascii=False)
+            elif '大学课程讲师' in system:
+                content = '### 向量相加\n\n$(1,2)+(3,4)=(4,6)$。'
+            else:
+                content = '将对应坐标分别相加。'
+            return content
+        with patch.object(app,'active_ai',return_value={'connected':True,'agent':'codex'}), patch.object(app.ai_services,'chat_messages',side_effect=reply):
             c = app.import_course({'filename':'vectors.md','text':'向量有坐标。对应坐标相加得到向量和。'*8})
             self.c = c
             lesson = self.post('lesson', block_id=c['active'])
@@ -202,10 +184,7 @@ class LearningWorkflow(unittest.TestCase):
             self.assertIn('向量按坐标相加', result['note']['content'])
             self.assertEqual(len(result['note']['discussions']), 1)
             self.assertEqual(len(received), 4)
-            self.assertEqual(received[0]['response_format']['type'], 'json_object')
-        finally:
-            model.shutdown()
-            model.server_close()
+            self.assertTrue(received[0]['json_mode'])
 
 
 if __name__ == '__main__':

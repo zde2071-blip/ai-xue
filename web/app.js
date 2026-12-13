@@ -398,7 +398,7 @@ function showNoteExport(){
 }
 function showImport(){
   if(S.busy)return;currentFile=null;
-  modalContent('导入课件',`<p class="modal-description">导入后生成课程总览和学习分块。</p><form id="import-form"><label class="dropzone" id="dropzone">${icon('file-up')}<strong id="file-name">选择或拖入一份课件</strong><span>PDF / PPTX / Markdown / TXT · 最大 15 MB</span><input type="file" id="course-file" accept=".pdf,.pptx,.md,.txt" aria-label="选择课件"></label><details class="or-paste"><summary>粘贴文字</summary><label class="field"><textarea name="text" placeholder="粘贴学习资料…" aria-label="粘贴学习资料"></textarea></label></details><label class="field"><span class="field-label">资料标题 <span class="muted">（可选）</span></span><input name="title" placeholder="例如：离散数学 · 第三章"></label>${classificationFields()}<details class="or-paste" open><summary>课程位置</summary>${academicFields({stage:B.stage,year:B.year,semester:B.semester})}</details><details class="or-paste"><summary>学习方式</summary><label class="field"><textarea name="method" aria-label="学习方式">${esc(S.method)}</textarea></label></details>${!S.settings.connected?'<div class="inline-notice">请先连接 AI。<button class="text-button" type="button" data-action="settings">打开 AI 设置 →</button></div>':''}<p class="small muted">仅在使用 AI 时，将提取的文字发送至你配置的模型接口。暂不识别扫描件和图片内容。</p><div id="modal-error" class="error-message" role="alert"></div><div class="modal-actions"><button type="button" class="text-button" data-action="demo">示例课程</button><button type="submit" class="primary" ${!S.settings.connected?'disabled':''}>${icon('sparkles')}生成学习分块</button></div></form>`);
+  modalContent('导入课件',`<p class="modal-description">导入后生成课程总览和学习分块。</p><form id="import-form"><label class="dropzone" id="dropzone">${icon('file-up')}<strong id="file-name">选择或拖入一份课件</strong><span>PDF / PPTX / Markdown / TXT · 最大 15 MB</span><input type="file" id="course-file" accept=".pdf,.pptx,.md,.txt" aria-label="选择课件"></label><details class="or-paste"><summary>粘贴文字</summary><label class="field"><textarea name="text" placeholder="粘贴学习资料…" aria-label="粘贴学习资料"></textarea></label></details><label class="field"><span class="field-label">资料标题 <span class="muted">（可选）</span></span><input name="title" placeholder="例如：离散数学 · 第三章"></label>${classificationFields()}<details class="or-paste" open><summary>课程位置</summary>${academicFields({stage:B.stage,year:B.year,semester:B.semester})}</details><details class="or-paste"><summary>学习方式</summary><label class="field"><textarea name="method" aria-label="学习方式">${esc(S.method)}</textarea></label></details>${!S.settings.connected?'<div class="inline-notice">请先连接 AI。<button class="text-button" type="button" data-action="settings">打开 AI 设置 →</button></div>':''}<p class="small muted">使用 AI 时，文字和课件页面会交给所选 Agent 处理。</p><div id="modal-error" class="error-message" role="alert"></div><div class="modal-actions"><button type="button" class="text-button" data-action="demo">示例课程</button><button type="submit" class="primary" ${!S.settings.connected?'disabled':''}>${icon('sparkles')}生成学习分块</button></div></form>`);
   const zone=$('#dropzone');zone.addEventListener('dragover',e=>{e.preventDefault();zone.classList.add('drag');});zone.addEventListener('dragleave',()=>zone.classList.remove('drag'));zone.addEventListener('drop',e=>{e.preventDefault();zone.classList.remove('drag');chooseFile(e.dataTransfer.files[0]);});
 }
 function chooseFile(file){if(!file)return;if(file.size>15*1024*1024){$('#modal-error').textContent='文件不能超过 15 MB。';return;}currentFile=file;$('#file-name').textContent=file.name;$('#modal-error').textContent='';}
@@ -419,7 +419,7 @@ document.addEventListener('click',async event=>{
     }
   }catch(error){toast(error.message);}
 });
-let accountAI=null,aiEdit=null,aiBusy=false,accountTab='ai';
+let accountAI=null,aiBusy=false,accountTab='ai';
 function closeAccountMenu(){const root=$('#account-menu-root');if(root)root.innerHTML='';$('.profile-button')?.setAttribute('aria-expanded','false');}
 function showAccountMenu(){
  if(S.demonstration){modalContent('示例模式','<p class="modal-description">这里使用示例课程，不会修改你的资料。</p><a class="primary" href="/">返回我的学习资料</a>');return;}
@@ -428,34 +428,24 @@ function showAccountMenu(){
  $('.profile-button')?.setAttribute('aria-expanded','true');icons();
 }
 function accountProfileForm(){return `<div class="settings-page-title"><h2>个人资料</h2></div><form id="profile-form"><div class="profile-photo-field"><span class="profile-avatar large">${avatarMarkup(S.profile)}</span><div class="profile-photo-copy"><strong>${esc(S.profile.name||'本机用户')}</strong><label class="avatar-picker">更换头像<input type="file" name="avatar" accept="image/png,image/jpeg,image/webp" aria-label="更换头像"></label></div></div><label class="field"><span class="field-label">昵称</span><input name="name" value="${esc(S.profile.name)}" placeholder="你的名字" maxlength="32" autocomplete="nickname"></label><div id="modal-error" class="error-message" role="alert"></div><div class="modal-actions"><button type="submit" class="primary">保存修改</button></div></form>`;}
-function serviceModelName(p,m){return p.model_names?.[m]||m;}
-function defaultModelOptions(scope){const chosen=accountAI.defaults[scope];return `${scope==='translation'?`<option value="" ${!chosen?'selected':''}>跟随学习模型</option>`:''}${!accountAI.services.length&&scope==='learning'?'<option value="">尚未连接服务</option>':''}${accountAI.services.map(p=>`<optgroup label="${esc(p.name)}">${p.models.map(m=>`<option value="${esc(p.id+'|'+m)}" ${chosen?.id===p.id&&chosen?.model===m?'selected':''}>${esc(serviceModelName(p,m))}</option>`).join('')}</optgroup>`).join('')}`;}
-function providerMark(provider){return {deepseek:'DS',openai:'GPT',qwen:'Q',zhipu:'GLM',doubao:'豆',kimi:'K',gemini:'G',claude:'C'}[provider]||'AI';}
-function accountAIHome(){return `<div class="settings-section-head settings-page-title ai-reference-heading"><h2>AI 服务</h2><button class="outline-button settings-add-button" data-action="ai-add">${icon('plus')}添加服务</button></div><h3 class="ai-list-label">我的模型</h3><div class="ai-service-list">${accountAI.services.map(p=>`<button class="ai-service-row" data-action="ai-edit" data-id="${esc(p.id)}"><span class="ai-service-mark">${providerMark(p.provider)}</span><span class="ai-service-copy"><strong>${esc(p.name)}</strong><small>${p.models.length>2?'已启用 '+p.models.length+' 个模型':p.models.map(m=>esc(serviceModelName(p,m))).join(' · ')}</small></span><span class="service-status ${p.connected?'is-connected':''}">${p.connected?'✓ 已连接':'未连接'}</span>${icon('chevron-right')}</button>`).join('')||'<p class="ai-empty-copy">还没有添加服务</p>'}</div><div id="modal-error" class="error-message" role="status"></div>`;}
-function aiDefaultsContent(){return `<details class="ai-default-settings"><summary>默认模型</summary><div class="settings-model-row"><label for="ai-learning-default">学习</label><select id="ai-learning-default" aria-label="学习默认模型">${defaultModelOptions('learning')}</select></div></details>`;}
+function accountAIHome(){
+ return `<div class="settings-page-title"><h2>AI 服务</h2></div>
+ <p class="agent-copy">用本机已登录的 Agent 讲解课件、回答问题和整理笔记。相关材料会交给所选 Agent，使用其账户额度。</p>
+ ${accountAI.agents.map(a=>`<div class="agent-choice"><div><strong>${esc(a.name)}</strong><small>${!a.installed?'未检测到 CLI':a.id===accountAI.agent?'已选用':'已安装'}${a.id==='claude'?' · 仅文字':' · 文字与图片'}</small></div>
+ <button type="button" class="outline-button" data-action="agent-connect" data-id="${a.id}" ${a.installed?'':'disabled'}>${accountAI.agent===a.id?'重新验证':'验证并使用'}</button></div>`).join('')}
+ <p class="agent-copy">先在终端运行 codex 或 claude 登录，然后重新打开设置。验证只发送一条测试消息。</p>
+ ${accountAI.agent?'<button class="text-button" data-action="agent-disconnect">断开 AI 学连接</button>':''}
+ <div id="modal-error" role="status" class="error-message"></div>`;
+}
 function renderAccount(){
- if(accountTab==='ai'&&aiEdit){modalContent(`<span class="ai-title-mark">${providerMark(aiEdit.provider)}</span><span>${aiEdit.id?esc(aiEdit.name):'添加服务'}</span>`,aiEditorContent());modal.classList.add('ai-service-dialog');modal.setAttribute('aria-label',aiEdit.id?'编辑 AI 服务':'添加服务');return;}
- modalContent('个人设置',`<div class="account-settings"><nav class="account-settings-nav" aria-label="个人设置栏目"><div class="account-nav-title">个人设置</div><button data-action="account-profile" class="${accountTab==='profile'?'active':''}" ${accountTab==='profile'?'aria-current="page"':''}>${icon('user-round')}个人资料</button><button data-action="account-ai" class="${accountTab==='ai'?'active':''}" ${accountTab==='ai'?'aria-current="page"':''}>${icon('sparkles')}AI 服务</button><div class="settings-account-identity"><span class="profile-avatar">${avatarMarkup(S.profile)}</span><span><strong>${esc(S.profile.name||'本机用户')}</strong><small>本机工作区</small></span></div></nav><section class="account-settings-content">${accountTab==='profile'?accountProfileForm():aiEdit?aiEditorContent():accountAIHome()}</section></div>`);
+
+ modalContent('个人设置',`<div class="account-settings"><nav class="account-settings-nav" aria-label="个人设置栏目"><div class="account-nav-title">个人设置</div><button data-action="account-profile" class="${accountTab==='profile'?'active':''}" ${accountTab==='profile'?'aria-current="page"':''}>${icon('user-round')}个人资料</button><button data-action="account-ai" class="${accountTab==='ai'?'active':''}" ${accountTab==='ai'?'aria-current="page"':''}>${icon('sparkles')}AI 服务</button><div class="settings-account-identity"><span class="profile-avatar">${avatarMarkup(S.profile)}</span><span><strong>${esc(S.profile.name||'本机用户')}</strong><small>本机工作区</small></span></div></nav><section class="account-settings-content">${accountTab==='profile'?accountProfileForm():accountAIHome()}</section></div>`);
 }
 async function showSettings(tab='ai'){
- closeAccountMenu();if(aiBusy)return;accountTab=typeof tab==='string'?tab:'ai';aiEdit=null;
+ closeAccountMenu();if(aiBusy)return;accountTab=typeof tab==='string'?tab:'ai';
  accountAI=await api('/api/ai');renderAccount();
 }
-function openAIEditor(id){
- const p=accountAI.services.find(p=>p.id===id),provider=p?.provider||'deepseek';
- aiEdit={tab:p?.has_key?'models':'connection',id:p?.id||'',provider,name:p?.name||accountAI.providers[provider].name,base:p?.base||accountAI.providers[provider].base,key:'',has_key:!!p?.has_key,
- models:(p?.models||[]).map(m=>({id:m,name:serviceModelName(p,m),enabled:true})),model:id&&accountAI.defaults.learning?.id===id?accountAI.defaults.learning.model:p?.models[0]||''};renderAccount();
-}
-function aiModelsContent(){return aiEdit.models.length?`<div class="ai-models-scroll">${aiEdit.models.map((m,i)=>`<label class="ai-model-row"><input type="checkbox" data-model-index="${i}" ${m.enabled?'checked':''}><span>${esc(m.name)}${m.name!==m.id?`<small>${esc(m.id)}</small>`:''}</span></label>`).join('')}</div>`:'<p class="small muted">获取模型列表，或手动添加模型 ID。</p>';}
-function aiEditorContent(){const models=aiEdit.tab==='models';return `<div class="ai-editor-tabs" role="tablist" aria-label="服务配置"><button role="tab" aria-selected="${models}" data-action="ai-editor-tab" data-tab="models">模型</button><button role="tab" aria-selected="${!models}" data-action="ai-editor-tab" data-tab="connection">连接</button></div><form id="ai-service-form"><section ${models?'hidden':''} class="ai-connection-panel" role="tabpanel" aria-label="连接"><label class="field"><span class="field-label">服务商</span><select name="provider" id="ai-provider" aria-label="服务商">${Object.entries(accountAI.providers).map(([id,p])=>`<option value="${id}" ${aiEdit.provider===id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label><label class="field ai-key-field"><span class="field-label">API Key</span><input type="password" name="key" aria-label="API Key" autocomplete="off" value="${esc(aiEdit.key)}" placeholder="${aiEdit.has_key?'已连接，留空保留当前 Key':'输入 API Key'}"></label><details class="ai-advanced" ${aiEdit.provider==='custom'?'open':''}><summary>高级设置</summary><label class="field"><span class="field-label">接口地址</span><input type="url" name="base" aria-label="API 基础地址" required value="${esc(aiEdit.base)}" placeholder="https://example.com/v1"></label><label class="field"><span class="field-label">名称</span><input name="name" aria-label="连接名称" maxlength="60" required value="${esc(aiEdit.name)}"></label><p class="ai-key-note">Key 仅在本次服务运行期间保留。</p></details></section><section ${models?'':'hidden'} class="ai-model-panel" role="tabpanel" aria-label="模型"><div class="settings-section-head"><span class="ai-model-count">已启用 ${aiEdit.models.filter(m=>m.enabled).length} 个</span><button type="button" class="text-button" data-action="ai-fetch-models">查找模型</button></div><div id="ai-model-options">${aiModelsContent()}</div><details class="ai-manual-details"><summary>手动添加模型</summary><div class="ai-manual-model"><input id="ai-manual-model" aria-label="模型 ID" placeholder="输入模型 ID"><button type="button" class="text-button" data-action="ai-manual-add">添加</button></div></details><label class="field model-test-field"><span class="field-label">测试模型</span><select name="model" id="ai-test-model" aria-label="测试模型">${aiEdit.models.filter(m=>m.enabled).map(m=>`<option value="${esc(m.id)}" ${aiEdit.model===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></label>${aiEdit.id?aiDefaultsContent():''}</section><div id="modal-error" class="error-message" role="status"></div><footer class="ai-save-actions">${aiEdit.id?'<div class="ai-service-actions"><button type="button" class="text-button" data-action="ai-remove">移除服务</button><button type="button" class="text-button" data-action="ai-disconnect">断开</button></div>':''}<div class="ai-confirm-actions">${models?'<button type="button" class="text-button" data-action="ai-test">测试连接</button>':''}<button type="button" class="outline-button" data-action="ai-back">取消</button><button type="submit" class="primary">${!models?'下一步':'保存'}</button></div></footer></form>`;}
-async function advanceAI(){
- const payload=aiPayload();if(!payload.key&&!aiEdit.has_key){$('#modal-error').textContent='请先填写 API Key。';return;}
- await aiOperation('正在获取模型…',async()=>{try{const result=await api('/api/ai/models',payload),existing=new Map(aiEdit.models.map(m=>[m.id,m]));for(const id of result.models){if(!existing.has(id))existing.set(id,{id,name:result.model_names[id]||id,enabled:false});}aiEdit.models=[...existing.values()];aiEdit.tab='models';renderAccount();}catch(error){aiEdit.tab='models';renderAccount();$('#modal-error').textContent=error.message;}});
-}
-function captureAI(){
- const form=$('#ai-service-form');if(!form)return;const data=Object.fromEntries(new FormData(form));Object.assign(aiEdit,{provider:data.provider,name:data.name,base:data.base,key:data.key,model:data.model||aiEdit.models.find(m=>m.enabled)?.id||''});
-}
-function aiPayload(){captureAI();return {id:aiEdit.id,provider:aiEdit.provider,name:aiEdit.name,base:aiEdit.base,key:aiEdit.key,model:aiEdit.model,models:aiEdit.models.filter(m=>m.enabled).map(m=>m.id),model_names:Object.fromEntries(aiEdit.models.filter(m=>m.enabled).map(m=>[m.id,m.name]))};}
+
 async function aiOperation(label,fn){
  if(aiBusy)return;aiBusy=true;modal.dataset.working='1';const controls=$$('input,select,button',modal),oldDisabled=controls.map(c=>c.disabled);controls.forEach(c=>c.disabled=true);const message=$('#modal-error');if(message)message.textContent=label;
  try{await fn();}catch(error){if($('#modal-error'))$('#modal-error').textContent=error.message;else toast(error.message);}
@@ -629,24 +619,16 @@ document.addEventListener('click',async e=>{
     else if(action==='onboarding'){closeAccountMenu();await window.StudyOnboarding?.open();}
     else if(action==='account-menu')showAccountMenu();
     else if(action==='account-profile'){accountTab='profile';renderAccount();}
-    else if(action==='account-ai'){accountTab='ai';aiEdit=null;renderAccount();}
-    else if(action==='ai-add')openAIEditor();
-    else if(action==='ai-edit')openAIEditor(button.dataset.id);
-    else if(action==='ai-editor-tab'){captureAI();aiEdit.tab=button.dataset.tab;renderAccount();}
-    else if(action==='ai-back'){aiEdit=null;renderAccount();}
-    else if(action==='ai-toggle-key'){const input=$('[name=key]');input.type=input.type==='password'?'text':'password';}
-    else if(action==='ai-fetch-models'){
-      const payload=aiPayload();await aiOperation('正在获取模型…',async()=>{const result=await api('/api/ai/models',payload);const existing=new Map(aiEdit.models.map(m=>[m.id,m]));for(const id of result.models){if(!existing.has(id))existing.set(id,{id,name:result.model_names[id]||id,enabled:false});}aiEdit.models=[...existing.values()];renderAccount();$('#modal-error').textContent='已获取模型，请勾选需要使用的模型。';});
-    }
-    else if(action==='ai-manual-add'){
-      captureAI();const id=$('#ai-manual-model').value.trim();if(!id||id.length>200)throw new Error('请输入有效的模型 ID。');const old=aiEdit.models.find(m=>m.id===id);if(old)old.enabled=true;else aiEdit.models.push({id,name:id,enabled:true});if(!aiEdit.model)aiEdit.model=id;renderAccount();
-    }
-    else if(action==='ai-test'){const payload=aiPayload();await aiOperation('正在测试连接…',async()=>{await api('/api/ai/test',payload);$('#modal-error').textContent='连接成功。保存后即可使用。';});}
-    else if(action==='ai-disconnect'||action==='ai-remove'){
-      const id=aiEdit.id;await aiOperation('正在更新…',async()=>{const result=await api(action==='ai-remove'?'/api/ai/remove':'/api/ai/disconnect',{id});aiEdit=null;await updateAIState(result);renderAccount();});
+    else if(action==='account-ai'){accountTab='ai';renderAccount();}
+    else if(action==='agent-connect'||action==='agent-disconnect'){
+      const connect=action==='agent-connect';
+      await aiOperation(connect?'正在验证…':'正在断开…',async()=>{
+        const result=await api('/api/ai/'+(connect?'connect':'disconnect'),connect?{agent:button.dataset.id}:{});
+        await updateAIState(result);renderAccount();toast(connect?'已连接 '+result.model:'已断开');
+      });
     }
     else if(action==='profile')await showSettings('profile');
-    else if(action==='close-modal'){if(!modal.dataset.working){if(modal.classList.contains('ai-service-dialog')){aiEdit=null;renderAccount();}else modal.close();}}
+    else if(action==='close-modal'&&!modal.dataset.working)modal.close();
     else if(action==='discard-draft'){clearTimeout(saveTimer);S.dirty=false;S.editing=false;modal.close();const next=pendingNavigation;pendingNavigation=null;next?.();}
     else if(action==='workspace'||action==='browser-return'){await returnToBrowser();}
     else if(action==='browser-search'){await returnToBrowser();$('#note-search')?.focus();}
@@ -728,7 +710,7 @@ document.addEventListener('click',async e=>{
     }
     else if(action==='pick-thread'){modal.close();await openThread(button.dataset.id);}
     else if(action==='demo'){modal.close();await task('正在准备示例…',async()=>{updateCourse(await api('/api/demo',{}));S.libraryCourse=S.course.id;B.statusVisible=true;saveBrowser();S.conversation=[];S.studyDraft='';S.view='overview';});resetScroll();}
-    else if(action==='disconnect'){S.settings=await api('/api/settings',{...S.settings,clear_key:true});showSettings();render();toast('已清除内存中的 API Key。');}
+
   }catch(error){if(modal.open&&$('#modal-error'))$('#modal-error').textContent=error.message;else toast(error.message);}
 });
 
@@ -738,7 +720,7 @@ document.addEventListener('submit',async e=>{
   const form=e.target;if(form.getAttribute('id')==='academic-course-form')return;e.preventDefault();const data=Object.fromEntries(new FormData(form));
   if(form.getAttribute('id')==='main-question'){await sendStudyQuestion(data.question);return;}
   if(form.getAttribute('id')==='thread-form'){await sendQuestion(data.question);return;}
-  if(form.getAttribute('id')==='ai-service-form'){if(aiEdit.tab!=='models'){await advanceAI();return;}const payload=aiPayload();await aiOperation('正在连接…',async()=>{const result=await api('/api/ai/save',payload);aiEdit=null;await updateAIState(result);renderAccount();toast('AI 服务已连接');});return;}
+
   const submit=$('button[type="submit"]',form);if(!submit||submit.disabled)return;
   const original=submit.innerHTML;submit.disabled=true;modal.dataset.working='1';$$('button[data-action="close-modal"]',modal).forEach(b=>b.disabled=true);
   const errorBox=$('#modal-error');if(errorBox){errorBox.textContent='';errorBox.className='error-message';}
@@ -755,8 +737,7 @@ document.addEventListener('submit',async e=>{
       submit.textContent='正在分析课件…';
       if(currentFile){data.filename=currentFile.name;data.file=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=()=>reject(new Error('读取文件失败。'));r.readAsDataURL(currentFile);});}else data.filename='学习资料.md';
       const c=await api('/api/import',data);S.conversation=[];S.studyDraft='';S.studyQuote='';S.studyError='';if($('#main-question textarea'))$('#main-question textarea').value='';updateCourse(c);S.libraryCourse=c.id;await assignAcademic(c.id,data);B.statusVisible=true;saveBrowser();S.view='overview';S.note=null;modal.close();render();resetScroll();toast('学习分块已生成');
-    }else if(form.getAttribute('id')==='settings-form'){
-      submit.textContent='正在测试连接…';S.settings=await api('/api/settings',data);await api('/api/test',{});S.settings.connected=true;modal.close();render();toast('模型已连接');
+
     }else if(form.getAttribute('id')==='finish-form'){
       submit.textContent='正在整理笔记与旁注…';const result=await api(courseUrl('finish'),data);updateCourse(result.course);S.note=result.note;S.view='note';S.editing=false;modal.close();render();resetScroll();toast('笔记已保存');
     }else if(form.getAttribute('id')==='outline-form'){
@@ -764,20 +745,11 @@ document.addEventListener('submit',async e=>{
     }else if(form.getAttribute('id')==='method-form'){
       updateCourse(await api(courseUrl('outline'),{blocks:S.course.blocks,method:data.method}));modal.close();render();toast('学习方式已更新。');
     }
-  }catch(error){if(errorBox)errorBox.textContent=error.message;else toast(error.message);if(form.getAttribute('id')==='settings-form')render();}
+  }catch(error){if(errorBox)errorBox.textContent=error.message;else toast(error.message);}
   finally{delete modal.dataset.working;submit.disabled=false;submit.innerHTML=original;$$('button[data-action="close-modal"]',modal).forEach(b=>b.disabled=false);icons();}
 });
 document.addEventListener('change',async e=>{if(e.target.closest('#resource-metadata-form'))e.target.closest('form').dataset.changed='1';
-  if(e.target.id==='ai-provider'){
-    captureAI();const p=accountAI.providers[aiEdit.provider];Object.assign(aiEdit,{name:p.name,base:p.base,key:'',has_key:false,models:[],model:''});renderAccount();
-  }
-  if(e.target.matches('[data-model-index]')){
-    captureAI();aiEdit.models[Number(e.target.dataset.modelIndex)].enabled=e.target.checked;if(!aiEdit.models.some(m=>m.enabled&&m.id===aiEdit.model))aiEdit.model=aiEdit.models.find(m=>m.enabled)?.id||'';renderAccount();
-  }
-  if(['ai-learning-default','ai-translation-default'].includes(e.target.id)){
-    const scope=e.target.id==='ai-learning-default'?'learning':'translation',value=e.target.value,cut=value.indexOf('|');
-    await aiOperation('正在验证默认模型…',async()=>{try{const result=await api('/api/ai/default',{scope,id:cut<0?'':value.slice(0,cut),model:cut<0?'':value.slice(cut+1)});await updateAIState(result);renderAccount();}catch(error){renderAccount();throw error;}});
-  }
+
   if(e.target.id==='course-file')chooseFile(e.target.files[0]);
   if(e.target.matches('#resource-upload-form input[name=attachment]'))await recognizeUpload(e.target.files[0]);
   if(e.target.closest('#resource-upload-form .import-metadata')&&e.isTrusted)e.target.dataset.userEdited='1';
@@ -800,7 +772,7 @@ document.addEventListener('keydown',e=>{
   if(window.StudyOnboarding?.isOpen())return;
   if(e.target.id==='note-search'&&e.key==='Escape'){e.preventDefault();S.search='';B.searchScope='semester';render();return;}
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();(async()=>{if(S.editing&&S.dirty&&!(await saveEditingNote()))return;await returnToBrowser();$('#note-search')?.focus();})().catch(error=>toast(error.message));return;}
-  if(e.key==='Escape'&&modal.open&&modal.classList.contains('ai-service-dialog')){e.preventDefault();if(!modal.dataset.working){aiEdit=null;renderAccount();}return;}
+
   if((e.metaKey||e.ctrlKey)&&S.view==='note'&&e.key.toLowerCase()==='s'){e.preventDefault();saveEditingNote();}
   if((e.metaKey||e.ctrlKey)&&S.view==='note'&&e.key.toLowerCase()==='e'){e.preventDefault();S.editing?finishEditing():beginEditing();}
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='f'&&S.view==='note'&&!S.editing){e.preventDefault();$('.reading-find').hidden=false;$('#reading-find-input').focus();}
@@ -809,7 +781,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){closeAccountMenu();closeDrawer();$('#selection-tools').hidden=true;stopPronunciation();if($('.reading-find'))$('.reading-find').hidden=true;}
   if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.target.matches('#main-question textarea,#thread-question')){e.preventDefault();e.target.closest('form').requestSubmit();}
 });
-modal.addEventListener('cancel',e=>{if(modal.dataset.working)e.preventDefault();else if(modal.classList.contains('ai-service-dialog')){e.preventDefault();aiEdit=null;renderAccount();}});
+modal.addEventListener('cancel',e=>{if(modal.dataset.working)e.preventDefault();});
 function updateSelectionTools(e){
   if(e?.target?.closest?.('#selection-tools,.reading-toolbar'))return;
   setTimeout(()=>{

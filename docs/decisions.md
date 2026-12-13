@@ -2,6 +2,8 @@
 
 | 场景 | 应有结果 | 回归依据 |
 | --- | --- | --- |
+| 连接 AI | 统一选本机 Agent CLI，先测试再保存。资料按当前学习范围传入，不自动切换服务 | [Agent](../tests/test_workspace_ai.py) |
+| 登录西浦 | 校历使用公开数据。扩展只传结构化课表。课程从课表生成，核对后保存 | [学校导入](../tests/test_campus.py) |
 | 读完一段再追问 | 追问关联原块。只有学生明确继续才推进掌握进度，不能因模型解释过就自动完成 | [学习流程](../tests/test_learning_flow.cjs)、[课堂对话](../tests/test_conversation.py) |
 | 结束学习后再次打开 | 正文与旁注分开，保留原始材料和历史对话。阅读默认以正文为中心 | [笔记读写](../tests/test_markdown_files.py)、[复习布局](../tests/test_review_focus.cjs) |
 | 更换荧光笔或下划线颜色 | 颜色属于当前工具，避免平铺到页面导航。选区工具不重复放已有的提问入口 | [阅读标记](../tests/test_reading_marks.cjs)、[复习工具](../tests/test_review_focus.cjs) |

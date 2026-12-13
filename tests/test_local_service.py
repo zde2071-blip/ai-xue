@@ -47,19 +47,5 @@ class LocalServiceTest(unittest.TestCase):
             service.watch_health(server, stopped, interval=0)
         server.shutdown.assert_called_once()
 
-    def test_model_restore_retries_when_login_network_is_not_ready(self):
-        stopped = Mock()
-        stopped.is_set.return_value = False
-        stopped.wait.return_value = False
-        with patch.object(service, 'restore_connection', side_effect=[False, False, True]) as restore:
-            service.restore_when_available(Mock(), stopped)
-        self.assertEqual(restore.call_count, 3)
-        self.assertEqual([call.args[0] for call in stopped.wait.call_args_list], [5, 10])
-
-    def test_model_restore_stops_waiting_on_service_shutdown(self):
-        stopped = Mock()
-        stopped.is_set.return_value = False
-        stopped.wait.return_value = True
-        with patch.object(service, 'restore_connection', return_value=False) as restore:
-            service.restore_when_available(Mock(), stopped)
-        restore.assert_called_once()
+    def test_launcher_does_not_load_old_provider_credentials(self):
+        self.assertNotIn('AI_XUE_CONNECTION_SOURCE', Path(service.__file__).read_text())

@@ -4,8 +4,8 @@ import server as app
 
 class FileOperations(unittest.TestCase):
  def setUp(self):
-  self.temp=tempfile.TemporaryDirectory();self.saved=(app.VAULT,app.CONFIG,app.KEY,app.VERIFIED);app.VAULT=Path(self.temp.name)/'vault';app.CONFIG=Path(self.temp.name)/'provider.json';app.KEY='';app.VERIFIED=False;self.c=app.seed_demo();app.get_lesson(self.c,self.c['active']);self.note=app.finish(self.c,{})['note']
- def tearDown(self):app.VAULT,app.CONFIG,app.KEY,app.VERIFIED=self.saved;self.temp.cleanup()
+  self.temp=tempfile.TemporaryDirectory();self.saved=(app.VAULT,app.CONFIG);app.VAULT=Path(self.temp.name)/'vault';app.CONFIG=Path(self.temp.name)/'provider.json';self.c=app.seed_demo();app.get_lesson(self.c,self.c['active']);self.note=app.finish(self.c,{})['note']
+ def tearDown(self):app.VAULT,app.CONFIG=self.saved;self.temp.cleanup()
  def manage(self,id,action,**data):return app.route_post('/api/library/manage',{'id':id,'action':action,**data})
  def test_source_trash_preserves_notes_and_can_restore_identical_bytes(self):
   rid='source-'+self.c['id'];r=app.find_library_item(rid);raw=Path(r['path']).read_bytes();note=app.get_note(self.c['id'],self.note['id'])['content'];ticket=self.manage(rid,'trash')['trashed'];self.assertNotIn(rid,[r['id'] for r in app.library_items()]);self.assertEqual(app.get_note(self.c['id'],self.note['id'])['content'],note);self.assertEqual(len(app.file_store().listing()['items']),1)

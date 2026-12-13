@@ -515,7 +515,7 @@
   if(years.length&&!years.includes(year)){year=years[0];s.cursor=year+'-09-01';}
   const picker=school?schoolYearPicker(years,year):timetable?semesterPicker(t,s):examSemesterPicker(t,s);
   return `<section class="academic-calendar" aria-label="${school?'校历':timetable?'课表':'考试'}"><div class="calendar-body"><div class="calendar-main">
-   <div class="calendar-navigation-row"><div class="calendar-view-actions academic-period-control">${picker}${periodSettingsButton(t,kind,s)}</div><div class="calendar-view-actions">${root.AcademicReferences.addButton(kind)}</div></div>
+   <div class="calendar-navigation-row"><div class="calendar-view-actions academic-period-control">${picker}${periodSettingsButton(t,kind,s)}</div><div class="calendar-view-actions">${school||timetable?root.Campus?.button(kind)||'':''}${root.AcademicReferences.addButton(kind)}</div></div>
    ${navigation}${referenceDocuments(t,kind,s)}${message}<div class="calendar-workspace ${s.editor?'has-editor':''}"><div class="calendar-canvas">${school?schoolMarkup(t,s,sections.get(year)):timetable?timetableMarkup(t,s):examMarkup(t,s)}</div>${editorMarkup(t,s)}</div></div></div>
    ${importPanel}${sourceSettingsMarkup(t,s)}</section>`;
  }

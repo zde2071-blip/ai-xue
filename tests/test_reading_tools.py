@@ -64,6 +64,6 @@ class ReadingToolsTest(unittest.TestCase):
 
     def test_reading_routes_need_no_ai_connection(self):
         import server
-        with patch.object(server,'KEY',''),patch.object(server,'ask',side_effect=AssertionError('LLM must not run')),patch.object(tools,'translate',return_value={'text':'测试'}) as translator:
+        with patch.object(server,'ask',side_effect=AssertionError('LLM must not run')),patch.object(tools,'translate',return_value={'text':'测试'}) as translator:
             self.assertEqual(server.route_post('/api/reading/translate',{'text':'test'}),{'text':'测试'})
             translator.assert_called_once_with({'text':'test'})

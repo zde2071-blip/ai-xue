@@ -22,76 +22,27 @@ class SecurityConcurrency(unittest.TestCase):
         self.root = Path(temp.name)
         isolation = patch.multiple(
             app, VAULT=self.root / 'vault', CONFIG=self.root / 'provider.json',
-            AI_MEMORY={}, COURSE_LOCKS={}, KEY='', VERIFIED=False,
-            PROVIDER={'base_url': 'https://example.test/v1', 'model': 'm'},
-        )
+            COURSE_LOCKS={}, AI_REVISION=0)
         isolation.start()
         self.addCleanup(isolation.stop)
 
-    def test_legacy_key_is_bound_to_endpoint(self):
-        for first, second in (('https://api.deepseek.com/v1', 'https://example.test/v1'),
-                              ('https://example.test/v1', 'https://example.test/alternate')):
-            with self.subTest(second=second):
-                def settings(base, **fields):
-                    return app.route_post('/api/settings', {'base_url': base, 'model': 'm', **fields})
+    def test_no_legacy_transport_or_untrusted_agent(self):
+        with patch.object(app.ai_services,'chat_messages') as run:
+            for path,data in [('/api/ai/save',{'key':'fixture'}),('/api/settings',{}),
+                              ('/api/test',{}),('/api/ai/connect',{'agent':'/tmp/codex'}),
+                              ('/api/ai/connect',{'agent':'codex','args':['--trust']})]:
+                with self.assertRaises(app.Problem):
+                    app.route_post(path,data)
+            run.assert_not_called()
+        self.assertFalse(app.CONFIG.exists())
 
-                settings(first, key='fixture')
-                self.assertTrue(settings(first + '/')['has_key'])
-                with patch.object(app.ai_services, 'chat_messages', return_value='OK') as transport:
-                    app.route_post('/api/test', {})
-                    self.assertTrue(app.active_ai()['connected'])
-                    self.assertFalse(settings(second)['has_key'])
-                    self.assertEqual(app.KEY, '')
-                    self.assertFalse(app.VERIFIED)
-                    self.assertEqual(app.active_ai()['base'], second)
-                    self.assertEqual(app.ai_memory()['legacy'], {'key': '', 'verified': set()})
-                    with self.assertRaises(app.Problem):
-                        app.route_post('/api/test', {})
-                    self.assertEqual(transport.call_count, 1)
-                    settings(second, key='replacement')
-                    app.route_post('/api/test', {})
-                    self.assertEqual(transport.call_args.args[0]['key'], 'replacement')
-
-    def test_legacy_provider_change_at_same_base_clears_key(self):
-        base = 'https://example.test/v1'
-        app.route_post('/api/settings', {'base_url': base, 'model': 'm', 'key': 'fixture'})
-        doc = app.ai_document()
-        doc['services'][0]['provider'] = 'claude'
-        app.sync_active_ai(doc)
-        self.assertEqual(app.active_ai()['provider'], 'claude')
-        app.route_post('/api/settings', {'base_url': base, 'model': 'm'})
-        self.assertEqual(app.active_ai()['provider'], 'custom')
-        self.assertEqual(app.active_ai()['key'], '')
-
-    def test_old_probe_cannot_verify_changed_legacy_settings(self):
-        app.route_post('/api/settings', {'base_url': 'https://first.test', 'model': 'm', 'key': 'fixture'})
-        def change_settings(*args, **kwargs):
-            app.route_post('/api/settings', {'base_url': 'https://second.test', 'model': 'm'})
-            return 'OK'
-
-        with patch.object(app.ai_services, 'chat_messages', side_effect=change_settings):
-            with self.assertRaises(app.Problem) as error:
-                app.route_post('/api/test', {})
-        self.assertEqual(error.exception.status, 409)
-        self.assertFalse(app.VERIFIED)
-        self.assertFalse(app.active_ai()['connected'])
-
-    def test_profile_allowlist_on_read_state_and_write(self):
-        choice = {'id': 'legacy', 'model': 'm'}
-        profile = {'id': 'legacy', 'model_names': {}, 'models': ['m'], 'name': 'Profile',
-                   'provider': 'custom', 'base': 'https://example.test/v1'}
-        injected = {'api_key': 'fixture', 'unexpected': 'fixture'}
-        doc = {**injected, 'services': [{**profile, **injected}],
-               'defaults': {'learning': {**choice, **injected}, 'translation': None}}
-        app.write_json(app.CONFIG, doc)
-        self.assertEqual(app.ai_document()['services'], [profile])
-        self.assertNotIn('fixture', json.dumps(app.ai_state()))
-        with patch.object(app, 'write_json', wraps=app.write_json) as writes:
-            app.sync_active_ai(doc)
-        for call in writes.call_args_list:
-            self.assertNotIn('fixture', json.dumps(call.args[1]))
-        self.assertEqual(app.read_json(app.CONFIG)['services'], [profile])
-        self.assertNotIn('fixture', app.CONFIG.read_text())
+    def test_profile_allowlist(self):
+        app.write_json(app.CONFIG,{'api_key':'fixture','base_url':'https://example.test','model':'m'})
+        with patch.object(app.ai_services,'chat_messages',return_value='OK'):
+            result=app.route_post('/api/ai/connect',{'agent':'codex'})
+        self.assertNotIn('fixture',json.dumps(result))
+        self.assertEqual(app.read_json(app.CONFIG.with_name('agent.json')),{'agent':'codex'})
+        self.assertEqual(app.read_json(app.CONFIG)['model'],'m')
 
     def test_parallel_course_tags_share_catalog_and_library_lock(self):
         courses = [app.seed_demo(force=True) for _ in range(2)]

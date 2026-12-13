@@ -12,12 +12,12 @@ import server as app
 class ResourceDetails(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.base=Path(self.temp.name)
-        self.saved=app.VAULT,app.CONFIG,app.KEY,app.VERIFIED
-        app.VAULT=self.base/'vault';app.CONFIG=self.base/'provider.json';app.KEY='';app.VERIFIED=False
+        self.saved=app.VAULT,app.CONFIG
+        app.VAULT=self.base/'vault';app.CONFIG=self.base/'provider.json'
         self.c=app.seed_demo();app.get_lesson(self.c,self.c['active']);self.note=app.finish(self.c,{})['note']
         self.source='source-'+self.c['id'];self.nid='note-'+self.c['id']+'-'+self.note['id']
     def tearDown(self):
-        app.VAULT,app.CONFIG,app.KEY,app.VERIFIED=self.saved;self.temp.cleanup()
+        app.VAULT,app.CONFIG=self.saved;self.temp.cleanup()
     def save(self,ident,**changes):
         current=app.details_store().get(ident)
         return app.route_post('/api/library/'+ident+'/details',{'etag':current['etag'],**changes})

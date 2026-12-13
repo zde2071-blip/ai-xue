@@ -116,6 +116,12 @@ class Calendar:
                     if type(year) is not int or not 1000<=year<=9998:raise ValueError('请填写有效的起止学年。')
                     item['school_year']=year
                 if kind in ('timetable','exam'):item.update(semester_metadata(row))
+                if kind=='timetable' and 'course_titles' in row:
+                    titles=row['course_titles']
+                    if (not isinstance(titles,dict) or len(titles)>300 or
+                            any(not re.fullmatch(r'[A-Z]{2,6}[0-9]{3}[A-Z]?',key) for key in titles)):
+                        raise ValueError('课程名称无效。')
+                    item['course_titles']={k:academic_import.text(v) for k,v in titles.items()}
                 if row.get('calendar_source_id'):
                     parent=row['calendar_source_id']
                     if not any(s.get('id')==parent and s.get('kind')=='calendar' for s in sources):raise ValueError('所属校历不存在。')

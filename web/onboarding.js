@@ -2,10 +2,10 @@
 (function(root){
  'use strict';
  const steps=['model','calendar','timetable','done'];
- const labels={model:'AI 模型',calendar:'校历',timetable:'课表'};
+ const labels={model:'AI 服务',calendar:'校历',timetable:'课表'};
  const prompts={
-  model:'先连接学习用的 AI 模型。如果接下来要发截图，请选支持图片的模型。',
-  calendar:'请发学校的校历截图、PDF，或粘贴校历订阅链接。含周次的文件可用于识别教学周。',
+  model:'请选择已在终端登录的 Agent。验证只发送测试消息，学习时会通过该账户处理课件和问题。',
+  calendar:'西浦学生可跳过这两步，去「学习设置 → 课表 → 连接西浦」一次导入。也可发送校历截图、PDF 或订阅链接。',
   timetable:'请发你的课表截图、PDF，或粘贴学校提供的日历订阅链接。',
   done:'设置完成。可以回到学习页，从本周课表选一节课，或直接导入课件。'
  };
@@ -30,22 +30,11 @@
   dialog().close();
   dialog().replaceChildren();
  }
- function profile(f){return f.ai?.services.find(service=>service.id===f.ai.defaults.learning?.id);}
  function modelFields(f){
-  const current=profile(f);
-  const providers=f.ai.providers;
-  const provider=f.provider;
-  return `<form data-onboarding-form="model" class="onboarding-model">
-   <fieldset ${attr(f.busy)}>
-    <label>服务商<select name="provider">${Object.entries(providers).map(([id,p])=>`<option value="${esc(id)}" ${id===provider?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
-    <label>API Key<input type="password" name="key" required autocomplete="off" placeholder="输入服务商的 API Key"></label>
-    <label class="onboarding-address" ${provider==='custom'||current?.provider===provider&&current.base!==providers[provider].base?'':'hidden'}>接口地址
-     <input type="url" name="base" value="${esc(current?.provider===provider?current.base:providers[provider].base)}" placeholder="https://example.com/v1"></label>
-    <div><label for="onboarding-model-id">模型 ID</label><div class="onboarding-model-choice"><input id="onboarding-model-id" name="model" list="onboarding-models" required maxlength="200" value="${esc(f.ai.defaults.learning?.model||(provider==='deepseek'?'deepseek-flash':''))}" placeholder="选择或输入模型 ID">
-     <button type="button" class="text-button" data-onboarding-action="discover">查找模型</button></div></div>
-    <datalist id="onboarding-models"></datalist>
-    <div class="onboarding-model-foot"><a data-onboarding-key-link href="${esc(providers[provider].key_url||'')}" ${providers[provider].key_url?'':'hidden'} target="_blank" rel="noopener noreferrer">获取 API Key ${icon('external-link')}</a>
-     <button type="submit" class="primary">连接并继续</button></div>
+  const agents=f.ai.agents.filter(a=>a.installed);
+  return `<form data-onboarding-form="model" class="onboarding-model"><fieldset>
+    ${agents.length?`<label>本机 Agent<select name="agent">${agents.map(a=>`<option value="${esc(a.id)}" ${a.id===f.ai.agent?'selected':''}>${esc(a.name)}${a.id==='claude'?'（仅文字）':''}</option>`).join('')}</select></label>
+    <button type="submit" class="primary">验证并使用</button>`:'<p>未检测到 Agent。安装并登录 Codex CLI 或 Claude Code 后重新检测。</p><button type="button" class="outline-button" data-onboarding-action="reload">重新检测</button>'}
    </fieldset></form>`;
  }
  function assetForm(f){
@@ -116,7 +105,7 @@
  async function load(f){
   f.busy='正在读取设置…';draw(f);
   try{
-   if(f.step==='model'){f.ai=await api('/api/ai');f.provider=profile(f)?.provider||'deepseek';}
+   if(f.step==='model'){f.ai=await api('/api/ai');}
    else if(f.step!=='done')f.calendar=await api('/api/calendar');
   }catch(error){f.error=error.message;}
   finally{if(live(f)){f.busy='';draw(f);}}
@@ -133,58 +122,20 @@
   remember(owner,afterModel,true);
   await load(flow);
  }
- function setProvider(f,form){
-  const provider=form.elements.provider.value,current=profile(f),selected=f.ai.providers[provider];
-  f.provider=provider;
-  const reuse=current?.provider===provider;
-  const address=form.elements.base;
-  address.value=reuse?current.base:selected.base;
-  address.closest('label').hidden=provider!=='custom'&&address.value===selected.base;
-  form.elements.model.value=reuse?f.ai.defaults.learning.model:provider==='deepseek'?'deepseek-flash':'';
-  form.elements.key.value='';
-  form.querySelector('datalist').replaceChildren();
-  const link=form.querySelector('[data-onboarding-key-link]');
-  link.hidden=!selected.key_url;link.href=selected.key_url||'';
-  report(f,'');
- }
- async function connect(f,form,discover){
-  const fields=form.elements,provider=fields.provider.value,base=fields.base.value.trim();
-  const current=[f.savedConnection,profile(f)].find(service=>service?.provider===provider&&service.base===base);
-  const reuse=!!current;
-  const payload={id:reuse?current.id:'',provider,base,key:fields.key.value,model:fields.model.value.trim()};
-  if(!payload.key.trim()){report(f,'请填写 API Key。');fields.key.focus();return;}
-  if(!base||!fields.base.checkValidity()){report(f,'请填写有效的 API 基础地址。');fields.base.focus();return;}
-  if(!discover&&!payload.model){report(f,'请选择或填写模型 ID。');fields.model.focus();return;}
-  f.busy=discover?'正在查找模型…':'正在验证连接…';
+ async function connect(f,form){
+  const agent=form.elements.agent?.value;
+  if(!agent){report(f,'请选择本机 Agent。');return;}
+  f.busy='正在验证连接…';
   const fieldset=form.querySelector('fieldset'),pause=dialog().querySelector('[data-onboarding-action="pause"]');
   fieldset.disabled=pause.disabled=true;report(f,f.busy,true);
   try{
-   if(discover){
-    const result=await api('/api/ai/models',payload);
-    const models=result.models||[];
-    form.querySelector('datalist').innerHTML=models.map(id=>`<option value="${esc(id)}">${esc(result.model_names?.[id]||id)}</option>`).join('');
-    if(!fields.model.value&&models.length===1)fields.model.value=models[0];
-    report(f,models.length?'可从模型 ID 输入框选择，也可以手动填写。':'没有返回模型，请手动填写模型 ID。',true);
-    return;
-   }
-   // Keep every existing enabled model when reconnecting an account.
-   const models=[...new Set([...(reuse?current.models:[]),payload.model])];
-   f.ai=await api('/api/ai/save',{...payload,models,name:reuse?current.name:undefined,model_names:reuse?current.model_names:{}});
-   const saved=f.ai.services.find(service=>service.id===f.ai.saved_id);
-   f.savedConnection=saved;
-   if(f.ai.defaults.learning?.id!==saved.id||f.ai.defaults.learning.model!==payload.model)
-    f.ai=await api('/api/ai/default',{scope:'learning',id:saved.id,model:payload.model});
-   fields.key.value='';
-   const active=f.ai.services.find(service=>service.id===f.ai.defaults.learning?.id);
-   if(!active?.verified_models?.includes(f.ai.defaults.learning.model))throw new Error('学习模型尚未连接，请重试。');
-   S.settings={...S.settings,connected:true,has_key:true,model:f.ai.defaults.learning.model,
-    translation_connected:f.ai.defaults.translation?S.settings.translation_connected:true};
-   say(f,'assistant',prompts.model);
-   say(f,'assistant','已连接 '+active.name+' · '+f.ai.defaults.learning.model+'。');
-   go(f,f.afterModel);
-   await load(f);
+   const result=await api('/api/ai/connect',{agent});
+   if(!live(f))return;
+   S.settings={...S.settings,...result};
+   say(f,'assistant','已连接 '+result.model+'。');
+   go(f,f.afterModel);await load(f);
   }catch(error){report(f,error.message);}
-  finally{if(live(f)){f.busy='';fieldset.disabled=pause.disabled=false;if(discover)fields.model.focus();}}
+  finally{if(live(f)){f.busy='';fieldset.disabled=pause.disabled=false;}}
  }
  function selectFile(f,files){
   if(f.busy||f.review||!f.calendar||f.step==='done'||!files.length)return;
@@ -239,14 +190,13 @@
   el.addEventListener('submit',async event=>{
    event.preventDefault();event.stopPropagation();
    const f=flow;if(!f||f.busy)return;
-   if(event.target.dataset.onboardingForm==='model')await connect(f,event.target,false);
+   if(event.target.dataset.onboardingForm==='model')await connect(f,event.target);
    else await send(f);
   });
   el.addEventListener('click',async event=>{
    const action=event.target.closest('[data-onboarding-action]')?.dataset.onboardingAction;
    const f=flow;if(!action||!f||f.busy)return;
    if(action==='attach'){el.querySelector('#onboarding-file').click();return;}
-   if(action==='discover'){await connect(f,el.querySelector('form'),true);return;}
    if(action==='confirm'){await confirm(f);return;}
    if(action==='pause'||action==='finish'){pause(f);return;}
    if(action==='reload'){await load(f);return;}
@@ -259,7 +209,6 @@
    const f=flow;if(!f||f.busy)return;
    const input=event.target;
    if(input.id==='onboarding-file')selectFile(f,[...input.files]);
-   if(input.name==='provider')setProvider(f,input.form);
   });
   el.addEventListener('input',event=>{
    if(!flow||event.target.name!=='url')return;

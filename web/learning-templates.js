@@ -18,8 +18,8 @@
  function actionMenuMarkup(label,manual,ai,{glyph=()=>'',className='',ariaLabel=label,triggerIcon='plus'}={}){
   return `<details class="settings-action-menu ${className}"><summary class="outline-button" aria-label="${escape(ariaLabel)}">${glyph(triggerIcon)}<span>${escape(label)}</span>${glyph('chevron-down')}</summary><div class="settings-action-options">${[manual,ai].map(item=>`<button type="button" aria-label="${escape(item.label)}" ${item.attributes}>${glyph(item.icon)}<span>${escape(item.label)}</span></button>`).join('')}</div></details>`;
  }
- const settingsCategories=[['calendar','校历'],['timetable','课表'],['exam','考试']];
- const categoryForMode=mode=>mode==='calendar'||mode==='exam'?mode:'timetable';
+ const settingsCategories=[['calendar','校历'],['timetable','课表'],['courses','课程'],['exam','考试']];
+ const categoryForMode=mode=>mode==='calendar'||mode==='exam'||mode==='courses'?mode:'timetable';
  if(typeof module!=='undefined'&&module.exports){module.exports={draftOf,changed,promptMarkup,choicesMarkup,historyFor,navigationMarkup,pageNavigationMarkup,actionMenuMarkup,defaultTypeFor,suggestDefault};return;}
  let installed=false,recognizer=null;
  const V={mode:'calendar',stage:'learning_prompt',owner:null,data:null,selected:'concepts',draft:null,saving:false,loading:false,error:'',notice:'',aiOpen:false,chats:{},undo:null};
@@ -44,7 +44,7 @@
   const active=categoryForMode(mode);
   return `<aside class="study-settings-nav"><nav aria-label="二级菜单">
    ${settingsCategories.map(([id,label])=>`<button type="button" data-settings-action="category" data-category="${id}"
-    ${active===id?'aria-current="true"':''}>${glyph(({calendar:'calendar-days',timetable:'table-2',exam:'file-pen-line',templates:'files',learning:'book-open',notes:'notebook-pen'})[id]||'sliders-horizontal')}<span>${label}</span></button>`).join('')}
+    ${active===id?'aria-current="true"':''}>${glyph(({courses:'book-open',calendar:'calendar-days',timetable:'table-2',exam:'file-pen-line',templates:'files',learning:'book-open',notes:'notebook-pen'})[id]||'sliders-horizontal')}<span>${label}</span></button>`).join('')}
   </nav></aside>`;
  }
  function pageNavigationMarkup(mode){
@@ -88,7 +88,7 @@
   if(!V.data||!V.draft)return '';
   const calendar=calendarSurface(V.mode);
   const tabs=pageNavigationMarkup(V.mode);
-  const content=calendar?root.StudySchedule.markup(V.mode):V.mode==='rules'?rulesPage():promptPage();
+  const content=V.mode==='courses'?root.Campus.courses():calendar?root.StudySchedule.markup(V.mode):V.mode==='rules'?rulesPage():promptPage();
   return `<section class="study-settings-shell">${navigationMarkup(V.mode)}
    <div class="template-page study-settings-content ${calendar?'calendar-settings-content':'timetable-settings-content'} ${tabs?'timetable-category':''}">${tabs?`<header class="timetable-settings-header">${tabs}</header><div class="timetable-settings-body ${calendar?'is-calendar':''}">${content}</div>`:content}</div>
   </section>`;

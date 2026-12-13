@@ -36,11 +36,10 @@ function wizard({connected=true, saved, respond, references={}}={}) {
 }
 
 test('first local setup validates AI settings, connects, skips both imports and finishes', async () => {
-  const ai={services:[],providers:{deepseek:{base:'https://example.test'}},defaults:{}};
+  const ai={agents:[{id:'codex',installed:true,name:'Codex CLI'}]};
   const w=wizard({connected:false,respond(path) {
     if(path==='/api/ai')return ai;
-    if(path==='/api/ai/save')return {...ai,saved_id:'p',defaults:{learning:{id:'p',model:'model'}},
-      services:[{id:'p',name:'service',verified_models:['model']}]};
+    if(path==='/api/ai/connect')return {...ai,agent:'codex',connected:true,model:'Codex CLI'};
     if(path==='/api/calendar')return {sources:[]};
     assert.fail(path);
   }});
@@ -48,13 +47,13 @@ test('first local setup validates AI settings, connects, skips both imports and 
   assert.match(w.dialog.innerHTML,/data-onboarding-form="model"/);
   const field=value=>({value,focus(){},checkValidity(){return true;}});
   const form={dataset:{onboardingForm:'model'},querySelector:w.element,elements:{
-    provider:field('deepseek'),key:field(''),base:field('https://example.test'),model:field('model')}};
+    agent:field('')}};
   await w.submit(form);
-  assert.match(w.element('.onboarding-error').textContent,/API Key/);
+  assert.match(w.element('.onboarding-error').textContent,/Agent/);
   assert.equal(w.requests.length,1);
-  form.elements.key.value='fixture';
+  form.elements.agent.value='codex';
   await w.submit(form);
-  assert.equal(form.elements.key.value,'');
+  assert.equal(w.requests[1][1].agent,'codex');
   assert.equal(w.state.settings.connected,true);
   assert.match(w.dialog.innerHTML,/跳过校历/);
   await w.click('skip');

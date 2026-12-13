@@ -4,6 +4,7 @@ import reading_tools
 import preparation
 import academic_import
 import calendar_store
+import campus
 import calendar_subscription
 import markdown_files
 import note_export
@@ -30,13 +31,13 @@ def route_post(app, path, data):
     if path=='/api/trash/restore':return app.file_store().restore(data)
     if path.startswith('/api/ai/'):
         return app.ai_route(path,data)
-    if path == '/api/settings':
-        return app.save_legacy_settings(data)
-    if path == '/api/test':
-        return app.verify_legacy_settings()
+    if path in ('/api/settings','/api/test'):
+        raise app.Problem('已改用本机 Agent，请更新页面。',410)
     if path == '/api/library/recognize':return app.recognize_material(data)
     if path == '/api/context/upload':return app.upload_background(data)
     if path == '/api/academic-settings':return app.academic_store().save(data)
+    if path in ('/api/campus/preview','/api/campus/save'):
+        return campus.import_school(app,data,save=path.endswith('/save'))
     if path == '/api/calendar':
         document=calendar_store.Calendar(vars(app)).save(data)
         return {**document,'course_choices':calendar_store.imported_courses(document)}
@@ -140,6 +141,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(raw, content_type='text/markdown', filename=filename, attachment=True)
             if path in ('/api/profile', '/api/workspace/profile', '/api/workspace'):
                 return self.respond({'user': app.workspace_profile(with_etag=True)})
+            if path == '/api/campus':
+                return self.respond(campus.options())
+            if path == '/api/campus/extension':
+                return self.respond(campus.extension(app.ROOT),content_type='application/zip',
+                                    filename='ai-xue-campus.zip',attachment=True)
             if path == '/api/ai':
                 return self.respond(app.ai_state())
             if path == '/api/state':

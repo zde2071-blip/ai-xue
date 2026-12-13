@@ -55,8 +55,7 @@ class RevisionTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
         isolation = patch.multiple(app, CONFIG=root / 'provider.json', VAULT=root / 'vault',
-                                   AI_MEMORY={}, COURSE_LOCKS={}, KEY='', VERIFIED=False,
-                                   PROVIDER={'base_url': 'https://example.test', 'model': 'a'})
+                                   COURSE_LOCKS={}, AI_REVISION=0)
         isolation.start()
         self.addCleanup(isolation.stop)
 
@@ -118,28 +117,8 @@ class RevisionTests(unittest.TestCase):
                 release.set()
             self.assertEqual(self.conflict(result.result), 'AI 设置已更改，请重新操作。')
 
-    def test_concurrent_model_or_service_changes(self):
-        base = {'provider': 'custom', 'base': 'https://example.test', 'key': 'fixture',
-                'model': 'a', 'models': ['a', 'b']}
-        with patch.object(app.ai_services, 'chat_messages', return_value='OK'):
-            app.ai_route('/api/ai/save', base)
-        for pending in ('default', 'save', 'test'):
-            for change in ('disconnect', 'save', 'remove'):
-                with self.subTest(pending=pending, change=change):
-                    with patch.object(app.ai_services, 'chat_messages', return_value='OK'):
-                        ident = app.ai_route('/api/ai/save', base)['saved_id']
-                    target = {**base, 'id': ident}
-                    self.race(('/api/ai/' + pending, {**target, 'scope': 'translation', 'model': 'b'}),
-                              ('/api/ai/' + change, {**target, 'name': 'new', 'key': 'replacement'}))
-                    self.assertIsNone(app.ai_state()['defaults']['translation'])
-                    profile = next((p for p in app.ai_state()['services'] if p['id'] == ident), None)
-                    if change == 'remove':
-                        self.assertIsNone(profile)
-                        self.assertNotIn(ident, app.ai_memory())
-                    elif change == 'disconnect':
-                        self.assertFalse(profile['has_key'])
-                        self.assertEqual(profile['verified_models'], [])
-                    else:
-                        self.assertEqual(profile['name'], 'new')
-                        self.assertEqual(profile['verified_models'], ['a'])
-                        self.assertEqual(app.ai_memory()[ident]['key'], 'replacement')
+    def test_concurrent_agent_changes(self):
+        for path in ('connect','disconnect'):
+            self.race(('/api/ai/connect',{'agent':'claude'}),
+                      ('/api/ai/'+path,{'agent':'codex'}))
+            self.assertEqual(app.ai_state()['agent'],'codex' if path=='connect' else None)

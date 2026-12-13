@@ -13,7 +13,7 @@ def finish(app, c, data):
     threads = [t for t in app.list_discussions(c['id']) if t['session'] == c['session']]
     lessons = {b['id']: app.folder(c['id'], '讲解', b['id'] + '.md').read_text(encoding='utf-8') for b in covered}
     summaries, annotations = {}, {}
-    if c['demo'] and not app.KEY:
+    if c['demo'] and not app.active_ai()['connected']:
         summaries = {b['id']: c.get('demo_summaries',{}).get(b['id']) or app.DEMO_SUMMARIES[b.get('demo_index', c['blocks'].index(b))] for b in covered}
         annotations = {t['id']: '离线演示：已保留当时的疑问与完整讨论。连接 AI 后，真实课程会提炼讨论要点。' for t in threads}
     else:

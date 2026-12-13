@@ -11,10 +11,10 @@ from learning_templates import DEFAULTS
 
 class LearningTemplateTests(unittest.TestCase):
     def setUp(self):
-        self.tmp=tempfile.TemporaryDirectory();self.saved=(app.VAULT,app.CONFIG,app.KEY)
-        app.VAULT=Path(self.tmp.name)/'one';app.CONFIG=Path(self.tmp.name)/'config.json';app.KEY=''
+        self.tmp=tempfile.TemporaryDirectory();self.saved=(app.VAULT,app.CONFIG)
+        app.VAULT=Path(self.tmp.name)/'one';app.CONFIG=Path(self.tmp.name)/'config.json'
     def tearDown(self):
-        app.VAULT,app.CONFIG,app.KEY=self.saved;self.tmp.cleanup()
+        app.VAULT,app.CONFIG=self.saved;self.tmp.cleanup()
     def save(self,key='concepts',**changes):
         doc=app.template_store().document()
         value=copy.deepcopy(next((v for v in doc['templates'] if v['id']==key),{'name':'错题复盘','prompt':'自由组织错题复盘，不编号。'}));value.update(changes)
@@ -117,6 +117,6 @@ class LearningTemplateTests(unittest.TestCase):
         with patch.object(app,'ask',return_value='复习回答。') as model:
             app.chat(c,{'question':'怎么理解？','block_id':bid,'note_id':note['id']})
             self.assertIn('复习时先问我的想法',model.call_args.args[0][0]['content'])
-        with patch.object(app,'active_ai',return_value={'key':'test'}),patch.object(app,'ask',return_value='翻译。') as model:
+        with patch.object(app,'active_ai',return_value={'connected':True}),patch.object(app,'ask',return_value='翻译。') as model:
             app.chat(c,{'question':'翻译 relation','block_id':bid,'note_id':note['id'],'mode':'translation'})
             self.assertNotIn('<学习Prompt>',model.call_args.args[0][0]['content'])

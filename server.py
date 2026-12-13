@@ -51,13 +51,6 @@ CONFIG = ROOT / '.local' / 'provider.json'
 PORT = int(os.environ.get('PORT', 8767))
 LOCK = threading.RLock()
 COURSE_LOCKS = {}
-KEY = ''  # Deliberately memory-only; never write API credentials to disk.
-VERIFIED = False
-PROVIDER = {'base_url': 'https://api.deepseek.com/v1', 'model': 'deepseek-chat'}
-
-
-# Service metadata is portable JSON; keys and verification state are scoped to this process/config.
-AI_MEMORY = {}
 AI_REVISION = 0
 
 
@@ -110,21 +103,11 @@ def academic_store():
 _app = sys.modules[__name__]
 extract = MethodType(material_extract.extract, _app)
 
-AI_PROFILE_FIELDS = provider_settings.AI_PROFILE_FIELDS
 ask = MethodType(provider_settings.ask, _app)
-check_ai_revision = MethodType(provider_settings.check_ai_revision, _app)
-public_profile = MethodType(provider_settings.public_profile, _app)
-public_ai_document = MethodType(provider_settings.public_ai_document, _app)
-same_endpoint = provider_settings.same_endpoint
-ai_document = MethodType(provider_settings.ai_document, _app)
-ai_memory = MethodType(provider_settings.ai_memory, _app)
 active_ai = MethodType(provider_settings.active_ai, _app)
 ai_state = MethodType(provider_settings.ai_state, _app)
-sync_active_ai = MethodType(provider_settings.sync_active_ai, _app)
-ai_draft = MethodType(provider_settings.ai_draft, _app)
 ai_route = MethodType(provider_settings.ai_route, _app)
-save_legacy_settings = MethodType(provider_settings.save_legacy_settings, _app)
-verify_legacy_settings = MethodType(provider_settings.verify_legacy_settings, _app)
+
 
 folder = MethodType(course_workflow.folder, _app)
 course_lock = MethodType(course_workflow.course_lock, _app)
@@ -181,14 +164,7 @@ class Handler(http_handler.Handler):
 
 
 def initialize():
-    global PROVIDER
     VAULT.mkdir(parents=True, exist_ok=True)
-    if CONFIG.exists():
-        try:
-            saved = read_json(CONFIG)
-            PROVIDER = {k: saved[k] for k in ('base_url', 'model')}
-        except (ValueError, KeyError):
-            pass
     seed_demo()
     ensure_library_folders()
     file_store().reconcile()

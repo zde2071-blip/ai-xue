@@ -55,19 +55,17 @@ class ServerArchitectureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             vault = Path(tmp) / 'vault'
             config = Path(tmp) / 'settings' / 'provider.json'
-            with patch.multiple(server, VAULT=vault, CONFIG=config, KEY='test-key', AI_MEMORY={}):
+            with patch.multiple(server, VAULT=vault, CONFIG=config):
                 self.assertEqual(server.folder('example'), vault / '课程' / 'example')
-                self.assertEqual(server.active_ai()['key'], 'test-key')
-                self.assertIn(str(config.resolve()), server.AI_MEMORY)
+                self.assertFalse(server.active_ai()['connected'])
                 with patch.object(server, 'write_text') as writer:
                     server.route_post('/api/workspace/profile', {'name': 'test'})
                     self.assertEqual(writer.call_args.args[0], config.with_name('workspace-profile.json'))
 
-    def test_legacy_http_verification_uses_live_ask(self):
+    def test_verification_uses_live_cli(self):
         with tempfile.TemporaryDirectory() as tmp, patch.multiple(
-            server, CONFIG=Path(tmp) / 'provider.json', KEY='', AI_MEMORY={}, AI_REVISION=0, VERIFIED=False
-        ), patch.object(server, 'ask', return_value='OK') as ask:
-            self.assertEqual(server.route_post('/api/test', {}), {'ok': True})
+            server, CONFIG=Path(tmp) / 'provider.json', AI_REVISION=0
+        ), patch.object(server.ai_services,'chat_messages',return_value='OK') as ask:
+            self.assertEqual(server.route_post('/api/ai/connect', {'agent':'codex'})['agent'],'codex')
             ask.assert_called_once()
-            self.assertTrue(server.VERIFIED)
             self.assertEqual(server.AI_REVISION, 1)

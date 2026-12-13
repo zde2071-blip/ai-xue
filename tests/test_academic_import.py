@@ -165,7 +165,7 @@ class AcademicImportTest(unittest.TestCase):
         file={'filename':'微信课表.png','file':base64.b64encode(raw).decode()}
         content='周一 09:00–10:00 ADS102 · 离散数学 Lecture 第1、3、5周 A101'
         answer={'transcripts':[{'source':source,'text':'2026/27 Term 3\n'+content}],'rows':[{**self.timetable()[0],'source':source,'evidence':content}]}
-        with patch.object(app,'active_ai',return_value={'provider':'deepseek','model':'deepseek-flash'}),patch.object(app,'extract',side_effect=AssertionError('OCR must not flatten the image')),patch.object(app,'ask',return_value=answer) as ask:
+        with patch.object(app,'extract',side_effect=AssertionError('OCR must not flatten the image')),patch.object(app,'ask',return_value=answer) as ask:
             result=app.route_post('/api/calendar/import',{'kind':'timetable','term_key':self.key,'attachments':[file]})
         parts=ask.call_args.args[0][-1]['content']
         image=next(p for p in parts if p['type']=='image_url')
@@ -194,15 +194,11 @@ class AcademicImportTest(unittest.TestCase):
         self.assertEqual(result['semester'],'2026-3')
         self.assertFalse((app.VAULT/'学习日历.json').exists())
 
-    def test_picture_requires_transcription_and_rejects_unsupported_model_clearly(self):
+    def test_picture_requires_transcription(self):
         raw=b'\x89PNG\r\n\x1a\nimage';file={'filename':'微信图片.png','file':base64.b64encode(raw).decode()}
-        with patch.object(app,'active_ai',return_value={'provider':'deepseek','model':'deepseek-flash'}),patch.object(app,'ask',return_value={'rows':[{**self.timetable()[0],'source':hashlib.sha256(raw).hexdigest(),'evidence':'invented'}]}):
+        with patch.object(app,'ask',return_value={'rows':[{**self.timetable()[0],'source':hashlib.sha256(raw).hexdigest(),'evidence':'invented'}]}):
             result=app.route_post('/api/calendar/import',{'kind':'timetable','term_key':self.key,'attachments':[file]})
         self.assertEqual(result['rows'],[])
-        with patch.object(app,'active_ai',return_value={'provider':'deepseek','model':'deepseek-v4-pro'}),self.assertRaises(app.Problem) as error:
-            app.route_post('/api/calendar/import',{'kind':'timetable','term_key':self.key,'attachments':[file]})
-        self.assertIn('deepseek-flash',str(error.exception))
-
     def test_full_holiday_week_is_retried_and_cannot_shift_later_teaching_weeks(self):
         holiday={**self.calendar()[0],'kind':'break','week':None,'label':'holiday'}
         def answer(rows):return {'rows':[{**r,'source':'输入','evidence':'calendar'} for r in rows]}
@@ -222,7 +218,7 @@ class AcademicImportTest(unittest.TestCase):
         answer={'transcripts':[{'source':'calendar.png','text':'2026-09-25 Mid–Autumn Festival'}],
                 'rows':[{**holiday,'source':'原图 calendar.png','evidence':'2026-09-25 Mid-Autumn Festival'},
                         {**holiday,'source':'calendar.png','evidence':'unseen holiday'}]}
-        with patch.object(app,'active_ai',return_value={'provider':'deepseek','model':'deepseek-flash'}),patch.object(app,'ask',return_value=answer):
+        with patch.object(app,'ask',return_value=answer):
             result=app.route_post('/api/calendar/import',{'kind':'calendar','term_key':self.key,'attachments':[file]})
         self.assertEqual(result['rows'],[holiday]);self.assertTrue(result['incomplete'])
 
@@ -232,7 +228,7 @@ class AcademicImportTest(unittest.TestCase):
         rows=[self.calendar()[0],{**self.calendar()[0],'start':'2026-12-07','end':'2026-12-13','week':13}]
         answer={'transcripts':[{'source':'材料1','text':'Week 1'},{'source':'材料1','text':'Legend'},{'source':'材料1','text':'Another legend'},{'source':'材料1','text':'Week 13'}],
                 'rows':[{**r,'source':'材料1','evidence':'Week '+str(r['week'])} for r in rows]}
-        with patch.object(app,'active_ai',return_value={'provider':'deepseek','model':'deepseek-flash'}),patch.object(app,'ask',return_value=answer):
+        with patch.object(app,'ask',return_value=answer):
             result=app.route_post('/api/calendar/import',{'kind':'calendar','attachments':[file]})
         self.assertEqual(result['rows'],rows)
         self.assertTrue(result['incomplete'])
@@ -260,15 +256,12 @@ class AcademicImportTest(unittest.TestCase):
         doc=self.save(calendar=[*self.calendar(),{'kind':'exam','week':None,'start':'2026-09-08','end':'2026-09-08','label':'考试'}])
         self.assertEqual(academic_import.week_at(doc['terms'][0],'2026-09-08'),1)
 
-    def test_anthropic_adapter_preserves_image_pixels_in_supported_content_blocks(self):
+    def test_text_only_agent_rejects_images_before_launch(self):
         import ai_services
-        cfg={'provider':'claude','base':'https://api.anthropic.com/v1','model':'example','key':'unit-test-key'}
-        messages=[{'role':'system','content':'read this image'},{'role':'user','content':[{'type':'text','text':'source: test'},{'type':'image_url','image_url':{'url':'data:image/png;base64,YWJj'}}]}]
-        with patch.object(ai_services,'request_json',return_value={'content':[{'type':'text','text':'OK'}]}) as request:
-            self.assertEqual(ai_services.chat_messages(cfg,messages),'OK')
-        blocks=request.call_args.args[2]['messages'][0]['content']
-        self.assertEqual(blocks[1],{'type':'image','source':{'type':'base64','media_type':'image/png','data':'YWJj'}})
-
+        messages=[{'role':'user','content':[{'type':'image_url','image_url':{'url':'data:image/png;base64,YWJj'}}]}]
+        with patch.object(ai_services,'run') as run, self.assertRaisesRegex(ai_services.AIServiceError,'仅支持文字'):
+            ai_services.command('claude','claude',Path('.'),*ai_services.packet(messages,False))
+        run.assert_not_called()
 
     def test_holiday_within_teaching_week_keeps_week_mapping_and_reading_week_unnumbered(self):
         rows=[{'kind':'teaching','week':3,'start':'2026-09-21','end':'2026-09-27','label':''},

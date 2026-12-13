@@ -17,6 +17,7 @@ class FileRecovery(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+        self.enterContext(patch.object(app,"CONFIG",self.root/"provider.json"))
         vault = patch.object(app, 'VAULT', self.root / 'vault')
         vault.start()
         self.addCleanup(vault.stop)

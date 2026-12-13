@@ -40,7 +40,7 @@ class ReadingMarks(unittest.TestCase):
         self.post('lesson', block_id=bid)
         note = self.post('finish', title='上下文测试')['note']
         app.Path(note['path']).write_text(note['content'] + '\nA relation describes connections.\n', encoding='utf-8')
-        with patch.object(app, 'KEY', 'test-only-key'), patch.object(app, 'ask', return_value='relation：名词，关系。') as ask:
+        with patch.object(app, 'active_ai', return_value={'connected':True}), patch.object(app, 'ask', return_value='relation：名词，关系。') as ask:
             result = self.post('chat', block_id=bid, note_id=note['id'], quote='relation', question='翻译', mode='translation')
         self.assertIn('<当前笔记>', ask.call_args.args[0][0]['content'])
         self.assertIn('A relation describes connections.', ask.call_args.args[0][0]['content'])

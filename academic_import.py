@@ -122,9 +122,6 @@ class Importer(AcademicOriginals):
         payload=json.dumps({'text':request,'materials':materials,**context},ensure_ascii=False)
         images=[row for row in prepared if row['mime']]
         if images:
-            cfg=self.h['active_ai']()
-            if cfg.get('provider')=='deepseek' and cfg.get('model') not in ('deepseek-flash','deepseek-v4-flash-vision-exp'):
-                self.fail('当前 DeepSeek 模型未接入图片识别，请在 AI 服务中选择 deepseek-flash 后重试。',422)
             content=[{'type':'text','text':payload}]
             for row in images:
                 alias=next(key for key,value in aliases.items() if value==row['reference']['id'])

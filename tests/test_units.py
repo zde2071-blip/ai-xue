@@ -6,10 +6,10 @@ import learning_units as units
 
 class CoreUnits(unittest.TestCase):
  def setUp(self):
-  self.tmp=tempfile.TemporaryDirectory();self.saved=(app.VAULT,app.CONFIG,app.KEY,app.VERIFIED)
-  app.VAULT=Path(self.tmp.name)/'vault';app.CONFIG=Path(self.tmp.name)/'provider.json';app.KEY='';app.VERIFIED=False
+  self.tmp=tempfile.TemporaryDirectory();self.saved=(app.VAULT,app.CONFIG)
+  app.VAULT=Path(self.tmp.name)/'vault';app.CONFIG=Path(self.tmp.name)/'provider.json'
   self.c=app.seed_demo()
- def tearDown(self):app.VAULT,app.CONFIG,app.KEY,app.VERIFIED=self.saved;self.tmp.cleanup()
+ def tearDown(self):app.VAULT,app.CONFIG=self.saved;self.tmp.cleanup()
  def post(self,action,**data):
   value=app.route_post('/api/courses/'+self.c['id']+'/'+action,data);self.c=app.get_course(self.c['id']);return value
  def test_unit_is_one_source_with_notes_and_annotations(self):
@@ -40,9 +40,9 @@ class CoreUnits(unittest.TestCase):
   self.assertEqual(thread['anchor_status'],'unlocated');self.assertEqual(self.c['status'],'planning');self.assertEqual(self.c['session_blocks'],[])
  def test_semantic_anchor_accepts_only_existing_id_and_high_confidence(self):
   bid=self.c['blocks'][1]['id'];data={'question':'一个隐含的提问','block_id':self.c['active']}
-  with patch.object(app,'active_ai',return_value={'key':'stub'}),patch.object(app,'ask',return_value={'block_id':bid,'confidence':.95}):self.assertEqual(app.unit_store().locate(self.c,data)['block_id'],bid)
+  with patch.object(app,'active_ai',return_value={'connected':True}),patch.object(app,'ask',return_value={'block_id':bid,'confidence':.95}):self.assertEqual(app.unit_store().locate(self.c,data)['block_id'],bid)
   for candidate in [{'block_id':'made-up','confidence':1},{'block_id':bid,'confidence':.1},{'block_id':bid,'confidence':True}]:
-   with patch.object(app,'active_ai',return_value={'key':'stub'}),patch.object(app,'ask',return_value=candidate):self.assertEqual(app.unit_store().locate(self.c,data)['status'],'unlocated')
+   with patch.object(app,'active_ai',return_value={'connected':True}),patch.object(app,'ask',return_value=candidate):self.assertEqual(app.unit_store().locate(self.c,data)['status'],'unlocated')
  def test_review_question_is_immediately_attached_without_selection(self):
   first=self.c['active'];self.post('lesson',block_id=first);note=self.post('finish')['note'];block=app.get_block(self.c,first)
   thread=self.post('chat',question='关于'+block['points'][0]+'，再举一个例子',note_id=note['id'],auto_anchor=True)

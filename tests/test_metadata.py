@@ -5,7 +5,9 @@ import server as app
 import material_metadata as meta
 class Metadata(unittest.TestCase):
  def setUp(self):
-  self.tmp=tempfile.TemporaryDirectory();self.saved=app.VAULT;app.VAULT=Path(self.tmp.name)/'vault';self.c=app.seed_demo()
+  self.tmp=tempfile.TemporaryDirectory()
+  self.enterContext(patch.object(app,"CONFIG",Path(self.tmp.name)/"provider.json"))
+  self.saved=app.VAULT;app.VAULT=Path(self.tmp.name)/'vault';self.c=app.seed_demo()
  def tearDown(self):app.VAULT=self.saved;self.tmp.cleanup()
  def test_explicit_week_and_lecture_without_calendar_guess(self):
   f=meta.rules('ADS102 Week 3 Lecture.pdf','')['fields'];self.assertEqual(f['week'],3);self.assertEqual(f['class_type'],'Lecture');self.assertNotIn('week',meta.rules('Tutorial 2.pdf','星期三 15:00')['fields'])
