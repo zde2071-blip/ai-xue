@@ -60,8 +60,10 @@ def class_from_card(lines, day):
 
 
 def boxes(paths, cache):
+    base = Path(__file__).resolve().parent
+    root = base.parent if base.name == 'backend' else base
     command = ['/usr/bin/swift', '-module-cache-path', str(cache),
-               str(Path(__file__).resolve().parent/'tools'/'ocr.swift'), '--boxes', *map(str, paths)]
+               str(root/'tools'/'ocr.swift'), '--boxes', *map(str, paths)]
     output = subprocess.run(command, capture_output=True, check=True, timeout=60)
     return json.loads(output.stdout)
 

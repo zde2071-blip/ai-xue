@@ -10,7 +10,7 @@ from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from resources import OUT, ROOT, PYTHON_SOURCES, VERSION, checksum, bundle_translation, copy_assets
+from resources import OUT, ROOT, PYTHON_SOURCES, VERSION, checksum, bundle_translation, copy_assets, python_source_path
 
 CACHE = OUT / 'deps'
 NET = ('microsoft.netframework.referenceassemblies.net48', '1.0.3',
@@ -106,7 +106,7 @@ def embed(dest, offline, reading):
     if reading:
         bundle_translation(app, offline)
     for module in PYTHON_SOURCES:
-        shutil.copyfile(ROOT/(module+'.py'), app/(module+'.py'))
+        shutil.copyfile(python_source_path(module), app/(module+'.py'))
     (app/'desktop').mkdir()
     shutil.copyfile(HERE.parent/'backend.py', app/'desktop/backend.py')
 

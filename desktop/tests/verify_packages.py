@@ -10,7 +10,7 @@ from backend_smoke import check
 
 DESKTOP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DESKTOP))
-from resources import OUT, ROOT, PYTHON_SOURCES, copy_assets
+from resources import OUT, ROOT, PYTHON_SOURCES, copy_assets, python_source_path
 
 
 def verify_assets(app):
@@ -83,7 +83,7 @@ def windows(tool):
     verify_assets(source/'app')
     for name in PYTHON_SOURCES:
         rel = name+'.py'
-        assert cmp(ROOT/rel, source/'app'/rel, shallow=False), rel
+        assert cmp(python_source_path(name), source/'app'/rel, shallow=False), rel
     assert cmp(DESKTOP/'backend.py', source/'app/desktop/backend.py', shallow=False)
     assert (DESKTOP/'shared/school-reader.js').read_bytes() in (source/'Study.exe').read_bytes()
     for key in ('Study.exe', 'runtime/python.exe', 'WebView2Loader.dll', 'app/server.py',

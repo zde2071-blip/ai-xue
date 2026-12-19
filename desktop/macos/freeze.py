@@ -24,7 +24,8 @@ def freeze(reading=False, offline=False):
             runtime = ['--exclude-module', 'numpy', '--exclude-module', 'ctranslate2',
                        '--exclude-module', 'sentencepiece']
         subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--onedir',
-                        '--name', 'ai-xue-service', '--paths', ROOT, '--distpath', work / 'dist',
+                        '--name', 'ai-xue-service', '--paths', ROOT, '--paths', ROOT / 'backend',
+                        '--distpath', work / 'dist',
                         '--workpath', work / 'work', '--specpath', work,
                         '--add-data', f'{inputs}:.', '--collect-all', 'pypdfium2',
                         '--collect-all', 'pypdfium2_raw', '--collect-data', 'pptx',

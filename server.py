@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
 """学记一体 · local, file-first learning workspace."""
+from pathlib import Path
+import sys
+_BACKEND = str(Path(__file__).resolve().parent / 'backend')
+if _BACKEND not in sys.path:
+    sys.path.insert(0, _BACKEND)
 import subprocess
 import tempfile
 import reading_tools

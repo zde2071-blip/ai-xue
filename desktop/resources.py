@@ -24,6 +24,11 @@ study_discovery study_settings timetable_image xjtlu_calendar
 """.split()
 
 
+def python_source_path(name):
+    direct = ROOT / f'{name}.py'
+    return direct if direct.is_file() else ROOT / 'backend' / f'{name}.py'
+
+
 def copy_web(dest):
     """Ship the active desktop surface, not the schedule prototypes or extensions."""
     dest.mkdir(exist_ok=True, parents=True)

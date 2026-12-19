@@ -45,7 +45,11 @@ def serve():
     config = Path(os.environ['STUDY_CONFIG_DIR'])
     if not getattr(sys, 'frozen', False):
         # Source checkout and the embedded Windows distribution use the same layout.
-        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        app_root = Path(__file__).resolve().parent.parent
+        sys.path.insert(0, str(app_root))
+        backend_dir = app_root / 'backend'
+        if backend_dir.is_dir():
+            sys.path.insert(0, str(backend_dir))
     assets = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[1]))
     translations = assets / 'data/translation-models'
     if translations.is_dir():

@@ -11,6 +11,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'backend'))
 sys.path.insert(0, str(ROOT))
 previous_bytecode_setting = sys.dont_write_bytecode
 try:
@@ -20,6 +21,7 @@ try:
     import source_preview
 finally:
     sys.dont_write_bytecode = previous_bytecode_setting
+    sys.path.pop(0)
     sys.path.pop(0)
 
 IMPORTS = {

@@ -37,7 +37,7 @@ class ServerArchitectureTests(unittest.TestCase):
                      'library_service', 'http_handler'):
             with self.subTest(module=name), tempfile.TemporaryDirectory() as tmp:
                 result = subprocess.run(
-                    [sys.executable, '-B', '-c', script, str(ROOT), name],
+                    [sys.executable, '-B', '-c', script, str(ROOT / 'backend'), name],
                     cwd=tmp, env={**os.environ, 'STUDY_VAULT': str(Path(tmp) / 'vault')},
                     capture_output=True, text=True,
                 )

@@ -22,7 +22,9 @@ class Catalog:
         self.records = {}
         self.index = defaultdict(list)
         self.domains = defaultdict(list)
-        path = Path(__file__).resolve().parent / 'data' / 'universities.json.gz'
+        base = Path(__file__).resolve().parent
+        root = base.parent if base.name == 'backend' else base
+        path = root / 'data' / 'universities.json.gz'
         with gzip.open(path, 'rt', encoding='utf-8') as file:
             for line in file:
                 ident, name, country, city, domains, sites, labels = json.loads(line)

@@ -25,7 +25,9 @@ MAX_IMAGE_BYTES = 30 * 1024 * 1024
 
 def pandoc_command():
     name = 'pandoc.exe' if os.name == 'nt' else 'pandoc'
-    bundled = Path(__file__).resolve().parent / 'tools' / 'note-export-runtime' / name
+    base = Path(__file__).resolve().parent
+    root = base.parent if base.name == 'backend' else base
+    bundled = root / 'tools' / 'note-export-runtime' / name
     command = str(bundled) if bundled.is_file() else shutil.which('pandoc')
     if not command and sys.platform == 'darwin':
         # Finder does not inherit the user's interactive shell PATH.

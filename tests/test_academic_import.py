@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-import academic_import
 import server as app
+import academic_import
 
 
 class AcademicImportTest(unittest.TestCase):
