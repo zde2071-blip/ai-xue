@@ -10,6 +10,7 @@ import os
 import re
 import sqlite3
 from contextlib import closing
+from functools import lru_cache
 from datetime import datetime
 from pathlib import Path
 
@@ -62,6 +63,10 @@ def library_items(app, courses=None):
     by_origin = {c['origin_material_id']:c for c in courses if c.get('origin_material_id')}
     items, seen = [], set()
 
+    @lru_cache(maxsize=128)
+    def default_kind(class_type, fallback):
+        return app.settings_store().default_note_kind(class_type, fallback)
+
     def add(item):
         if metadata.get(item['id'],{}).get('trashed'):return
         relative = item['relative_path']
@@ -86,11 +91,22 @@ def library_items(app, courses=None):
         if item['id'] in by_origin:item['unit_id']=by_origin[item['id']]['id']
         elif item['id'].startswith('source-') or item.get('note_id'):item['unit_id']=item.get('course_id')
         item=resource_details.effective(item,owner,index)
+        if not item.get('unit_id') and item['kind'] != 'notes' and not override.get('note_kind'):
+            # The preview and first outline must resolve to exactly the same template.
+            fallback = 'solutions' if item['kind'] == 'exercises' else 'concepts'
+            item['note_kind'] = default_kind(item['class_type'], fallback)
         items.append(item)
 
     for c in courses:
         source_id = c.get('origin_material_id') if c.get('source_ref') else 'source-' + c['id']
-        defaults = {**{'week': c.get('week'), 'class_type': c.get('class_type', ''),'weeks':c.get('weeks',[]),'topic':c.get('topic',''),'chapter':c.get('chapter',''),'metadata_sources':c.get('metadata_sources',{}),'sessions':c.get('sessions',[]),'note_kind':c.get('learning_kind')}, **metadata.get(source_id, {})}
+        # A migrated unit may only carry its metadata in tags. Do not replace
+        # inherited values with fabricated empty fields before effective().
+        tags = c.get('tags') or {}
+        defaults = {k: c.get(k, tags.get(k, '')) for k in ('class_type', 'chapter', 'topic')}
+        defaults.update(week=c.get('week'), weeks=c.get('weeks', [c['week']] if c.get('week') else tags.get('weeks', [])),
+                        metadata_sources=c.get('metadata_sources', {}), sessions=c.get('sessions', []),
+                        note_kind=c.get('learning_kind'))
+        defaults.update(metadata.get(source_id, {}))
         if c.get('source_ref'):
             origin=next((entry for entry in index['assets'] if entry['id']==source_id),{})
             defaults={**defaults,**{k:origin[k] for k in ('week','weeks','class_type','topic','chapter','metadata_sources','sessions','note_kind','tags') if k in origin},**metadata.get(source_id,{})}
@@ -102,7 +118,8 @@ def library_items(app, courses=None):
             add({'id': 'note-' + c['id'] + '-' + n['id'], 'kind': 'notes', 'course_id': c['id'],
                  'note_id': n['id'], 'title': n['title'], 'filename': n['id'] + '.md',
                  'relative_path': str((base / '笔记' / (n['id'] + '.md')).relative_to(app.VAULT)),
-                 'created_at': n['created_at'], 'thread_count': len(n['thread_ids']), 'source_id':source_id, **defaults})
+                 'created_at': n['created_at'], 'thread_count': len(n['thread_ids']), 'source_id':source_id, **defaults,
+                 'note_kind':n.get('note_kind', defaults.get('note_kind'))})
     for entry in index['assets']:
         add(dict(entry))
     # Files added by an external editor/Agent also belong to the visible library.
@@ -136,7 +153,26 @@ def find_library_item(app, item_id):
     raise app.Problem('没有找到这份资料。', 404)
 
 
-def upload_material(app, data):
+def save_exam_material(app, data):
+    """Store an original without asking an agent to plan or summarize the course."""
+    from chat_input import attachments
+    from exam_store import Exams
+    if set(data) != {'exam_id', 'attachment', 'etag'}:
+        raise app.Problem('请先选择考试与课件。')
+    original, = attachments([data['attachment']], maximum=15*1024*1024)
+    if re.search(r'[<>|?*"]', original['filename']) or len(original['filename'].encode()) > 210:
+        raise app.Problem('课件名称过长或包含无效字符。')
+    with app.LOCK:
+        exams = Exams(vars(app))
+        _, rows, current, _ = exams.read()
+        if current != data.get('etag'):
+            raise app.Problem('考试信息已更改，请重新打开后再导入。', 409)
+        exam = exams.find(data['exam_id'], rows)
+        return app.upload_material({**data['attachment'], 'kind': 'originals'},
+                                   course_label=exam['course'])['item']
+
+
+def upload_material(app, data, *, school=None, course_label=None):
     kind = data.get('kind')
     if kind not in app.LIBRARY_DIRS:
         raise app.Problem('请选择原始文件、笔记或练习题。')
@@ -154,6 +190,12 @@ def upload_material(app, data):
         raise app.Problem('文件内容无效。')
     if not raw or len(raw) > 15 * 1024 * 1024:
         raise app.Problem('请选择非空文件，且大小不超过 15 MB。')
+    if school:
+        fields['school_source'] = school
+        course_label = school['course']
+    if course_label:
+        fields['tags'] = {'course': course_label}
+        fields['role'] = 'material'
     identity = app.uid()
     relative = str((base / app.LIBRARY_DIRS[kind] / (identity + '-' + name)).relative_to(app.VAULT))
     item = {'id': 'asset-' + identity, 'kind': kind, 'course_id': cid,
@@ -445,37 +487,16 @@ def upload_background(app, data):
     return {**result,'items':app.library_items(),'context':context,'recognition':recognized}
 
 def workspace_profile(app, with_etag=False):
-    profile = {'id': 'local', 'name': '', 'avatar': ''}
+    profile = {'id': 'local'}
     legacy_db = Path(os.environ.get('STUDY_ACCOUNTS', app.CONFIG.parent)) / 'accounts.db'
     if legacy_db.is_file():
         try:
             with closing(sqlite3.connect(legacy_db.resolve().as_uri() + '?mode=ro', uri=True)) as db:
-                old = db.execute('SELECT id, name, avatar FROM users WHERE legacy=1 LIMIT 1').fetchone()
-            if old:
-                profile.update(zip(('id', 'name', 'avatar'), old))
+                old = db.execute('SELECT id FROM users WHERE legacy=1 LIMIT 1').fetchone()
+            if old and isinstance(old[0], str) and old[0]:
+                profile['id'] = old[0]
         except sqlite3.Error:
-            pass  # The original vault remains usable even without the old profile.
-    profile_path = app.CONFIG.with_name('workspace-profile.json')
-    if profile_path.is_file():
-        try:
-            saved = app.read_json(profile_path)
-            for field in ('name', 'avatar'):
-                if isinstance(saved.get(field), str):
-                    profile[field] = saved[field]
-        except (ValueError, OSError, AttributeError):
-            pass
+            pass  # The original vault remains usable even without the old id.
     if with_etag:
         profile['etag'] = app.content_etag(profile)
     return profile
-
-
-def save_workspace_profile(app, data):
-    name = str(data.get('name', '')).strip()[:32]
-    avatar = data.get('avatar', '')
-    if not isinstance(avatar, str) or len(avatar) > 2800000 or (avatar and not re.fullmatch(r'data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+', avatar)):
-        raise app.Problem('头像格式无效或超过 2 MB。')
-    with app.LOCK:
-        if 'etag' in data:
-            app.check_etag(data, app.workspace_profile(with_etag=True)['etag'])
-        app.write_json(app.CONFIG.with_name('workspace-profile.json'), {'name': name, 'avatar': avatar})
-        return {'user': app.workspace_profile(with_etag=True)}

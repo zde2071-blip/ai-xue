@@ -39,7 +39,7 @@ test('source settings Done persists once and a version conflict preserves the ed
 
 test('period settings save once, update selected period, and preserve edits on conflict',async()=>{
  let stored={calendar:[{source_id:'school',kind:'teaching',week:1,start:'2026-09-07',end:'2026-09-13'},{source_id:'school',kind:'teaching',week:1,start:'2027-01-11',end:'2027-01-17'},{source_id:'school',kind:'teaching',week:1,start:'2027-05-03',end:'2027-05-09'}],timetable:[],events:[],references:[],colors:{},sources:[{id:'school',kind:'calendar',type:'import',name:'school'},{id:'classes',kind:'timetable',type:'import',name:'classes',semester:'2026-1'}],etag:'v1'},writes=0,reject=false;
- const listeners={},root={ExamCalendar:require('../web/exam-calendar.js'),AcademicReferences:{pending:()=>false,busy:()=>false,validate(){}}};
+ const listeners={},root={ExamCalendar:require('../web/legacy/semester-calendar.js'),AcademicReferences:{pending:()=>false,busy:()=>false,validate(){}}};
  const context={window:root,structuredClone,S:{user:{id:'owner'}},api:async(url,data)=>{if(data){writes++;if(reject)throw new Error('日历已在其他位置修改');stored={...structuredClone(data),etag:'v'+(writes+1)};}return structuredClone(stored);},render(){},toast(){},document:{querySelector:()=>null,querySelectorAll:()=>[],addEventListener:(type,fn)=>(listeners[type]||=[]).push(fn)}};
  for(const name of ['study-schedule.js','academic-calendar.js'])vm.runInNewContext(fs.readFileSync(require.resolve('../web/'+name),'utf8'),context);
  await root.StudySchedule.prepare();const m=root.StudySchedule.manager();

@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 import server as app
+from tests.study_fixture import complete_lecture
 
 class Library(unittest.TestCase):
     def setUp(self):
@@ -33,7 +34,10 @@ class Library(unittest.TestCase):
         self.assertIsNone(app.classification({})['week'])
     def test_note_inheritance_and_override(self):
         cid=self.course['id'];bid=self.course['blocks'][0]['id']
-        app.route_post(f'/api/courses/{cid}/lesson',{'block_id':bid});app.route_post(f'/api/courses/{cid}/finish',{'title':'笔记'})
+        app.route_post(f'/api/courses/{cid}/lesson',{'block_id':bid})
+        app.route_post(f'/api/courses/{cid}/complete',{'block_id':bid})
+        complete_lecture(self.course)
+        app.route_post(f'/api/courses/{cid}/finish',{'title':'笔记'})
         app.update_material_metadata({'id':'source-'+cid,'week':'3','class_type':'Lecture'})
         note=next(r for r in app.library_items() if r['kind']=='notes');self.assertEqual(note['week'],3)
         app.update_material_metadata({'id':note['id'],'week':'','class_type':'复习'})

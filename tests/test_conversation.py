@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 import server as app
+from tests.study_fixture import complete_lecture
 
 class Conversation(unittest.TestCase):
     def setUp(self):
@@ -51,10 +52,37 @@ class Conversation(unittest.TestCase):
     def test_finish_keeps_questions_in_annotations_and_transcript(self):
         bid=self.c['active'];self.post('lesson',block_id=bid)
         self.post('chat',block_id=bid,channel='learning',question='为什么要有顺序？')
+        self.post('complete',block_id=bid)
+        complete_lecture(self.c)
         result=self.post('finish')
         self.assertNotIn('为什么要有顺序',result['note']['content'])
         self.assertEqual(result['note']['discussions'][0]['messages'][0]['content'],'为什么要有顺序？')
         self.assertTrue(any(m['content']=='为什么要有顺序？' for m in app.conversation(self.c)))
+    def test_desktop_requires_the_whole_lecture_and_preserves_discussions(self):
+        first,second=self.c['blocks'][:2]
+        with self.assertRaises(app.Problem):
+            self.post('finish',confirmed_only=True)
+        self.post('lesson',block_id=first['id'])
+        self.post('chat',block_id=first['id'],channel='learning',question='已经讨论的问题')
+        for payload in [{},{'confirmed_only':True},{'confirmed_only':False},{'completed':[first['id']]}]:
+            with self.subTest(payload=payload),self.assertRaisesRegex(app.Problem,'确认学会'):
+                self.post('finish',**payload)
+        self.assertEqual(self.c['notes'],[])
+        self.post('complete',block_id=first['id'])
+        self.post('lesson',block_id=second['id'])
+        self.post('chat',block_id=second['id'],channel='learning',question='还没搞懂的问题')
+        with self.assertRaises(app.Problem):
+            self.post('finish',confirmed_only=True)
+        self.assertEqual(app.get_course(self.c['id'])['completed'],[first['id']])
+        self.assertEqual(app.get_course(self.c['id'])['notes'],[])
+        complete_lecture(self.c)
+        note=self.post('finish')['note']
+        self.assertEqual(note['block_ids'],[b['id'] for b in self.c['blocks']])
+        self.assertEqual({d['block_id'] for d in note['discussions']},{first['id'],second['id']})
+        self.assertEqual(self.c['status'],'completed')
+        self.assertNotIn('还没搞懂的问题',note['content'])
+        self.assertTrue(any(m['content']=='还没搞懂的问题' for m in app.conversation(self.c)))
+        self.assertEqual(self.post('finish',confirmed_only=True)['note']['id'],note['id'])
     def test_legacy_course_remains_readable(self):
         bid=self.c['active'];path=app.folder(self.c['id'])/'讲解'/(bid+'.md')
         app.write_text(path,'旧讲解，保留外部编辑')

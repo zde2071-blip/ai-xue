@@ -6,10 +6,10 @@
 .markdown img[height]{height:revert}
 .markdown .markdown-diagram{display:block;margin:18px auto}
 .markdown .markdown-display-math{display:block;max-width:100%}
-.markdown .markdown-task-box{color:#526c5a}
+.markdown .markdown-task-box{color:#555}
 .markdown li:has(> .markdown-task-box),.markdown li:has(> p > .markdown-task-box){list-style:none}
 .markdown mark{color:inherit;background:#f8eba6;border-radius:2px}
-.markdown .markdown-callout{margin:18px 0;padding:12px 16px;border-left:3px solid #8caaa1;border-radius:4px;background:#eef5f2}
+.markdown .markdown-callout{margin:18px 0;padding:12px 16px;border-left:3px solid #aaa;border-radius:4px;background:#f6f6f6}
 .markdown .markdown-callout-title,.markdown .markdown-callout summary{font-weight:600}
 .markdown .markdown-callout summary{cursor:pointer}
 .markdown .markdown-callout > div > :first-child{margin-top:6px}

@@ -1,0 +1,392 @@
+(function studyDesk(root){
+  'use strict';
+  const nav=root.StudyNavigation, desk=root.StudyDesktop,files=root.ExamFiles;
+  const blank=()=>({open:false,selected:'',filter:false,query:'',values:{}});
+  let state=blank();
+  const progress=()=>desk.current()?.progress;
+  const receipt=()=>progress()?.lessons?.find(r=>r.unit_id===S.course?.id&&r.note===`note-${S.course.id}-${S.note?.id}`);
+  const visible=(row,mode)=>{
+    if(!progress()?.lessons)return true;
+    return progress().lessons.some(r=>mode==='review'?r.notes.some(n=>n.id===row.id):r.source===row.id);
+  };
+  const recentKey=()=>`desk-recent-${S.user.id}-${desk.current().id}`;
+  const courseKey=name=>root.ExamPreparation.code(name).trim().toLocaleUpperCase();
+  const title=row=>row.title||row.filename||'未命名';
+  const belongsTo=(row,exam)=>courseKey(row.course||row.tags?.course||row.course_label||row.title)===courseKey(exam.course);
+  const allRows=mode=>nav.entriesFor(mode,S.courses,S.resources);
+  function scoped(mode){
+    const owners=new Map(S.courses.map(x=>[x.id,x]));
+    return allRows(mode).filter(row=>{
+      const owner=owners.get(row.unit_id);
+      const label=row.course||owner?.tags?.course||owner?.course_label||owner?.title;
+      return visible(row,mode)&&belongsTo({...row,course:label},desk.current());
+    });
+  }
+  const belongs=cid=>scoped('learning').some(r=>r.unit_id===cid)||scoped('review').some(r=>r.unit_id===cid);
+  const original=(id=desk.data.selected)=>scoped('learning').find(row=>row.id===id&&row.available!==false);
+  function recents(){
+    try{
+      const value=JSON.parse(localStorage.getItem(recentKey())||'[]');
+      return Array.isArray(value)?value:[];
+    }catch{return [];}
+  }
+  function visit(id){
+    if(!id)return;
+    try{localStorage.setItem(recentKey(),JSON.stringify([id,...recents().filter(k=>k!==id)].slice(0,40)));}catch{}
+  }
+  function sortRecent(rows){
+    const ids=recents();
+    const index=r=>ids.includes(r.id)?ids.indexOf(r.id):ids.length;
+    const updated=new Map(S.courses.map(c=>[c.id,c.updated_at]));
+    return rows.slice().sort((a,b)=>index(a)-index(b)||
+      String((!b.note_id&&updated.get(b.unit_id))||b.created_at||'').localeCompare(String((!a.note_id&&updated.get(a.unit_id))||a.created_at||''))||
+      nav.compareRows(a,b,'name'));
+  }
+  function rowsFor(mode){
+    const local=scoped(mode);
+    if(mode!=='learning')return local;
+    const remoteIds=new Set(desk.sources('material').map(r=>r.id));
+    const downloaded=new Set(local.filter(r=>r.available!==false||r.unit_id).map(r=>r.school_source?.id).filter(Boolean));
+    const visibleLocal=local.filter(r=>r.available!==false||r.unit_id||!remoteIds.has(r.school_source?.id));
+    const remote=desk.sources('material').filter(r=>!downloaded.has(r.id)&&visible(r,'learning'))
+      .map(r=>({weeks:[],sessions:[],class_type:'',...r,remote:true,total:0,completed:0}));
+    return [...visibleLocal,...remote];
+  }
+  const status=r=>r.reviewed?'已复习':r.note&&(!r.unit_id||r.learned)?'待复习':r.learned?'待整理':r.started?'学习中':'未学习';
+  function lessons(){
+    if(progress()?.lessons)return progress().lessons;
+    return rowsFor('learning').map(row=>({...row,source:row.id,notes:[],type:row.class_type}));
+  }
+  function filtered(){
+    return files.annotate(lessons()).filter(row=>{
+      return nav.matches(row,state.query)&&Object.entries(state.values).every(([key,value])=>
+        key==='status'?status(row)===value:nav.valuesFor(row,key,state.values).includes(value));
+    });
+  }
+  const readable=row=>row.note&&(!row.unit_id||row.learned);
+  const cleanTitle=row=>String(row.title||'未命名').replace(/\.(md|docx?|pdf|pptx?|jpe?g|png|txt|webp)$/i,'');
+  function focused(list=filtered()){
+    const recent=sortRecent(list.filter(r=>r.started&&!r.learned).map(r=>({...r,id:r.source})));
+    return list.find(r=>r.id===state.selected)||list.find(r=>r.source===recent[0]?.id&&r.source)||
+      list.find(r=>!r.learned&&!readable(r))||list.find(r=>!r.reviewed)||list[0];
+  }
+  function lessonRow(row,current){
+    const note=readable(row);
+    const action=row.remote?'获取课件':note?'阅读笔记':row.learned?'整理笔记':row.started?'继续学习':'选择课件';
+    const key=note?'file':'select';
+    const attr=row.remote?`data-school-fetch="${esc(row.source)}"`:`data-study="${key}" data-id="${esc(note?row.note:row.id)}"`;
+    return `<div class="lesson-item" ${current?.id===row.id?'data-selected':''}>
+      <button class="lesson-open" ${attr} title="${esc(row.title)} · ${action}" ${current?.id===row.id?'aria-current="page"':''}>
+        ${icon(row.remote?'cloud-download':note?'notebook-pen':row.started?'book-open':'file-text')}
+        <span>${esc(cleanTitle(row))}</span>
+        ${note?'':row.started?`<small>${status(row)}</small>`:''}</button>
+      ${note?`<button class="lesson-toggle" data-study="receipt" data-note="${esc(row.note)}" aria-pressed="${row.reviewed}"
+        aria-label="${esc(row.title)} · ${row.reviewed?'已复习，标为未复习':'已学过，标为已复习'}" title="${row.reviewed?'已复习':'已学过，待复习'}">${icon(row.reviewed?'circle-check':'circle')}</button>`:''}</div>`;
+  }
+  function top(){
+    const k=progress()?.knowledge;
+    const rows=lessons().filter(readable),allRead=rows.length&&rows.every(r=>r.reviewed);
+    const menu=`${rows.length?`<button data-study="bulk" data-read="${!allRead}">${allRead?'全部标为未复习':'全部标为已复习'}</button>`:''}
+      ${progress()?.scope_count?'<button data-study="scope">调整课件范围</button>':''}
+      ${allRows('learning').some(r=>r.unit_id&&!belongsTo(r,desk.current()))?'<button data-study="existing">关联已有课件</button>':''}
+      <button data-desk="check">同步学校资料</button>`;
+    const label=k?.total?`已复习 ${k.done}/${k.total}`:'';
+    return `<details class="desk-menu lesson-options"><summary class="goal-meter" aria-label="${label} 课件设置" title="课件设置">
+      ${k?.total?root.ExamCalendar.meter(k.percent,'本次已复习',label):''}${icon('sliders-horizontal')}</summary>
+      <div>${menu}</div></details>`;
+  }
+  function lessonFocus(){
+    const row=focused();
+    if(!row){
+      if(state.query||Object.keys(state.values).length)return `<div class="lesson-blank"><button class="quiet-action" data-study="clear">${icon('rotate-ccw')}清除筛选</button></div>`;
+      return `<div class="lesson-blank"><button class="primary" data-desk="import">${icon('plus')}上传课件</button>
+        <button class="quiet-action" data-desk="check">${icon('refresh-cw')}同步学校资料</button></div>`;
+    }
+    const course=S.courses.find(c=>c.id===row.unit_id),note=readable(row);
+    const source=original(row.source),school=source?.school_source?.id;
+    const text=row.remote?'获取课件':note?'阅读笔记':row.learned?'整理笔记':row.started?'继续学习':'查看总览';
+    const attr=row.remote?`data-school-fetch="${esc(row.source)}"`:note?`data-study="file" data-id="${esc(row.note)}"`:`data-study="begin" data-id="${esc(row.source)}"`;
+    const meta=[row.weeks.length?'Week '+row.weeks.join(' · '):'',row.type,row.learned?'已学过':''].filter(Boolean);
+    return `<article class="lesson-focus">
+      <header><div><span>${esc(meta.join(' · '))}</span><h1>${esc(cleanTitle(row))}</h1></div>
+        ${source?`<button class="icon-button" data-study="source" data-id="${esc(row.source)}" title="查看原课件" aria-label="查看原课件">${icon('file-text')}</button>`:''}
+        ${school?`<button class="icon-button" data-school-fetch="${esc(school)}" aria-label="重新获取学校原件" title="重新获取学校原件">${icon('cloud-download')}</button>`:''}
+      </header>
+      ${course?.overview?`<div class="lesson-summary markdown">${md(course.overview)}</div>`:''}
+      ${course?.blocks?.length?`<ol class="lesson-outline">${course.blocks.map((b,i)=>`<li><span>${String(i+1).padStart(2,'0')}</span>
+        ${esc(String(b.title||'').replace(/^第\s*\d+\s*[题块]\s*[·:：、]\s*/,''))}${course.completed.includes(b.id)?icon('check'):''}</li>`).join('')}</ol>`:''}
+      <footer>${!course&&!row.remote&&!note?kindPicker():''}<button class="primary" ${attr}>${text}${icon('arrow-right')}</button>
+      ${note?receiptControl(row):''}</footer>
+    </article>`;
+  }
+  function library(){
+    return `${lessons().length?tree():''}<main class="study-library" data-study-drop>${lessonFocus()}</main>`;
+  }
+  function receiptControl(row){
+    return `<button class="lesson-receipt ${row.reviewed?'is-read':''}" data-study="receipt" data-note="${esc(row.note)}" aria-pressed="${row.reviewed}" title="${row.reviewed?'标为未复习':'标为已复习'}">${icon(row.reviewed?'circle-check':'circle')}${row.reviewed?'已复习':'待复习'}</button>`;
+  }
+  function receiptButton(){
+    const row=receipt();
+    if(!row||S.editing)return '';
+    return `${row.source?`<button class="icon-button" data-study="source" data-id="${esc(row.source)}" title="查看原课件" aria-label="查看原课件">${icon('file-text')}</button>`:''}${receiptControl(row)}`;
+  }
+  async function saveReceipt(notes,reviewed,redraw=true){
+    const id=desk.current().id,view=S.view,note=S.note,prior=desk.data.data;
+    const here=()=>desk.current()?.id===id&&S.view===view&&(view!=='note'||S.note===note);
+    const result=await api('/api/exams/review',{id,etag:desk.data.data.etag,notes,reviewed});
+    if(!here()||desk.data.data!==prior)return;
+    desk.data.data=result;
+    if(view==='note')await root.ExamNotebook.refreshReceipt();
+    if(redraw&&here()&&!desk.data.pending&&!S.editing)render();
+  }
+  async function readImported(id){
+    const exam=desk.current()?.id;
+    if(!S.resources.some(r=>r.id===id&&r.available&&r.kind==='notes'))throw new Error('笔记已移走，请检查原路径。');
+    const resource=S.resources.find(r=>r.id===id);
+    if(/\.(?:md|txt)$/i.test(resource.filename||resource.relative_path||'')){
+      await desk.go('memo',exam,[id]);
+      if(S.view!=='memo'||root.ExamNotebook.route()[0]!==id)return false;
+    }else await openResource(id);
+    if(!exam||desk.current()?.id!==exam)return false;
+    const row=progress()?.lessons?.find(r=>r.note===id);
+    if(!row||row.reviewed)return false;
+    await saveReceipt([id],true,false);
+    return desk.current()?.id===exam;
+  }
+  async function markOpened(cid,nid,refresh=false){
+    if(!desk.current())return;
+    try{
+      if(refresh)desk.data.data=await api('/api/exams');
+      const row=receipt();
+      if(row?.unit_id===cid&&row.note===`note-${cid}-${nid}`&&!row.reviewed){
+        await saveReceipt([row.note],true,false);
+        if(S.view==='note'&&S.course?.id===cid&&S.note?.id===nid&&!S.editing)render();
+      }
+    }catch(e){toast('笔记已打开，复习状态未更新。'+e.message);}
+  }
+  function results(){
+    const rows=filtered(),current=focused(rows);
+    return files.tree('lessons',rows,{query:state.query,filters:state.values,entry:r=>lessonRow(r,current)})||
+      '<p class="tree-empty">没有匹配的课件</p>';
+  }
+  function refreshTree(){
+    const list=$('.lesson-directory .tree-scroll');
+    if(list){list.innerHTML=results();icons();}
+  }
+  function filters(){
+    const all=files.annotate(lessons());
+    return ['week','type','status'].map(key=>{
+      const label=key==='status'?'复习状态':nav.dimensions[key];
+      const values=key==='status'?['未学习','学习中','待整理','待复习','已复习']:
+        [...new Set(all.flatMap(r=>nav.valuesFor(r,key)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true}));
+      return `<select aria-label="${label}" data-filter="${key}" ${!values.length?'disabled':''}>
+       <option value="">${label}</option>${values.map(value=>`<option value="${esc(value)}" ${state.values[key]===value?'selected':''}>${esc(nav.groupLabel(key,value))}</option>`).join('')}</select>`;
+    }).join('')+`<button class="icon-button" data-study="clear" aria-label="重置筛选" title="重置筛选">${icon('rotate-ccw')}</button>`;
+  }
+  function tree(){
+    return `<aside class="desk-directory side-directory lesson-directory" aria-label="课件目录" data-study-drop>
+      <header><h2>课件</h2>${files.menu('lessons')}
+        <button class="icon-button ${Object.keys(state.values).length?'has-filter':''}" data-study="filters" aria-expanded="${state.filter}" aria-label="筛选" title="筛选">${icon('funnel')}</button>
+        ${desk.control('import','上传课件','plus')}</header>
+      ${files.search('directory-search','搜索课件或笔记',state.query)}
+      ${state.filter?`<div class="directory-filters">${filters()}</div>`:''}
+      <div class="tree-scroll">${results()}</div></aside>`;
+  }
+  function refreshList(){
+    const list=$('.study-library');
+    if(list){list.innerHTML=lessonFocus();StudyMarkdown.mount(list);}
+    icons();
+  }
+  function repaint(){
+    const holder=$('.lesson-directory');
+    if(!holder){if(S.view==='materials')render();return;}
+    const top=$('.tree-scroll').scrollTop;
+    holder.outerHTML=tree();refreshList();$('.tree-scroll').scrollTop=top;
+  }
+  function kindSource(){
+    if(S.view==='materials')return original(focused()?.source||'');
+    if(S.view==='original')return original();
+    if(!['overview','learn'].includes(S.view)||S.importPending||S.importError)return null;
+    const unit=S.units?.find(row=>row.id===S.course.id);
+    return {id:unit?.source_id||(S.course.source_ref?S.course.origin_material_id:'source-'+S.course.id),
+      note_kind:unit?.note_kind||S.course.learning_kind||'concepts'};
+  }
+  function kindPicker(){
+    const row=kindSource();
+    if(!row||!root.StudyTemplates)return '';
+    return `<label class="note-kind" title="应用于后续讲解、追问和笔记">讲法
+      <select data-note-kind aria-label="笔记类型与讲法" ${S.busy||S.threadBusy?'disabled':''}>
+        ${root.StudyTemplates.options(row.note_kind)}</select></label>`;
+  }
+  function updateKindPicker(){
+    for(const label of document.querySelectorAll('.desk-bar .note-kind,.lesson-focus .note-kind')){
+      label.outerHTML=kindPicker();
+    }
+  }
+  async function changeKind(select){
+    const row=kindSource(),kind=select.value;
+    if(!row||!kind||row.note_kind===kind)return;
+    if(S.busy||S.threadBusy||desk.data.pending){select.value=row.note_kind;toast('请等当前操作完成。');return;}
+    select.disabled=true;desk.data.pending=true;
+    const url='/api/library/'+encodeURIComponent(row.id)+'/details';
+    try{
+      const before=await api(url);
+      if(before.note_kind!==row.note_kind)throw new Error('讲法已被修改，请确认最新选择。');
+      await api(url,{etag:before.etag,note_kind:kind,confirm_fields:['note_kind']});
+      toast('后续讲解、追问和笔记将使用「'+select.selectedOptions[0].textContent+'」。');
+    }finally{
+      try{await desk.studyData();}
+      finally{desk.data.pending=false;render();}
+    }
+  }
+  async function scopeDialog(upload=''){
+    const current=desk.current(),id=current.id;
+    const data=await api('/api/exams/'+encodeURIComponent(id)+'/scope');
+    if(S.view!=='materials'||desk.current()?.id!==id)return;
+    const added=data.items.find(r=>r.source===upload);
+    if(upload&&!added){toast('原件已归档。手册和考试说明请在考试信息中导入。');return;}
+    modalContent('调整课件范围',`<form id="lesson-scope" data-desktop-form>
+      <p class="modal-description">${added?'新课件在考试周次之外，已暂时勾选。保存后才计入本场。':'默认按考试周次筛选，周次待确认的资料也会保留。取消勾选可排除选读材料。'}只影响本场复习和组题，不删除笔记。</p>
+      <div class="lesson-scope-head"><strong></strong><button type="button" class="text-button">恢复自动筛选</button></div>
+      <div class="choose-questions">${data.items.map(r=>`<label><input type="checkbox" name="include" value="${esc(r.id)}" ${r.included||r===added?'checked':''}>
+        <span>${esc(r.title)}${r===added?' · 新上传':''}</span><small>${r.weeks.length?'第 '+esc(r.weeks.join('、'))+' 周':'周次待确认'}</small>
+        </label>`).join('')}</div>
+      <div class="error-message" role="alert"></div>
+      <div class="modal-actions"><button type="button" class="outline-button" data-action="close-modal">取消</button>
+        <button class="primary" type="submit">保存范围</button></div></form>`);
+    const form=$('#lesson-scope'),fields=$$('input[name=include]',form);
+    const count=()=>$('.lesson-scope-head strong',form).textContent=`本场复习 ${fields.filter(f=>f.checked).length} 份${fields.some((f,i)=>f.checked!==data.items[i].automatic)?' · 已调整':''}`;
+    $('.lesson-scope-head button',form).onclick=()=>{fields.forEach((f,i)=>f.checked=data.items[i].automatic);count();};
+    form.onchange=count;count();
+    if(added)fields[data.items.indexOf(added)].scrollIntoView({block:'nearest'});
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      const button=$('[type=submit]',form);
+      if(button.disabled)return;
+      const included=new FormData(form).getAll('include');
+      button.disabled=true;
+      try{
+        const result=await api('/api/exams/scope',{id,version:data.version,included});
+        if(desk.current()?.id!==id)return;
+        desk.data.data=result;state=blank();
+        if(form.isConnected)modal.close();
+        await desk.studyData();render();
+        if(added&&included.includes(added.id)){state.selected=added.id;render();}
+        toast('已保存本场课件范围。');
+      }catch(e){$('.error-message',form).textContent=e.message;button.disabled=false;}
+    };
+  }
+  function existing(){
+    const rows=allRows('learning').filter(r=>r.unit_id&&!belongsTo(r,desk.current()));
+    modalContent('关联已有课件',`<p class="modal-description">选择一份课件，把它的课程标签改为 ${esc(desk.current().course)}。原课件、笔记和学习进度都会保留。</p>
+      ${rows.length?`<form id="link-existing" data-desktop-form><label class="field"><span>课件</span><select name="id">
+        ${rows.map(r=>`<option value="${esc(r.unit_id)}">${esc(r.course||'未归档')} / ${esc(title(r))}</option>`).join('')}</select></label>
+        <div class="error-message" role="alert"></div><div class="modal-actions"><button type="button" data-action="close-modal" class="outline-button">取消</button>
+        <button type="submit" class="primary">更改课程标签</button></div></form>`:'<p class="muted">没有可关联的其他课件。</p>'}`);
+    $('#link-existing')?.addEventListener('submit',async event=>{
+      event.preventDefault();
+      const form=event.currentTarget,button=$('button[type=submit]',form);button.disabled=true;
+      try{
+        const path='/api/units/'+encodeURIComponent(form.elements.id.value),unit=await api(path);
+        await api(path+'/tags',{tags:{...unit.tags,course:desk.current().course},etag:unit.tags_etag,note_kind:unit.note_kind});
+        await desk.studyData();desk.data.data=await api('/api/exams');modal.close();render();
+      }catch(e){$('.error-message',form).textContent=e.message;button.disabled=false;}
+    });
+  }
+  const accept='.pdf,.pptx,.docx,.txt,.md,.png,.jpeg,.jpg,.webp';
+  async function ingest(file){
+    if(S.view!=='materials'||!file)return;
+    if(!file.size||file.size>15*1024*1024)throw new Error('请选择 15 MB 以内的非空课件。');
+    if(!accept.split(',').some(ext=>file.name.toLowerCase().endsWith(ext)))throw new Error('请选择支持的课件格式。');
+    if(!await desk.guard())return;
+    const exam_id=desk.current().id,etag=desk.data.data.etag;
+    let item;
+    desk.data.pending=true;
+    try{
+      const attachment={filename:file.name,file:await readUpload(file)};
+      item=await api('/api/exams/material',{exam_id,etag,attachment});
+    }finally{desk.data.pending=false;}
+    if(S.view==='materials'&&exam_id===desk.current()?.id){
+      visit(item.id);state=blank();await desk.go('materials',exam_id);
+      if(S.view!=='materials'||desk.current()?.id!==exam_id)return;
+      const row=lessons().find(r=>r.source===item.id);
+      if(!row)return scopeDialog(item.id);
+      state.selected=row.id;render();
+    }
+  }
+  function choose(){
+    const input=document.createElement('input');input.type='file';input.accept=accept;
+    input.onchange=()=>ingest(input.files[0]).catch(e=>toast(e.message));input.click();
+  }
+  async function handle(btn){
+    const action=btn.dataset.study;
+    if(action==='receipt'||action==='bulk'){
+      const rows=lessons().filter(r=>r.note&&(!r.unit_id||r.learned));
+      const selected=action==='bulk'?rows:rows.filter(r=>r.note===btn.dataset.note);
+      if(!selected.length)return;
+      const reviewed=action==='bulk'?btn.dataset.read==='true':!selected[0].reviewed;
+      const notes=selected.filter(r=>r.reviewed!==reviewed).map(r=>r.note);
+      if(action==='bulk'&&!confirm(`将本场考试的 ${notes.length} 篇笔记标为${reviewed?'已复习':'未复习'}？其他考试不受影响。`))return;
+      btn.disabled=true;
+      try{await saveReceipt(notes,reviewed);}finally{btn.disabled=false;}
+      return;
+    }
+    if(action==='select'){state.selected=btn.dataset.id;repaint();$('.study-library').scrollTop=0;return;}
+    if(action==='source')return desk.go('original',desk.current().id,[btn.dataset.id]);
+    if(action==='begin'){
+      const row=original(btn.dataset.id||desk.data.selected);
+      if(!row)throw new Error('课件已移走，请重新选择。');
+      visit(row.id);
+      if(row.unit_id)return desk.go('learn',desk.current().id,[row.unit_id]);
+      if(!S.settings.connected)return showSettings();
+      if(row&&await desk.guard())await root.StudyUnits.importMaterial(row.id);
+      return;
+    }
+    if(action==='scope')return scopeDialog();
+    if(action==='existing')return existing();
+    if(action==='file'){
+      const row=[...scoped('learning'),...scoped('review')].find(r=>r.id===btn.dataset.id);
+      if(!row||row.available===false)throw new Error('文件已被移走，请检查原路径。');
+      visit(row.id);
+      if(row.note_id)return desk.go('note',desk.current().id,[row.unit_id,row.note_id,'notebook']);
+      if(!await desk.guard())return;
+      if(row.unit_id)await loadCourse(row.unit_id);
+      else if(row.kind==='notes'){if(await readImported(row.id))render();}
+      else {desk.data.selected=row.id;desk.data.originalFromNote=false;S.view='original';render();}
+      return;
+    }
+    if(action==='filters')state.filter=!state.filter;
+    if(action==='clear')state={...blank(),open:state.open,filter:true};
+    repaint();
+  }
+  document.addEventListener('click',e=>{
+    const btn=e.target.closest('[data-study]');
+    if(btn){e.preventDefault();handle(btn).catch(error=>toast(error.message));}
+  });
+  document.addEventListener('input',e=>{
+    if(e.target.id!=='directory-search')return;
+    state.query=e.target.value;
+    refreshTree();refreshList();
+  });
+  document.addEventListener('change',e=>{
+    if(e.target.matches('[data-note-kind]')){changeKind(e.target).catch(error=>toast(error.message));return;}
+    if(!e.target.matches('.desk-directory select[data-filter],.lesson-tools select[data-filter]'))return;
+    const {value,dataset:{filter:key}}=e.target;
+    if(!['week','type','status'].includes(key))return;
+    if(value)state.values[key]=value;
+    else delete state.values[key];
+    repaint();
+  });
+  for(const name of ['dragover','dragleave','drop'])document.addEventListener(name,event=>{
+    const target=event.target.closest('[data-study-drop]');if(!target||!event.dataTransfer?.types.includes('Files'))return;
+    event.preventDefault();
+    target.classList.toggle('is-dragging',name==='dragover');
+    if(name==='drop'){
+      const files=event.dataTransfer.files;
+      if(files.length!==1){toast('请一次导入一份课件。');return;}
+      ingest(files[0]).catch(e=>toast(e.message));
+    }
+  });
+  root.StudyDesk={tree,top,library,refreshTree,choose,ingest,scoped,receiptButton,markOpened,readImported,kindPicker,updateKindPicker,belongs,original,visit,reset:()=>{state=blank();},
+    isOpen:()=>state.open,expand:()=>{state.open=true;},collapse:()=>{state.open=false;},toggle:()=>{state.open=!state.open;}};
+})(window);

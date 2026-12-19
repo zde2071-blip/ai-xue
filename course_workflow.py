@@ -144,6 +144,9 @@ def course_command(app, cid, action, data):
                                  'after': str(data.get('after', ''))[:32]})
             app.save_course(c)
             return c
+        if action == 'discussion':
+            from course_dialogue import edit_discussion
+            return edit_discussion(app, c, data)
         if action == 'finish':
             return app.finish(c, data)
         if action == 'save-note':

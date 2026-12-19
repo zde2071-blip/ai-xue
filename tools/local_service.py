@@ -12,7 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def ready(port, *, check_state=True):
-    paths = ('/', '/app.js', '/api/state', '/api/templates', '/api/calendar') if check_state else ('/', '/app.js')
+    paths = ('/', '/app.js')
+    if check_state:
+        # A pre-calendar server can read the newest static files while both
+        # routes needed to open the workspace still return 404.
+        paths += ('/api/study', '/api/exams', '/api/state', '/api/templates', '/api/calendar')
     opener = build_opener(ProxyHandler({}))
     try:
         for path in paths:

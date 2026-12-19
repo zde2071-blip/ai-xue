@@ -9,6 +9,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import server as app
+from tests.study_fixture import complete_lecture
 
 
 class LearningWorkflow(unittest.TestCase):
@@ -35,11 +36,15 @@ class LearningWorkflow(unittest.TestCase):
         self.assertEqual(len(thread['messages']), 2)
         self.post('complete', block_id=first)
         self.post('lesson', block_id=second)
-        result = self.post('finish', title='第一轮笔记')
+        with self.assertRaises(app.Problem):
+            self.post('finish', title='第一轮笔记')
+        self.assertEqual(app.get_course(self.c['id'])['completed'], [first])
+        complete_lecture(self.c)
+        result = self.post('finish', title='整课笔记')
         note = result['note']
-        self.assertEqual(result['course']['status'], 'paused')
-        self.assertEqual(len(note['block_ids']), 2)
-        self.assertIn('尚未确认学完', note['content'])
+        self.assertEqual(result['course']['status'], 'completed')
+        self.assertEqual(note['block_ids'], [b['id'] for b in self.c['blocks']])
+        self.assertIn(f'<!-- block:{second} -->', note['content'])
         self.assertIn('为什么要有顺序', note['discussions'][0]['title'])
         self.assertNotIn('为什么要有顺序', note['content'])
         self.assertTrue(Path(note['path']).exists())
@@ -48,12 +53,15 @@ class LearningWorkflow(unittest.TestCase):
         old_session = result['course']['session']
         resumed = self.post('lesson', block_id=second)['course']
         self.assertNotEqual(old_session, resumed['session'])
-        self.assertEqual(resumed['completed'], [first])
+        self.assertEqual(resumed['completed'], note['block_ids'])
+        self.assertEqual(self.post('finish')['note']['id'], note['id'])
         self.assertEqual(resumed['session_blocks'], [second])
 
     def test_external_edit_conflict_and_successful_retry(self):
         first = self.c['blocks'][0]['id']
         self.post('lesson', block_id=first)
+        self.post('complete', block_id=first)
+        complete_lecture(self.c)
         note = self.post('finish')['note']
         path = Path(note['path'])
         external = note['content'] + '\nAgent 补充了一段解释。\n'
@@ -119,6 +127,8 @@ class LearningWorkflow(unittest.TestCase):
     def test_note_followup_is_linked_to_saved_note(self):
         bid = self.c['active']
         self.post('lesson', block_id=bid)
+        self.post('complete', block_id=bid)
+        complete_lecture(self.c)
         note = self.post('finish')['note']
         self.post('chat', block_id=bid, question='复习时的新问题', note_id=note['id'])
         latest = app.get_note(self.c['id'], note['id'])
@@ -141,17 +151,21 @@ class LearningWorkflow(unittest.TestCase):
                 self.assertIsNone(response.headers.get('Set-Cookie'))
             with self.assertRaises(HTTPError) as caught:
                 urlopen(Request(base+'/api/state', headers={'Sec-Fetch-Site': 'same-site'}))
+            caught.exception.close()
             self.assertEqual(caught.exception.code, 403)
             with self.assertRaises(HTTPError) as caught:
                 urlopen(Request(base+'/api/auth/register', b'{}',
                                 {'Content-Type': 'application/json', 'X-Study-App': '1'}))
+            caught.exception.close()
             self.assertEqual(caught.exception.code, 404)
             req = Request(base+'/api/demo', b'{}', {'Content-Type':'application/json','X-Study-App':'1','Origin':'https://evil.example'})
             with self.assertRaises(HTTPError) as caught:
                 urlopen(req)
+            caught.exception.close()
             self.assertEqual(caught.exception.code, 403)
-            with self.assertRaises(HTTPError):
+            with self.assertRaises(HTTPError) as caught:
                 urlopen(base+'/%2e%2e/server.py')
+            caught.exception.close()
         finally:
             http.shutdown()
             http.server_close()
@@ -164,7 +178,7 @@ class LearningWorkflow(unittest.TestCase):
             system = data['messages'][0]['content']
             if '只输出 JSON' in system:
                 content = json.dumps({'title':'向量','overview':'认识向量','blocks':[{'title':'相加','description':'理解坐标相加','points':['坐标','加法']}]}, ensure_ascii=False)
-            elif '把本次真实学习内容整理' in system:
+            elif '一篇可独立复习的 Markdown 笔记' in system:
                 source = json.loads(data['messages'][1]['content'])
                 content = json.dumps({'blocks':[{'id':b['id'],'summary':'向量按坐标相加。'} for b in source['blocks']], 'annotations':[{'id':t['id'],'summary':'疑问：坐标怎样相加？逐个相加。'} for t in source['discussions']]}, ensure_ascii=False)
             elif '大学课程讲师' in system:

@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree
@@ -26,9 +27,21 @@ def pandoc_command():
     name = 'pandoc.exe' if os.name == 'nt' else 'pandoc'
     bundled = Path(__file__).resolve().parent / 'tools' / 'note-export-runtime' / name
     command = str(bundled) if bundled.is_file() else shutil.which('pandoc')
+    if not command and sys.platform == 'darwin':
+        # Finder does not inherit the user's interactive shell PATH.
+        command = next((p for p in ('/opt/homebrew/bin/pandoc', '/usr/local/bin/pandoc')
+                        if Path(p).is_file() and os.access(p, os.X_OK)), None)
     if command:
         return command
     raise ValueError('本机尚未安装导出组件。请运行 python tools/install_note_export.py。')
+
+
+def formats():
+    try:
+        pandoc_command()
+    except ValueError:
+        return ['md']
+    return ['md', 'docx', 'pdf'] if source_preview.office_executable() else ['md', 'docx']
 
 
 def convert(command, raw, from_format, to_format):

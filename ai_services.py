@@ -8,9 +8,61 @@ import signal
 import subprocess
 import tempfile
 import threading
+from contextlib import contextmanager
 
-AGENTS = {'codex': 'Codex CLI', 'claude': 'Claude Code'}
+AGENTS = {'codex': 'Codex CLI', 'claude': 'Claude Code', 'copilot':'GitHub Copilot CLI', 'ollama':'Ollama'}
 _SLOTS = threading.BoundedSemaphore(2)
+
+
+_children = set()
+_child_lock = threading.Lock()
+
+
+def track(proc):
+    with _child_lock:
+        _children.add(proc)
+    return proc
+
+
+def untrack(proc):
+    with _child_lock:
+        _children.discard(proc)
+
+
+@contextmanager
+def tracked(proc):
+    try:
+        yield track(proc)
+    finally:
+        untrack(proc)
+
+
+def stop_children():
+    with _child_lock:
+        children = list(_children)
+    for proc in children:
+        if proc.poll() is not None:
+            continue
+        try:
+            if os.name == 'posix':
+                os.killpg(proc.pid, signal.SIGTERM)
+            else:
+                subprocess.run(['taskkill', '/T', '/F', '/PID', str(proc.pid)], timeout=3,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    for proc in children:
+        try:
+            proc.wait(timeout=.6)
+        except subprocess.TimeoutExpired:
+            try:
+                if os.name == 'posix':
+                    os.killpg(proc.pid, signal.SIGKILL)
+                else:
+                    proc.kill()
+            except OSError:
+                pass
 
 
 class AIServiceError(Exception):
@@ -20,11 +72,30 @@ class AIServiceError(Exception):
 def search_path():
     # GUI launchers on macOS often inherit a minimal PATH.
     return os.pathsep.join(filter(None, [os.environ.get('PATH'), str(Path.home()/'.local/bin'),
-        str(Path.home()/'.npm-global/bin'), '/opt/homebrew/bin', '/usr/local/bin']))
+        str(Path.home()/'.npm-global/bin'), '/opt/homebrew/bin', '/usr/local/bin',
+        '/Applications/Ollama.app/Contents/Resources',
+        str(Path(os.environ['LOCALAPPDATA'])/'Programs'/'Ollama') if os.environ.get('LOCALAPPDATA') else '',
+        str(Path(os.environ['APPDATA'])/'npm') if os.environ.get('APPDATA') else '']))
 
 
 def executable(agent):
     return shutil.which(agent, path=search_path()) if agent in AGENTS else None
+
+
+def logged_in(agent):
+    if agent not in ('codex', 'claude'):
+        return False
+    binary = executable(agent)
+    if not binary:
+        return False
+    from agent_stream import process_env
+    try:
+        flags = ['login', 'status'] if agent == 'codex' else ['auth', 'status']
+        return subprocess.run([binary, *flags], env=process_env(), stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=5, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def packet(messages, json_mode):
@@ -72,11 +143,21 @@ def final_answer(answer, json_mode):
 
 
 def command(agent, binary, folder, prompt, images):
+    if agent == 'copilot':
+        if images:
+            raise AIServiceError('Copilot CLI 当前仅支持文字，请切换到支持图像的模型。')
+        # stdin is the only source of input. Reject unknown flag sets, never retry with more permissions.
+        return [binary, '--silent', '--stream', 'off', '--no-color', '--no-ask-user',
+                '--no-custom-instructions','--disable-builtin-mcps','--available-tools',
+                '--deny-tool','*','--deny-url','*','--sync-session=off','--no-auto-update',
+                '--disable-client-telemetry','--log-level','none','--no-bash-env'], prompt
     if agent == 'claude':
         if images:
             raise AIServiceError('Claude Code 当前仅支持文字。请在 AI 服务中切换到 Codex CLI 后重试。')
         return [binary,'-p','--no-session-persistence','--tools','','--strict-mcp-config',
                 '--disable-slash-commands','--output-format','json'], prompt
+    if agent != 'codex':
+        raise AIServiceError('未支持的本机命令。')
     args = [binary,'exec','--ephemeral','--ignore-user-config','--skip-git-repo-check',
             '--sandbox','read-only','--disable','shell_tool','--disable','plugins',
             '-c','web_search=disabled','--output-last-message','answer.txt']
@@ -98,11 +179,11 @@ def command(agent, binary, folder, prompt, images):
 def run(args, body, folder):
     env = {k:v for k,v in os.environ.items() if k in (
         'HOME','USER','LANG','LC_ALL','TMPDIR','SystemRoot','TEMP','TMP','USERPROFILE',
-        'APPDATA','LOCALAPPDATA','CODEX_HOME','HTTPS_PROXY','HTTP_PROXY','NO_PROXY')}
+        'SYSTEMROOT','COMSPEC','PATHEXT','APPDATA','LOCALAPPDATA','CODEX_HOME','HTTPS_PROXY','HTTP_PROXY','NO_PROXY')}
     env['PATH'] = search_path()
     with subprocess.Popen(args, cwd=folder, env=env, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                          start_new_session=os.name=='posix') as proc:
+                          start_new_session=os.name=='posix', creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)) as proc, tracked(proc):
         try:
             output, _ = proc.communicate(body.encode(), timeout=180)
         except subprocess.TimeoutExpired:
@@ -128,12 +209,17 @@ def chat_messages(cfg, messages, max_tokens=6500, json_mode=False):
     if not _SLOTS.acquire(blocking=False):
         raise AIServiceError('Agent 正在处理其他任务，请稍后重试。')
     try:
+        if agent=='ollama':
+            import local_model
+            return local_model.answer(cfg.get('local_model'), messages, max_tokens, json_mode)
         with tempfile.TemporaryDirectory(prefix='ai-xue-agent-') as tmp:
             folder = Path(tmp)
             args, body = command(agent, binary, folder, *packet(messages, json_mode))
             output = run(args, body, folder)
             if agent == 'codex':
                 answer = (folder/'answer.txt').read_text(encoding='utf-8')
+            elif agent == 'copilot':
+                answer = output.decode('utf-8')
             else:
                 result = json.loads(output)
                 if result.get('type')!='result' or result.get('is_error'):

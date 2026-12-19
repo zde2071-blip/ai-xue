@@ -1,26 +1,51 @@
-# 学记一体 · 开发与验收
+# AI 学 · 开发与验收
 
-从[页面分工](product.md)、[决定记录](decisions.md)选出涉及的路径。前端入口在 `web/app.js`，服务入口在 `server.py`，完整安装见 [README](../README.md)。
+先从[页面分工](product.md)与[产品决定](decisions.md)选择真实路径。`web/index.html` 加载无构建的桌面前端，`web/desktop.js` 负责页面和路径，`web/app.js` 保留课程、笔记与共享交互。`server.py` 组装服务，`http_handler.py` 处理本机 HTTP。
 
-本机可双击外层「2 自动验收」中的「1 运行学记一体验收.command」。它会在临时目录测试当前源码，并在 375 和 1280 像素下检查首页加载、可见控件、页面宽度与资源错误。最近一次结果在同目录的「验收记录」。本机 Git 推送前另测待推送版本的依赖、后端和前端，不打开浏览器。更换电脑或重新克隆后需单独安装本机检查。
-
-| 改动位置 | 先检查 |
+| 开发位置 | 优先核对 |
 | --- | --- |
-| Agent 连接与输出格式 | `ai_services.py`、`learning_templates.py` 与 `tests/test_workspace_ai.py` |
-| 导航与窄屏布局 | `web/workspace.css`、`web/classified-navigation.js` 与 `tests/test_classified_navigation.cjs` |
-| 连接西浦 | `campus.py`、`extensions/ai-xue-campus/` 与 `tests/test_campus.py`、`tests/test_campus.cjs` |
-| 学习单元、学习入口 | `web/unit-workspace.js`、`web/learning-home.js` 与 `tests/test_unit_frontend.cjs` |
-| 复习、标记和编辑 | `web/review-focus.js`、`web/reading-marks.js` 与 `tests/test_review_focus.cjs` |
-| 校历与课表 | `web/academic-workspace.js`、`academic_import.py` 与 `tests/test_academic_import.py` |
-| 备考与外部接口 | `web/exam-preparation.js`、`tools/preparation_mcp.py` 与 `tests/test_preparation_mcp.py` |
+| 日历、倒计时和考试 | `exam_store.py`、`exam_progress.py`、`web/exam-calendar.js`、`web/calendar-scroll.js`、`tests/test_desktop_exam.cjs`、`tests/test_exam_workspace.py`、`tests/test_exam_store.py` |
+| 底部状态与独立设置 | `web/desktop.js`、`web/desktop-settings.js`、`web/learning-templates.js`、`learning_templates.py`、`tests/test_learning_templates.py` |
+| 学校发现、登录与增量合入 | `web/school.js`、`web/school-bridge.js`、`tests/test_school_bridge.cjs`、`school_directory.py`、`school_discovery.py`、`school_sync.py`、`exam_evidence.py`、`web/exam-evidence.js`、`tests/test_exam_evidence.py`、`desktop/shared/school-reader.js`、`desktop/tests/test_macos.py` |
+| 本机 Agent、线程、附件和流式回包 | `provider_settings.py`、`ai_services.py`、`local_model.py`、`tests/test_agent_selection.py`、`agent_stream.py`、`chat_input.py`、`web/agent-chat.js`、`tests/test_agent_stream.py` |
+| 目录、原件与逐块学习 | `web/study-desk.js`、`web/exam-files.js`、`web/classified-navigation.js`、`web/unit-workspace.js`、`web/source-viewer.js`、`course_dialogue.py`、`course_notes.py` |
+| 阅读、标记和外部修改 | `web/review-focus.js`、`web/reading-marks.js`、`web/pane-resize.js`、`markdown_files.py`、`tests/test_app_version_conflict.cjs` |
+| 真题、重做和复盘 | `exam_practice.py`、`paper_store.py`、`web/exam-room.js`、`web/exam-library.js`、`web/paper-directory.js`、`web/exam-attempt.js`、`web/exam-review.js`、`tests/test_paper_store.py` |
+| 仿真、标注、复盘与目录 | `practice_builder.py`、`practice_paper.py`、`practice_tools.py`、`exam_language.py`、`exam_notebook.py`、`web/practice-answer.js`、`web/paper-ink.js`、`web/exam-notebook.js`、`tests/test_practice_builder.py`、`tests/test_original_paper.py`、`tests/test_exam_workspace.py` |
+| 旧版备考数据和外部助手 | `preparation.py`、`tools/preparation_mcp.py`、`tests/test_preparation_mcp.py` |
+| 桌面布局、跨模块交互和打包 | `web/compact.css`、`tests/test_desktop_exam.cjs`、[桌面构建与测试](../desktop/README.md) |
 
-在项目根目录激活符合依赖要求的 Python 环境后运行以下命令。HTTP 集成测试使用临时资料、随机端口和模拟响应。
+## 运行全部检查
+
+使用 Python 3.11–3.14 的独立虚拟环境、Node.js 22 或更高版本。真实 Office 测试需安装 LibreOffice。以下命令在项目根目录的同一个终端运行。先设置全新的临时资料和配置，服务与测试不接触个人文件。
 
 ```sh
-python -m pip check
-python -m unittest discover -s tests -q
-node --check web/app.js
-node --test tests/*.cjs
+set -e
+work=$(mktemp -d)
+export STUDY_VAULT="$work/vault" STUDY_CONFIG_DIR="$work/config"
+python3 -m pip install -r requirements.txt
+python3 -m pip check
+python3 -m unittest discover -s tests -v
+for f in web/*.js; do node --check "$f"; done
+for f in web/legacy/*.js desktop/shared/*.js; do node --check "$f"; done
+for f in tests/test_*.cjs; do node "$f"; done
+python3 desktop/tests/backend_smoke.py
 ```
 
-回归时重点检查一次导入、学习、追问、生成笔记、修改、重开，再验证旧版本写入被拒绝。界面变更另验电脑与手机布局。测试数据与个人学习资料分开。工作流定义见 [ci.yml](../.github/workflows/ci.yml)，远端是否执行按实际提交查询。
+`web/legacy/` 只供旧学期数据与界面行为回归，正式入口和安装包不加载这些文件。
+
+检查 HTTP 时可在同一终端以 `PORT=18967 python3 server.py` 启动隔离预览，先确认端口空闲。现有的个人后台服务与资料目录保持原样。自动化流程见[仓库检查](../.github/workflows/ci.yml)。
+
+浏览器与原生截图复现见[桌面图册](../desktop/README.md#复现桌面图册)。只对合成站点和临时数据运行截图脚本。
+
+设置 `BROWSER_BIN` 指向独立的无窗口 agent-browser 启动器后，运行 `python3 desktop/tests/frontend_regression.py`。这组[前端回归测试](../desktop/tests/frontend_regression.py)为每个用例创建临时资料和独立浏览器会话，检查保存期间继续输入、迟到的响应、双窗口重做与笔记冲突、窄屏目录和日历位置。计时用例会等待一分钟自然交卷。单独复测某项可在命令后加用例名，例如 `Frontend.test_table`。
+
+## 真实用例
+
+1. 在 1060×650、1280×800、1440×900 切换四周、日、周、月、年。每个视图的「‹ 今天 ›」必须相邻且顺序一致。四周、月视图用真实滚轮双向跨月，停在半行进入考试后返回，再从桌面切到窄屏并切回。检查今天、过去、待定、考试期、同日多场和跨年。仅考前 1、3、7 天出现三种不同色块，同一日历格只出现一次。每场仅一条总进度。点考试进入学习。工作区顶部仅有「学习、练习、笔记」。分别从课件、答题、复盘和笔记点考试名，检查弹窗顶部的「安排、考核、通知」，用点击和方向键切换。展开长通知后检查滚动、取消编辑及导入返回的位置。关闭详情后检查原页面地址、原件、题号、未发问题和复习标记。用 390×844、768×1024 核对收起目录、选卷和继续答题。
+2. 从未选校、已选校、普通浏览器和桌面无回执检查更新。用三个回环站点模拟一次登录、考试子菜单、课程手册、通知与多页题录。核对第 2 页的旧年份，部分结果不清空已保存记录。手册日期和总表冲突时核对两条证据。测试取消、断网、重试、手动字段保护、重新检查去重。粘贴老师邮件，拒绝无原文的 AI 建议。
+3. 随堂测验选第 1–3 周，期末选第 1–6 周。核对课件去重、未知周次、周次与课堂类型筛选。切换周次与课堂类型顺序，测试拖动、Alt 加方向键、全部取消和平铺。收起一层后立即搜索再清空，确认树状态恢复。含多个课次的文件按真实周次与类型配对。手动排除选读资料，加入范围外的课件，再恢复自动范围。旧分段笔记应可读且不会误计完整复习。拖放原件，切换讲法并重开。确认一块后中途退出，不能提前结课。再次学习后确认其余块，只生成一篇笔记。学过状态共享，阅读、批量已复习与撤销仅更新当前考试。
+4. 重开长笔记，检查原件收起、阅读位置、划线和完整左右追问。用同一设置入口压缩、展开、编辑和恢复。在复盘笔记中输入未保存的内容，变更左侧层级、搜索和清空，确认右侧编辑器与草稿不变。新建文件夹，让 AI 汇编词汇或改名。预览后外部修改正文，确认拒绝使用旧预览且保留原文件。打开复盘笔记跳回指定轮次和题号。
+5. 从同一来源勾选多套试卷，测试同一份文件中同名卷与本地答题卡互不覆盖，再跨类选择，重开后核对每一套。试做、移出、重新加入，检查答卷仍在。断开测试 AI 后选好参考卷、题型和套数。进入设置，分别测试直接返回和连接后返回，保留选择且不自动出题。批量出卷时核对第二套结果和去重。用 3 道样题模拟 15 道选择题加 1 篇作文，检查真题原样复制被拒、题型分配、课堂原题的来源与身份、无样题时的依据提示。单选笔记时不要带入未勾选的习题，原卷文件按选择发送，重做中的原卷不作参考。分段建立原卷答题卡，测试整套、按题、不限时、计时、错题重练。作答时检查选择、文本、代码、表格、公式与附图。标记、框选原卷后重载，核对原题号、答题内容、标记和截止时间。
+6. 交卷、到期与重复交卷分别核对快照。按原题顺序复盘，核对翻译、存疑、错因、定位、手动自评。完成复盘后再核对知识和练习各半的总进度。重复一道题不重复增加分子，空交卷不算完成，未知题量按整套，手动调整可恢复自动。阅读版要在未连接 AI 时验证真词典、双向句译、选区翻译随草稿恢复和音频生成。用编程题和金融题中的 `return` 核对不同词义，确认解答和评分信息没有进入翻译。对比提示后答对和独立做对。重做中从「笔记」恢复答题，不能提前看见同卷答案。再次复盘保留原答卷及学生手动修改的复盘内容。
+7. 检查控制台与 HTTP 错误。预期版本冲突返回 409。桌面版另做双次启动、下载、学校临时会话与清除、关闭子进程、安装包内容核验。区分协议模拟、真实 CLI、学校实际账号和 Windows 真机结果。

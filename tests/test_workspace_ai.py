@@ -14,7 +14,7 @@ class LocalWorkspace(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             config = Path(directory) / 'provider.json'
             with patch.object(app, 'CONFIG', config):
-                self.assertEqual(app.workspace_profile(), {'id': 'local', 'name': '', 'avatar': ''})
+                self.assertEqual(app.workspace_profile(), {'id': 'local'})
                 self.assertEqual(list(config.parent.iterdir()), [])
 
     def test_legacy_profile_preserves_id_and_never_rewrites_accounts(self):
@@ -29,19 +29,17 @@ class LocalWorkspace(unittest.TestCase):
                            ('other-id', '其他旧资料', '', 0, 'other@example.test', 'legacy hash'))
             before = legacy.read_bytes()
             with patch.object(app, 'CONFIG', config):
-                self.assertEqual(app.workspace_profile(), {'id': 'legacy-id', 'name': '旧昵称', 'avatar': ''})
-                self.assertEqual(app.save_workspace_profile({'name': '新昵称'})['user']['name'], '新昵称')
-                self.assertEqual(app.workspace_profile()['id'], 'legacy-id')
+                self.assertEqual(app.workspace_profile(), {'id': 'legacy-id'})
                 self.assertEqual(legacy.read_bytes(), before)
 
-    def test_invalid_profile_photo_does_not_replace_current_profile(self):
+    def test_profile_write_routes_are_removed(self):
         with tempfile.TemporaryDirectory() as directory:
             config = Path(directory) / 'provider.json'
             with patch.object(app, 'CONFIG', config):
-                app.save_workspace_profile({'name': '本机用户'})
-                with self.assertRaises(app.Problem):
-                    app.save_workspace_profile({'name': '其他', 'avatar': 'https://example.test/photo.png'})
-                self.assertEqual(app.workspace_profile()['name'], '本机用户')
+                for route in ('/api/profile', '/api/workspace/profile'):
+                    with self.assertRaises(app.Problem) as raised:
+                        app.route_post(route, {'name': '本机用户'})
+                    self.assertEqual(raised.exception.status, 404)
 
 
 class AIServices(unittest.TestCase):

@@ -64,8 +64,8 @@ class ServerArchitectureTests(unittest.TestCase):
                 self.assertEqual(server.folder('example'), vault / '课程' / 'example')
                 self.assertFalse(server.active_ai()['connected'])
                 with patch.object(server, 'write_text') as writer:
-                    server.route_post('/api/workspace/profile', {'name': 'test'})
-                    self.assertEqual(writer.call_args.args[0], config.with_name('workspace-profile.json'))
+                    server.route_post('/api/ai/disconnect', {})
+                    self.assertEqual(writer.call_args.args[0], config.with_name('agent.json'))
 
     def test_verification_uses_live_cli(self):
         with tempfile.TemporaryDirectory() as tmp, patch.multiple(

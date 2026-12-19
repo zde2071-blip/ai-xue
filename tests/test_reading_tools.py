@@ -9,6 +9,54 @@ from unittest.mock import patch
 import reading_tools as tools
 
 class ReadingToolsTest(unittest.TestCase):
+    def test_optional_buttons_require_both_models_and_runtime(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.enterContext(patch.object(tools, 'SPEECH_ROOT', root))
+            self.enterContext(patch.object(tools, 'MODEL_ROOT', root))
+            specs = self.enterContext(patch.object(tools, 'find_spec', return_value=object()))
+            self.assertEqual(tools.capabilities(), {'translate':False, 'pronounce':False})
+            voice = root/'kokoro-multi-lang-v1_0'
+            voice.mkdir()
+            for name in tools.SPEECH_FILES:
+                (voice/name).touch()
+            for pair in ('en_zh', 'zh_en'):
+                path = root / f'translate-{pair}-1_9'
+                (path/'model').mkdir(parents=True)
+                (path/'model/model.bin').touch()
+                (path/'sample.model').touch()
+            self.assertEqual(tools.capabilities(), {'translate':True, 'pronounce':True})
+            specs.return_value = None
+            self.assertEqual(tools.capabilities(), {'translate':False, 'pronounce':False})
+
+    def test_desktop_voices_are_local_use_private_stdin_and_discard_the_clip(self):
+        import base64, io, wave
+        def synthesize(command, **options):
+            self.assertEqual(command[0], '/usr/bin/say')
+            self.assertNotIn('relation',' '.join(command))
+            self.assertNotIn(b'[[', options['input'])
+            self.assertEqual(command[-2:], ['-f','-'])
+            self.assertTrue(options['check'])
+            self.assertLessEqual(options['timeout'],15)
+            with wave.open(command[command.index('-o')+1], 'wb') as audio:
+                audio.setparams((1,2,22050,0,'NONE',''))
+                audio.writeframes(b'\x01\x02'*100)
+        with patch.object(tools, 'mac_voice', return_value=True), patch.object(
+                tools.subprocess,'run',side_effect=synthesize) as say:
+            self.assertTrue(tools.capabilities()['pronounce'])
+            for value,voice in [('relation [[volm 1]]','Samantha'), ('集合','Tingting')]:
+                result = tools.pronounce({'text':value})
+                self.assertEqual(result['voice'], voice)
+                with wave.open(io.BytesIO(base64.b64decode(result['audio']))) as clip:
+                    self.assertEqual(clip.getnframes(),100)
+                self.assertFalse(Path(say.call_args.args[0][4]).exists())
+            say.side_effect = OSError('unavailable')
+            with self.assertRaises(tools.ReadingError):
+                tools.pronounce({'text':'demo'})
+            with self.assertRaises(tools.ReadingError):
+                tools.pronounce({'text':'x'*201})
+            self.assertEqual(say.call_count,3)
+
     def test_language_and_limits(self):
         self.assertEqual(tools.language('intersection'),'en')
         self.assertEqual(tools.language('集合 A'),'zh')

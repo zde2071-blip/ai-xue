@@ -3,9 +3,10 @@
 import argparse
 import base64
 import json
-import mimetypes
+import os
+from pathlib import Path
 import sys
-from urllib.request import Request, HTTPRedirectHandler, build_opener
+from urllib.request import Request, HTTPRedirectHandler, ProxyHandler, build_opener
 from urllib.parse import urlparse
 
 SCHEMAS={
@@ -20,18 +21,51 @@ SCHEMAS={
 }
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
+def desktop_port_file():
+ if os.environ.get('AI_XUE_DATA_HOME'):
+  home=Path(os.environ['AI_XUE_DATA_HOME']).expanduser()
+ elif sys.platform=='darwin':
+  home=Path.home()/'Library/Application Support/AI Xue'
+ elif sys.platform=='win32':
+  home=Path(os.environ['LOCALAPPDATA'])/'AI Xue'
+ else:
+  home=Path.home()/'.local/share/ai-xue'
+ return home/'config'/'desktop.port'
+
+def desktop_url(opener):
+ try:
+  value=desktop_port_file().read_text('ascii').strip()
+  if not value.isdigit() or not 1024<=int(value)<=65535:raise ValueError
+  url='http://127.0.0.1:'+str(int(value))
+  with opener.open(url+'/api/health',timeout=3) as response:
+   if json.loads(response.read(256))!={'app':'ai-xue','ready':True}:raise ValueError
+  return url
+ except (ValueError,OSError):
+  raise ValueError('请先打开 AI 学桌面客户端。') from None
+
 class NoRedirect(HTTPRedirectHandler):
  def redirect_request(self, req, fp, code, msg, headers, newurl):
   return None
 
+def exam_for_assistant(item):
+ # Writes also return the whole preparation view, including the legacy calendar.
+ if isinstance(item,list):
+  return [exam_for_assistant(v) for v in item]
+ if isinstance(item,dict):
+  return {k:exam_for_assistant(v) for k,v in item.items() if k not in ('seat','area','entrance')}
+ return item
+
 class Bridge:
- def __init__(self,url):
-  parsed=urlparse(url)
-  if parsed.scheme!='http' or parsed.hostname not in ('127.0.0.1','localhost') or parsed.username or parsed.password or parsed.path not in ('','/') or parsed.query or parsed.fragment:raise ValueError('仅允许本机 AI 学服务地址。')
-  self.url=url.rstrip('/')
-  self.opener=build_opener(NoRedirect())
+ def __init__(self,url=None):
+  self.opener=build_opener(ProxyHandler({}),NoRedirect())
+  self.url=None
+  if url is not None:
+   parsed=urlparse(url)
+   if parsed.scheme!='http' or parsed.hostname not in ('127.0.0.1','localhost') or parsed.username or parsed.password or parsed.path not in ('','/') or parsed.query or parsed.fragment:raise ValueError('仅允许本机 AI 学服务地址。')
+   self.url=url.rstrip('/')
  def api(self,path,data=None,binary=False):
-  req=Request(self.url+path,data=json.dumps(data).encode() if data is not None else None,headers={'Content-Type':'application/json','X-Study-App':'1'})
+  url=self.url or desktop_url(self.opener)
+  req=Request(url+path,data=json.dumps(data).encode() if data is not None else None,headers={'Content-Type':'application/json','X-Study-App':'1'})
   with self.opener.open(req,timeout=120) as response:
    raw=response.read(MAX_RESPONSE_BYTES + 1)
    if len(raw)>MAX_RESPONSE_BYTES:raise ValueError('响应超过 8 MB。')
@@ -40,11 +74,12 @@ class Bridge:
   if name not in SCHEMAS:raise ValueError('未知工具。')
   properties=SCHEMAS[name][1]
   if not isinstance(args,dict) or set(args)!=set(properties):raise ValueError('参数缺失或包含未知字段。')
-  if name=='list_exams':return self.api('/api/preparation')
+  if name=='list_exams':
+   return exam_for_assistant(self.api('/api/preparation'))
   if name=='list_notes':return self.api('/api/library')
   if name in ('get_exam','read_material'):
    context=self.api('/api/preparation/context',{'exam_id':args['exam_id']})
-   if name=='get_exam':return context
+   if name=='get_exam':return exam_for_assistant(context)
    material=next((r for r in context['materials'] if r['id']==args['material_id']),None)
    if not material:raise ValueError('这份材料未关联当前考试。')
    key=material['id'];workspace=context['workspace'];exam=context['exam']
@@ -55,7 +90,7 @@ class Bridge:
    if mime.startswith('text/') or material['filename'].endswith(('.md','.txt')):return {'filename':material['filename'],'text':raw.decode('utf-8-sig')}
    return {'filename':material['filename'],'mimeType':mime,'base64':base64.b64encode(raw).decode()}
   action={'select_notes':'notes','add_materials':'materials','save_analysis':'analysis','save_practice':'practice'}[name]
-  return self.api('/api/preparation/workspace',{**args,'action':action})
+  return exam_for_assistant(self.api('/api/preparation/workspace',{**args,'action':action}))
  def dispatch(self,message):
   method=message.get('method');params=message.get('params',{})
   if method=='initialize':return {'protocolVersion':'2025-06-18','capabilities':{'tools':{}},'serverInfo':{'name':'ai-xue-preparation','version':'1.0'}}
@@ -70,7 +105,12 @@ class Bridge:
    except Exception as e:return {'content':[{'type':'text','text':str(e)}],'isError':True}
   raise ValueError('未知 MCP 方法。')
 def main():
- parser=argparse.ArgumentParser();parser.add_argument('--url',default='http://127.0.0.1:8767');bridge=Bridge(parser.parse_args().url)
+ parser=argparse.ArgumentParser()
+ address=parser.add_mutually_exclusive_group()
+ address.add_argument('--url',default='http://127.0.0.1:8767')
+ address.add_argument('--desktop',action='store_true',help='连接桌面客户端启动的本地服务')
+ args=parser.parse_args()
+ bridge=Bridge(None if args.desktop else args.url)
  for line in sys.stdin:
   try:
    message=json.loads(line)

@@ -65,13 +65,6 @@ class RevisionTests(unittest.TestCase):
         self.assertEqual(raised.exception.status, 409)
         return str(raised.exception)
 
-    def test_profile_conflict(self):
-        old = app.workspace_profile(with_etag=True)['etag']
-        updated = app.route_post('/api/profile', {'etag': old, 'name': 'first'})['user']
-        self.assertNotEqual(updated['etag'], old)
-        self.conflict(app.route_post, '/api/workspace/profile', {'etag': old, 'name': 'second'})
-        self.assertEqual(app.workspace_profile(with_etag=True), updated)
-
     def test_outline_conflict(self):
         course = app.seed_demo()
         endpoint = '/api/courses/' + course['id'] + '/outline'

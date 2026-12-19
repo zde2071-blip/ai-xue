@@ -1,0 +1,300 @@
+import Cocoa
+import WebKit
+
+enum Sites {
+    static let core = "https://core.xjtlu.edu.cn"
+    static let etd = "https://etd.xjtlu.edu.cn"
+    #if AIXUE_TEST && !AIXUE_SAMPLE
+    static let origins = Array(CommandLine.arguments[1...3])
+    #else
+    static let origins = ["https://ebridge.xjtlu.edu.cn", core, etd]
+    #endif
+    static let steps = ["ebridge", "lm", "etd"]
+    static func same(_ uri: URL?, _ origin: String) -> Bool {
+        guard let url = uri, let base = URL(string: origin), url.user == nil, url.password == nil,
+              url.scheme == base.scheme, url.host?.lowercased() == base.host else { return false }
+        let port = base.scheme == "https" ? 443 : 80
+        return (url.port ?? port) == (base.port ?? port)
+    }
+    static func school(_ url: URL) -> Bool {
+        #if AIXUE_TEST
+        return origins.contains { same(url, $0) }
+        #else
+        guard url.scheme == "https", url.user == nil, url.password == nil, (url.port ?? 443) == 443,
+              let host = url.host?.lowercased() else { return false }
+        return host.hasSuffix(".xjtlu.edu.cn") || host == "login.microsoftonline.com"
+        #endif
+    }
+    static func route(_ url: String, fetch: Bool) -> Bool {
+        func matches(_ pattern: String) -> Bool {
+            url.range(of: pattern, options:.regularExpression) == url.startIndex..<url.endIndex
+        }
+        if matches(#"^https://core\.xjtlu\.edu\.cn/mod/(resource|folder)/view\.php\?id=[1-9][0-9]{0,11}$"#) { return true }
+        return !fetch && (matches(#"^https://core\.xjtlu\.edu\.cn/mod/forum/discuss\.php\?d=[1-9][0-9]{0,11}$"#) ||
+            matches(#"^https://etd\.xjtlu\.edu\.cn/index\.html#/(SearchDetail/[\w-]+|(New)?PaperDetail/[\w-]+/[\w-]+/[\w-]+)$"#))
+    }
+}
+
+struct Command: Decodable {
+    let type: String, request: String, remember: Bool, courses: [String], url: String
+    let useSaved: Bool?
+    static func decode(_ body: Any) -> Command? {
+        guard let text = body as? String, text.utf8.count <= 4096,
+              let job = try? JSONDecoder().decode(Command.self, from: Data(text.utf8)),
+              UUID(uuidString: job.request)?.uuidString.lowercased() == job.request,
+              ["preferences","retain","release","cancel","skip","connect","fetch","open","forget"].contains(job.type),
+              job.courses.count <= 60, job.courses.allSatisfy({
+                  $0.range(of: #"^[A-Z]{2,8}[0-9]{2,4}(TC|[A-Z])?\z"#, options:.regularExpression) != nil
+              }) else { return nil }
+        if job.type == "fetch" || job.type == "open" {
+            guard job.url.count < 400, job.url.utf8.count == job.url.count,
+                  Sites.route(job.url, fetch: job.type == "fetch") else { return nil }
+        } else if !job.url.isEmpty { return nil }
+        return job
+    }
+    var destination: String {
+        #if AIXUE_TEST
+        return url.replacingOccurrences(of: Sites.core, with: Sites.origins[1])
+                  .replacingOccurrences(of: Sites.etd, with: Sites.origins[2])
+        #else
+        return url
+        #endif
+    }
+}
+
+@MainActor
+final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
+    let command: Command
+    let view: WKWebView
+    let panel: NSWindow
+    var deliver: ((String, [String: Any]) -> Void)?
+    private let reader: String
+    private let label = NSTextField(labelWithString:"")
+    private let nextButton = NSButton()
+    private var timer: Timer?
+    private var deadline: Date = .distantFuture
+    private var phase = ""
+    private var absoluteDeadline: Date = .distantFuture
+    private var step = -1
+    private var generation = 0
+    private var redirects = 0
+    private var readySince = Date.distantFuture
+    private var ready = false
+    private var busy = false
+    private var ended = false
+    private var snapshot: [String:Any] = [:]
+    private var kind: String { command.type == "fetch" ? "asset" : Sites.steps[step] }
+
+    init(_ job: Command, reader: String, store: WKWebsiteDataStore) {
+        command = job
+        self.reader = reader
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = store
+        config.preferences.inactiveSchedulingPolicy = .none
+        view = WKWebView(frame:.zero, configuration:config)
+        panel = NSWindow(contentRect:NSRect(x:0,y:0,width:1030,height:720),
+                         styleMask:[.titled,.closable,.resizable,.miniaturizable], backing:.buffered, defer:false)
+        super.init()
+        panel.isReleasedWhenClosed = false
+        panel.delegate = self
+        panel.title = "学校连接"
+        panel.minSize = NSSize(width:650, height:480)
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        panel.center()
+        view.navigationDelegate = self
+        view.uiDelegate = self
+        view.allowsBackForwardNavigationGestures = true
+        label.lineBreakMode = .byTruncatingTail
+        label.setContentCompressionResistancePriority(.defaultLow, for:.horizontal)
+        nextButton.title = "跳过此站"
+        nextButton.target = self
+        nextButton.action = #selector(skip)
+        nextButton.isHidden = job.type != "connect"
+        let close = NSButton(title:job.type == "open" ? "完成" : "取消",target:panel,action:#selector(NSWindow.performClose(_:)))
+        let bar = NSStackView(views:[label, nextButton, close])
+        bar.spacing = 12
+        let body = panel.contentView!
+        for item in [bar as NSView,view as NSView] {
+            item.translatesAutoresizingMaskIntoConstraints = false
+            body.addSubview(item)
+        }
+        NSLayoutConstraint.activate([
+            bar.leadingAnchor.constraint(equalTo:body.leadingAnchor,constant:16),
+            bar.trailingAnchor.constraint(equalTo:body.trailingAnchor,constant:-16),
+            bar.centerYAnchor.constraint(equalTo:body.topAnchor,constant:23),
+            view.topAnchor.constraint(equalTo:body.topAnchor,constant:46),
+            view.leadingAnchor.constraint(equalTo:body.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo:body.trailingAnchor),
+            view.bottomAnchor.constraint(equalTo:body.bottomAnchor)
+        ])
+        body.layoutSubtreeIfNeeded()
+    }
+    private func present() {
+        guard !panel.isVisible, !ended else { return }
+        #if AIXUE_TEST
+        // Exercise the same presentation path without exposing a window or taking user focus.
+        panel.alphaValue = 0
+        panel.ignoresMouseEvents = true
+        #else
+        NSApp.activate(ignoringOtherApps:true)
+        #endif
+        if panel.isMiniaturized { panel.deminiaturize(nil) }
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(view)
+    }
+    func start() {
+        if command.type == "open" {
+            present()
+            label.stringValue = "学校原文 · 仅供个人学习"
+            deliver?("progress", ["step":"open","phase":"loading"])
+            view.load(URLRequest(url:URL(string:command.destination)!))
+            return
+        }
+        timer = Timer.scheduledTimer(withTimeInterval:0.6, repeats:true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.check() }
+        }
+        advance()
+    }
+    @objc func skip() {
+        if command.type == "connect" { advance() }
+    }
+    private func advance() {
+        guard !ended else { return }
+        if command.type == "fetch" {
+            if step != -1 { end("failed"); return }
+            step = 1
+        } else { step += 1 }
+        if step >= Sites.steps.count { end("result", ["snapshot":snapshot]); return }
+        generation += 1
+        ready = false
+        busy = false
+        phase = ""
+        absoluteDeadline = Date().addingTimeInterval(215)
+        redirects = 0
+        label.stringValue = "请在学校页面完成验证。成功后将自动继续同步。"
+        progress("loading")
+        view.stopLoading()
+        let url = URL(string:Sites.origins[step] + (step == 2 ? "/index.html#/Search" : "/"))!
+        view.load(URLRequest(url:url))
+    }
+    private func progress(_ state: String) {
+        guard !ended, phase != state, command.type != "open", Sites.steps.indices.contains(step) else { return }
+        phase = state
+        if state == "login" { present() }
+        else if panel.isVisible { panel.orderOut(nil) }
+        let seconds: TimeInterval = state == "login" ? 175 : state == "reading" ? 85 : 25
+        deadline = min(absoluteDeadline,Date().addingTimeInterval(seconds))
+        deliver?("progress", ["step":kind,"phase":phase])
+    }
+    private func check() {
+        guard !ended else { return }
+        if Date() > deadline {
+            if command.type == "connect", phase != "login" || !snapshot.isEmpty { advance() }
+            else { end("failed", ["reason":"timeout"]) }
+            return
+        }
+        let origin = Sites.origins[step]
+        guard !busy, ready else { return }
+        // A SAML hand-off can render briefly at a different origin. Do not run a
+        // reader there. Surface only an actual stop in the identity flow.
+        guard Sites.same(view.url,origin) else {
+            if Date().timeIntervalSince(readySince) >= 1.5 { progress("login") }
+            return
+        }
+        // Search this term's modules before older exams in the local calendar.
+        var courses = Set<String>()
+        if let table = snapshot["ebridge"] as? [String:Any],
+           let headers = table["headers"] as? [String], let rows = table["rows"] as? [[String]],
+           let i = headers.firstIndex(where:{ $0.lowercased().filter { !$0.isWhitespace } == "modulecode" }) {
+            for row in rows where row.indices.contains(i) { courses.insert(row[i].uppercased().replacingOccurrences(of:" ",with:"")) }
+        }
+        if let lm = snapshot["lm"] as? [String:Any], let rows = lm["courses"] as? [[String:Any]] {
+            for row in rows {
+                guard let name = (row["shortname"] as? String)?.uppercased(),
+                      let code = name.range(of:#"^[A-Z]{2,8}\s*[0-9]{2,4}(?:TC|[A-Z])?(?![A-Z0-9])"#,options:.regularExpression)
+                else { continue }
+                courses.insert(name[code].filter { !$0.isWhitespace })
+            }
+        }
+        let targets = courses.sorted() + command.courses.filter { !courses.contains($0) }
+        let job: [String:Any] = ["origin":origin,"step":kind,"request":command.request,
+                                 "courses":targets,"url":command.destination,"redirects":redirects]
+        let current = generation
+        busy = true
+        view.callAsyncJavaScript("return (\(reader))(job)",arguments:["job":job],in:nil,in:.page) { [weak self] response in
+            guard let self, !self.ended, current == self.generation else { return }
+            self.busy = false
+            guard self.ready, Sites.same(self.view.url,origin) else { return }
+            guard case let .success(result) = response, let item = result as? [String:Any],
+                  let state = item["state"] as? String else {
+                self.end("failed", ["reason":"reader"]); return
+            }
+            if state == "wait" { return }
+            if state == "login" { self.progress("login"); return }
+            if state == "working" { self.progress("reading"); return }
+            if state == "unavailable" { self.advance(); return }
+            guard state == "done", let data = item["data"] as? [String:Any],
+                  JSONSerialization.isValidJSONObject(data) else { return }
+            if self.kind == "asset" { self.end("asset", ["data":data]); return }
+            self.snapshot[self.kind] = data
+            self.advance()
+        }
+    }
+
+    func end(_ type: String? = nil, _ data: [String:Any] = [:]) {
+        guard !ended else { return }
+        ended = true
+        timer?.invalidate()
+        view.stopLoading()
+        view.navigationDelegate = nil
+        view.uiDelegate = nil
+        if panel.delegate != nil { panel.delegate = nil; panel.close() }
+        if let type { deliver?(type,data) }
+        deliver = nil
+    }
+    func windowWillClose(_ notification: Notification) {
+        panel.delegate = nil
+        end(command.type == "open" ? "opened" : "cancelled")
+    }
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = action.request.url, Sites.school(url), !action.shouldPerformDownload else {
+            decisionHandler(.cancel)
+            if action.targetFrame?.isMainFrame == true, action.request.url?.scheme != "about" {
+                end("failed", ["reason":"blocked"])
+            }
+            return
+        }
+        if action.targetFrame == nil {
+            decisionHandler(.cancel)
+            if action.sourceFrame.isMainFrame || action.navigationType == .linkActivated { webView.load(action.request) }
+        } else { decisionHandler(.allow) }
+    }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        generation += 1
+        redirects += 1
+        ready = false
+        busy = false
+    }
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        panel.title = "学校连接   ·   " + (webView.url?.host ?? "")
+    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        ready = true
+        readySince = Date()
+    }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        navigationFailed(error)
+    }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        navigationFailed(error)
+    }
+    private func navigationFailed(_ error: Error) {
+        if (error as NSError).code == NSURLErrorCancelled { return }
+        if command.type == "connect", !snapshot.isEmpty { advance() }
+        else { end("failed", ["reason":"network"]) }
+    }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        end("failed", ["reason":"window"])
+    }
+}

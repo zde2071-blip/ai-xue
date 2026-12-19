@@ -19,6 +19,19 @@
 
   const formatting = {extensions: [
     {
+      // A closing parenthesis followed by Han text is a frequent boundary in
+      // bilingual lecture notes. CommonMark otherwise joins two separate bold
+      // terms or prints the asterisks. Work on inline tokens, never the file.
+      name: 'studyCjkStrong',
+      level: 'inline',
+      tokenizer(source) {
+        if (!source.startsWith('**')) return;
+        const match = /^\*\*(?![\s*])((?:\\[^\n]|[^\\*`\n]|`[^`\n]*`|\*(?!\*))+?)\*\*(?=\p{Script=Han})/u.exec(source);
+        if (!match || !/[\p{P}\p{S}]$/u.test(match[1])) return;
+        return {type: 'strong', raw: match[0], text: match[1], tokens: this.lexer.inlineTokens(match[1])};
+      }
+    },
+    {
       name: 'studyDisplayMath',
       level: 'block',
       start: source => source.search(/(?:^|\n) {0,3}(?:\$\$|\\\[)/),

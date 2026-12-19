@@ -25,3 +25,6 @@ __pycache__/
 /web/vendor/mermaid-runtime.js
 /web/vendor/mermaid-runtime.version
 /tools/note-export-runtime/
+
+# Desktop staging, local runtimes, installers and test evidence
+/desktop/build/

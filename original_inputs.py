@@ -22,8 +22,20 @@ def attach(cfg,messages,originals,fail):
             parts.append({'type':'text','text':heading+'\n'+text});continue
         mime=MIMES.get(suffix)
         if not mime:raise fail('当前尚不支持直传这种原件格式，请使用 PDF、PPTX、DOCX、图片或文字文件。')
-        if cfg.get('agent')=='claude':
-            raise fail('Claude Code 当前仅支持文字。请在 AI 服务中切换到 Codex CLI 后重试。')
+        if cfg.get('agent') in ('claude', 'copilot') or (cfg.get('agent')=='ollama' and not cfg.get('vision')):
+            if mime.startswith('image/'):
+                raise fail('当前 AI 仅支持文字，请换用支持图片的模型。')
+            import re
+            import material_extract
+            from types import SimpleNamespace
+            text = material_extract.extract(SimpleNamespace(Problem=fail), name, raw)
+            readable = re.sub(r'【第 \d+ 页】', '', text).strip()
+            if not readable:
+                raise fail('无法提取原件文字，请切换到支持图片的模型读取扫描页。')
+            if len(text)>180000:
+                raise fail('原件文字过长，请先缩小关联的页码范围。')
+            parts.append({'type':'text','text':heading+'\n[仅提取文字，不含图形和版式，不推断图示。]\n'+text})
+            continue
         if mime.startswith('image/'):
             pages=[raw]
         else:
@@ -73,10 +85,14 @@ def select_pages(name,raw,pages):
     out=io.BytesIO()
     if suffix=='.pdf':
         from pypdf import PdfReader,PdfWriter
-        reader=PdfReader(io.BytesIO(raw));writer=PdfWriter()
-        if not wanted or wanted[0]<1 or wanted[-1]>len(reader.pages):raise ValueError('关联页码超出原件范围。')
-        for number in wanted:writer.add_page(reader.pages[number-1])
-        writer.write(out)
+        from pypdf.errors import PyPdfError
+        try:
+            reader=PdfReader(io.BytesIO(raw));writer=PdfWriter()
+            if not wanted or wanted[0]<1 or wanted[-1]>len(reader.pages):raise ValueError('关联页码超出原件范围。')
+            for number in wanted:writer.add_page(reader.pages[number-1])
+            writer.write(out)
+        except (PyPdfError, UnicodeError, RecursionError):
+            raise ValueError('无法读取引用页，请检查 PDF 文件。') from None
     elif suffix=='.pptx':
         from pptx import Presentation
         from material_extract import check_office_package

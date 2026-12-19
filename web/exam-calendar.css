@@ -1,0 +1,220 @@
+/* Week boundaries carry the dates. Every exam has its own combined meter. */
+.calendar-home{display:flex;flex-direction:column;min-height:0;min-width:0;width:100%;--chip:#f2f2f2;--tag:#202020;--marker:#343434}
+.calendar-canvas{display:flex;min-height:0;flex:1;flex-direction:column;padding:0 clamp(24px,3.2vw,64px) clamp(20px,3vh,40px)}
+.calendar-canvas>header{display:flex;align-items:center;gap:12px;min-height:clamp(62px,9vh,92px);flex:none}
+.calendar-canvas>header h2{font-size:21px;letter-spacing:-.4px;min-width:0;font-variant-numeric:tabular-nums}
+.calendar-period{display:inline-flex;align-items:stretch;flex:none;margin-left:auto;gap:0;padding:2px;border-radius:8px;background:#f3f3f3}
+.calendar-period button,.calendar-period .icon-button,.calendar-period .quiet-action{display:grid;place-items:center;flex:none;width:30px;height:28px;min-height:28px;padding:0;margin:0;border-radius:6px;color:#383838}
+.calendar-period .quiet-action{width:48px;font-size:13px}
+.calendar-period button:hover{background:#e4e4e4}
+.calendar-period button:active{background:#d9d9d9}
+.calendar-period svg{width:15px;height:15px}
+.calendar-segments{flex:none}
+.calendar-weekdays,.calendar-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.calendar-weekdays{font-size:12px;color:var(--muted);padding:2px 0 10px}
+.calendar-weekdays span{padding-left:14px}
+.exam-month-grid{min-height:0;flex:1;border-block:1px solid var(--line);overflow:auto;overscroll-behavior-y:contain;overflow-anchor:none;scrollbar-width:none;position:relative}
+.exam-month-grid::-webkit-scrollbar{display:none}
+.calendar-track{height:100%;position:relative}
+.calendar-week{height:calc(100% / var(--rows));min-height:88px;gap:1px;background:var(--line);border-bottom:1px solid var(--line)}
+.calendar-track.virtual .calendar-week{position:absolute;inset-inline:0;height:var(--stride);min-height:0}
+.month-cell{position:relative;container-type:size;background:white;display:flex;flex-direction:column;min-height:0;padding:clamp(6px,1vh,14px) 9px;font-variant-numeric:tabular-nums}
+.cell-date{display:flex;align-items:center;gap:5px;margin:0 0 5px -2px;font-size:13px;color:var(--sub);position:static;align-self:start}
+.cell-date:before{content:"";position:absolute;inset:0}
+.cell-date:hover span{box-shadow:0 0 0 2px var(--line)}
+.cell-date span{display:grid;place-items:center;height:25px;min-width:25px;padding:0 3px;font-weight:500;border-radius:50%}
+.cell-date small{font-size:12px;margin-left:5px;margin-right:-6px}
+.exam-count{display:inline-flex;align-items:center;justify-content:center;flex:none;white-space:nowrap;min-width:33px;padding:0 6px;border-radius:5px;font-size:11px;font-weight:550;line-height:19px;font-style:normal;font-variant-numeric:tabular-nums}
+.exam-count[data-days-left="1"]{background:#fce1de;color:#9a2b24}
+.exam-count[data-days-left="3"]{background:#ffebce;color:#854608}
+.exam-count[data-days-left="7"]{background:#e2ebf7;color:#385779}
+.is-outside .cell-date,.is-past .cell-date{color:#a4a4a4}
+.is-today .cell-date span{color:white;background:var(--ink)}
+.is-past .day-exam{color:var(--muted);--marker:#aaa}
+.day-exams{display:flex;flex-direction:column;gap:3px;position:relative;z-index:2;min-height:0;overflow-y:auto;scrollbar-width:thin}
+.day-exam{display:flex;align-items:center;padding:4px 5px;gap:4px;white-space:nowrap;min-width:0;font-size:13px;line-height:18px;border-radius:6px;background:var(--chip);color:var(--tag)}
+.day-exams .day-exam{align-items:stretch;flex:none;flex-direction:column;gap:4px;padding:5px 5px 4px;background:transparent}
+.day-exam:hover,.day-exam:focus-visible{background:var(--hover)}
+.day-exam strong{overflow:hidden;text-overflow:ellipsis;letter-spacing:-.1px;font-weight:550}
+.day-exams .exam-meter{gap:10px;max-width:173px}
+.day-exams .exam-meter [role=progressbar]{height:4px;background:#eaeaea}
+.day-exams .exam-meter b{font-size:11px;line-height:14px;min-width:23px;text-align:right}
+.day-more{position:absolute;top:9px;right:5px;font-size:11px;color:var(--sub);border-radius:4px;padding:3px;z-index:2}
+.day-more:hover{background:var(--hover);color:var(--ink)}
+@container (max-width:120px){
+  .cell-date{gap:2px}
+  .cell-date:has(.exam-count) small{margin-left:0;margin-right:-4px}
+  .cell-date:has(.exam-count):has(~.day-more) small{display:none}
+}
+.month-cell:has(.day-exam:nth-child(2)){padding-block:3px}
+.month-cell:has(.day-exam:nth-child(2)) .cell-date{margin-bottom:0}
+.day-exams:has(>.day-exam:nth-child(2)) .day-exam{gap:0;padding-block:2px}
+@container (max-height:105px){
+  .cell-date{margin-bottom:1px}
+  .day-exams:has(>.day-exam:nth-child(2)){gap:2px}
+  .day-exams:has(>.day-exam:nth-child(2)) .day-exam{padding-block:0;line-height:16px}
+  .day-exams:has(>.day-exam:nth-child(2)) .exam-meter b{font-size:10px;line-height:12px}
+}
+@container (max-height:88px){
+  .cell-date{margin-bottom:0}
+  .cell-date span{min-width:21px;height:21px;font-size:12px}
+  .day-exams .day-exam{gap:0;padding-block:1px}
+}
+@container (min-height:130px){
+  .day-exams .day-exam strong{white-space:normal;word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+}
+.countdown-entry{width:100%;display:flex;gap:13px;align-items:center;padding:21px 3px;border-bottom:1px solid var(--hair);text-align:left;position:relative;isolation:isolate}
+.countdown-entry:first-child{padding-top:14px}
+.countdown-entry:before{content:"";inset:4px -10px;position:absolute;border-radius:10px;z-index:-1}
+.countdown-entry:hover:before{background:#f8f8f8}
+.subject-marker{align-self:stretch;border-radius:3px;width:4px;flex:none;background:var(--marker);margin:2px 0}
+.countdown-main{display:flex;flex-direction:column;min-width:0;gap:5px}
+.countdown-main strong{font-size:15px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;font-weight:550}
+.countdown-main time{font-size:12px;color:var(--muted);white-space:pre-wrap}
+.check-label{color:#676767;font-size:11px;display:flex;align-items:center;gap:4px}
+.check-label svg{width:12px;height:12px}
+.days-left{margin-left:auto;white-space:nowrap;font-size:13px;color:var(--sub)}
+.countdown-entry .exam-count{margin-left:auto}
+.past-exams{margin-top:20px;color:var(--muted)}
+.past-exams>summary,#exam-form summary{display:flex;align-items:center;gap:5px;font-size:13px}
+.past-exams>summary svg,#exam-form summary svg{width:14px;height:14px}
+.past-exams[open]>summary svg,#exam-form details[open]>summary svg{transform:rotate(90deg)}
+.past-exams .subject-marker{background:#cbcbcb}
+#modal:has(#exam-form){width:606px}
+#modal:has(#exam-form) .modal-body{padding-top:0;overflow:hidden;display:flex;flex-direction:column}
+#exam-form{display:flex;flex-direction:column;min-height:0}
+.exam-form-fields{overflow:auto;padding:2px 4px 8px;margin:-2px -4px 0}
+.exam-form-fields .form-grid:first-child .field{margin-top:2px}
+#exam-form details{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+#exam-form summary{color:var(--sub)}
+/* Only the selected panel scrolls. Switching tabs keeps the title and controls still. */
+#modal:has(.exam-info){width:586px;height:min(480px,calc(100dvh - 46px));overflow:hidden}
+#modal:has(.exam-info) .modal-head{padding:20px 20px 0 26px;min-width:0}
+#modal:has(.exam-info) .modal-head h2{overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.45}
+#modal:has(.exam-info) .modal-body{padding:0;display:flex;flex:1;overflow:hidden}
+.exam-info{--gutter:26px;display:flex;flex-direction:column;min-width:0;width:100%}
+.exam-course{margin:2px var(--gutter) 0;color:var(--muted);font-size:13px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;flex:none}
+.exam-detail-bar,.exam-bottom{display:flex;align-items:center;justify-content:space-between;margin-inline:var(--gutter);flex:none}
+.exam-detail-bar{margin-top:10px;height:45px;border-bottom:1px solid var(--line)}
+.exam-detail-bar [role=tablist]{display:flex;align-self:stretch;gap:26px;margin-left:-3px}
+.exam-detail-bar [role=tab]{padding:0 3px;position:relative;font-size:14px;color:var(--muted)}
+.exam-detail-bar [role=tab][aria-selected=true]{color:var(--ink);font-weight:600}
+.exam-detail-bar [role=tab]:hover{color:var(--ink)}
+.exam-detail-bar [role=tab][aria-selected=true]::after{content:"";position:absolute;inset:auto 3px -1px;height:2px;background:currentColor}
+.exam-info .quiet-action{font-size:13px;gap:6px}
+.exam-info .quiet-action svg{width:15px;height:15px}
+.exam-detail-bar>.quiet-action,.exam-bottom>:last-child{margin-right:-9px}
+.exam-bottom>:first-child{margin-left:-9px}
+.exam-bottom{border-top:1px solid var(--line);height:57px}
+.exam-info [role=tabpanel]{padding:20px var(--gutter);flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;overflow-wrap:anywhere}
+.exam-info [role=tabpanel]:focus-visible{outline-offset:-3px}
+.exam-when{padding-bottom:18px;border-bottom:1px solid var(--line);margin-bottom:17px}
+.exam-when h3{font-size:21px;line-height:1.5}
+.exam-when>div{display:flex;align-items:baseline;gap:5px 12px;flex-wrap:wrap;margin-top:5px;font-variant-numeric:tabular-nums}
+.exam-when strong{font-size:16px;font-weight:500}
+.exam-when span{font-size:13px;color:var(--sub);line-height:1.1;padding-left:12px;border-left:1px solid #ddd}
+.exam-rows{display:grid;gap:12px}
+.exam-rows>div{display:grid;grid-template-columns:106px minmax(0,1fr);gap:12px;line-height:1.75}
+.exam-rows dt{font-size:13px;color:var(--muted)}
+.exam-rows dd{white-space:pre-wrap}
+.exam-rows .unset,.notice-empty{color:var(--muted)}
+.reminder-row,.reminder-row span{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--sub)}
+.reminder-row{background:#f7f7f7;margin-top:20px;justify-content:space-between;border-radius:7px;padding:5px 5px 5px 12px}
+.reminder-row svg{width:15px;height:15px;flex:none}
+.reminder-row .quiet-action{white-space:nowrap;font-weight:500;color:var(--ink)}
+#exam-panel-notices{padding-top:0}
+.notice-empty{text-align:center;margin-top:76px}
+.teacher-post{padding:16px 0}
+.teacher-post+.teacher-post{border-top:1px solid var(--line)}
+.teacher-post summary{display:flex;align-items:center;justify-content:space-between;gap:12px;line-height:1.6}
+.teacher-post small,.teacher-post .notice-meta{display:block;color:var(--muted);font-size:12px;margin-top:3px}
+.teacher-post summary svg{color:var(--muted);width:15px;height:15px;flex:none}
+.teacher-post[open] summary svg{transform:rotate(180deg)}
+.teacher-post p{line-height:1.8;margin:15px 0 6px;white-space:pre-wrap}
+.teacher-post .quiet-action{margin-left:-9px}
+
+.calendar-year-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,minmax(192px,1fr));flex:1;min-height:0;overflow:auto;gap:12px;scrollbar-width:thin}
+.year-month{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:11px;padding:7px 9px 9px;min-width:0}
+.year-title{font-size:14px;font-weight:600;align-self:flex-start;padding:2px 6px;border-radius:6px}
+.year-title:hover,.year-day:hover span{background:var(--hover)}
+.year-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:21px repeat(6,minmax(0,1fr));text-align:center;flex:1;min-height:0;font-size:11px;font-variant-numeric:tabular-nums}
+.year-days>span{color:var(--muted);line-height:21px;font-size:10px}
+.year-cell{position:relative;min-height:0;background:#fff}
+.year-day{width:100%;height:100%;display:grid;place-items:center}
+.year-day span{display:grid;place-items:center;width:19px;height:19px;border-radius:50%}
+.year-day[data-exam] span{background:var(--chip);color:var(--tag);font-weight:650;box-shadow:inset 0 0 0 1px var(--marker)}
+.year-day[aria-current=date] span,.time-head [aria-current=date] b{background:var(--ink);color:white}
+.year-day[aria-current=date][data-exam] span{box-shadow:0 0 0 2px var(--marker)}
+.year-marks{position:absolute;bottom:-2px;left:50%;display:flex;transform:translateX(-50%);z-index:1}
+.year-marks button{display:grid;place-items:center;padding:1px 2px}
+.year-marks button:before{content:"";border-radius:50%;background:var(--marker);width:4px;height:4px}
+.year-marks button:hover:before{transform:scale(1.6)}
+.time-board{display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden;border:1px solid var(--line);border-radius:12px;--axis:60px;--hour:52px}
+.time-row{display:grid;grid-template-columns:var(--axis) repeat(var(--days),minmax(0,1fr));flex:none}
+.time-row>*+*{border-left:1px solid var(--line)}
+.time-head,.time-floating{border-bottom:1px solid var(--line);font-size:12px;color:var(--sub)}
+.time-head button{display:flex;align-items:center;justify-content:center;gap:5px;padding:10px 0;background:white}
+.time-head b{display:grid;place-items:center;width:25px;height:25px;border-radius:50%;font-size:14px}
+.time-head button:hover b{box-shadow:0 0 0 2px var(--line)}
+.time-board.is-day .time-head{display:none}
+.time-floating{max-height:110px;overflow:auto}
+.time-floating small{align-self:center;text-align:center;padding:3px}
+.time-floating div{display:grid;gap:3px;padding:5px}
+.time-floating button{overflow:hidden;white-space:nowrap}
+.time-scroll{overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;min-height:0;flex:1}
+.timeline{height:calc(24 * var(--hour));position:relative}
+.time-axis{display:grid;grid-template-rows:repeat(24,var(--hour));position:relative;text-align:right;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.time-axis span{position:absolute;right:12px;top:calc(var(--hour) * var(--h));transform:translateY(-50%)}
+.time-axis [data-hour="0"]{transform:translateY(0)}
+.time-lane{position:relative;background-color:#fff;background-image:linear-gradient(to bottom,transparent calc(100% - 1px),var(--hair) 1px);background-size:100% var(--hour)}
+.timeline-event{position:absolute;display:flex;flex-direction:column;gap:2px;overflow:hidden;top:min(calc(var(--start)*100% / 1440),calc(100% - 32px));height:calc((var(--end) - var(--start))*100% / 1440 - 2px);min-height:30px;left:calc(100% * var(--lane) / var(--lanes) + 3px);width:calc(100% / var(--lanes) - 6px);padding:5px 7px;border-radius:6px;background:var(--chip);border-left:3px solid var(--marker);color:var(--tag);font-size:12px}
+.timeline-event:hover{filter:saturate(1.3) brightness(.98)}
+.timeline-event>*{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.timeline-event time{font-size:11px}
+.is-day .timeline-event{padding:8px 13px;font-size:14px;flex-flow:row wrap;align-content:flex-start;align-items:center;gap:7px 18px}
+.is-day .timeline-event time,.is-day .timeline-event span{font-size:13px}
+.now-line,.clock-now{position:absolute;top:clamp(6px,calc(var(--now) * 100% / 1440),100% - 6px);pointer-events:none;z-index:1}
+.now-line{height:1px;left:0;right:0;background:var(--ink)}
+.now-line:before{content:"";position:absolute;top:-3px;left:-3px;background:var(--ink);border-radius:50%;width:7px;height:7px}
+.clock-now{right:10px;transform:translateY(-50%);color:var(--ink);font-weight:550}
+.field-source,.arrangement-source{display:block;color:var(--muted);font-size:12px;margin-top:4px}
+.field-source:first-of-type{margin-top:20px}
+.field-source,.arrangement-source{line-height:1.8;overflow-wrap:anywhere}
+.arrangement-source{margin-top:12px}
+.exam-evidence{margin-top:15px;border-top:1px solid var(--line);padding:13px 0 0}
+.exam-evidence summary svg{width:15px;height:15px;margin-right:5px}
+.exam-evidence[open]>summary svg{transform:rotate(90deg)}
+.exam-evidence summary{font-weight:500;color:var(--sub);font-size:14px}
+.exam-evidence p{color:var(--sub);line-height:1.85;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px}
+@media(max-width:1150px){
+  .calendar-year-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .calendar-canvas>header h2{font-size:17px}
+  .calendar-canvas>header .toggle-group button{padding-inline:6px}
+  .time-board{--axis:50px}
+}
+
+/* The agenda keeps a single, comparable measure per exam. */
+.countdowns>header .meter-help{display:flex;align-items:center;gap:4px;margin-left:auto;font-size:12px;color:var(--sub)}
+.meter-help svg{width:14px;height:14px}
+.progress-explainer p{line-height:1.85;font-size:14px;color:var(--sub);margin-bottom:12px}
+.progress-explainer h3{font-size:15px;margin:20px 0 5px}
+#evidence-list{max-height:clamp(140px,calc(89dvh - 286px),500px);overflow:auto}
+#exam-evidence-choices .modal-actions{position:sticky;bottom:0;background:white;border-top:1px solid var(--line);margin-top:12px}
+
+.countdown-entry{display:grid;grid-template-columns:8px minmax(0,1fr) max-content;gap:7px 12px;padding:16px 3px}
+.countdown-entry .subject-marker{align-self:start;margin-top:6px;width:8px;height:8px;border-radius:50%}
+.exam-meter{display:flex;align-items:center;gap:11px;min-width:0;grid-column:2/-1}
+.exam-meter [role=progressbar]{flex:1;height:5px;border-radius:5px;background:var(--hair);overflow:hidden}
+.exam-meter i{display:block;height:100%;border-radius:inherit;background:var(--marker,#333)}
+.exam-meter b{font-size:12px;line-height:17px;font-weight:500;letter-spacing:0;color:var(--sub);font-variant-numeric:tabular-nums}
+#exam-evidence-choices .field select{font-size:14px;color:var(--ink);padding:8px;background:#fff;border-radius:6px;border:1px solid var(--line);width:100%}
+#exam-evidence-form[hidden]{display:none}
+
+.other-notices{padding:15px 0}
+.teacher-post+.other-notices{border-top:1px solid var(--line)}
+.other-notices>summary{display:flex;align-items:center;gap:7px;color:var(--sub);font-size:13px}
+.other-notices>summary svg{width:14px;height:14px}
+.other-notices[open]>summary svg{transform:rotate(90deg)}
+.other-notices>summary span{margin-left:auto;color:var(--muted)}
+#modal:has(#exam-form[data-new]){width:470px}
+#exam-form[data-new] .field input[type=date]{max-width:100%;min-width:0}

@@ -47,7 +47,7 @@ import http_handler
 
 ROOT = Path(__file__).resolve().parent
 VAULT = Path(os.environ.get('STUDY_VAULT', ROOT / '知识库'))
-CONFIG = ROOT / '.local' / 'provider.json'
+CONFIG = Path(os.environ.get('STUDY_CONFIG_DIR', ROOT / '.local')) / 'provider.json'
 PORT = int(os.environ.get('PORT', 8767))
 LOCK = threading.RLock()
 COURSE_LOCKS = {}
@@ -154,7 +154,6 @@ recognize_material = MethodType(library_service.recognize_material, _app)
 resolved_material_fields = MethodType(library_service.resolved_material_fields, _app)
 upload_background = MethodType(library_service.upload_background, _app)
 workspace_profile = MethodType(library_service.workspace_profile, _app)
-save_workspace_profile = MethodType(library_service.save_workspace_profile, _app)
 
 route_post = MethodType(http_handler.route_post, _app)
 
@@ -171,7 +170,6 @@ class Handler(http_handler.Handler):
 
 def initialize():
     VAULT.mkdir(parents=True, exist_ok=True)
-    seed_demo()
     ensure_library_folders()
     file_store().reconcile()
 

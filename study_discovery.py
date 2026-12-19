@@ -9,6 +9,7 @@ from pathlib import Path
 
 from calendar_store import course_identity
 from preparation import calendar_exams
+from exam_store import merge_legacy
 from storage_core import Problem, valid_id
 
 PACK_LIMIT = 8 * 1024 * 1024
@@ -72,7 +73,8 @@ def exam_items(root, course):
     if not workspaces:
         return
     calendar = document(root, '学习日历.json', {})
-    for exam in calendar_exams({'events': [], 'sources': [], 'references': [], **calendar}):
+    legacy = calendar_exams({'events': [], 'sources': [], 'references': [], **calendar})
+    for exam in merge_legacy(legacy, document(root, '考试.json', {}).get('exams', {})):
         if course_identity(course) != course_identity(exam['course']):
             continue
         workspace = workspaces.get(exam['id'], {})

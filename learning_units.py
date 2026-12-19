@@ -4,6 +4,7 @@ The existing on-disk course IDs remain stable. A unit's course/week/type are tag
 not new containers or a second copy of its notes.
 """
 import json
+from pathlib import Path
 import re
 
 TAG_LABELS={'course':'课程','weeks':'周次','class_type':'课堂类型','chapter':'章节','topic':'主题','custom':'自定义'}
@@ -142,16 +143,19 @@ class Units:
     def from_material(self,data):
         item=self.call('find_library_item',data.get('material_id'))
         if item['id'].startswith('source-'):return self.call('get_course',item['course_id'])
-        index=self.call('library_index')
-        existing=next((c for c in self.call('course_records') if c.get('origin_material_id')==item['id']),None)
-        if existing:return existing
-        if item.get('note_id'):raise self.h['Problem']('这份笔记已经属于一个学习单元，请直接复习。')
-        path=self.call('library_path',item['relative_path']);raw=path.read_bytes()
-        if len(raw)>15*1024*1024:raise self.h['Problem']('文件超过 15 MB。')
-        owner=self.call('get_course',item['course_id']) if item.get('course_id') else None
-        tags={'course':self.tags(owner)['course'] if owner else '', 'weeks':item.get('weeks') or ([item['week']] if item.get('week') else []),'class_type':item.get('class_type',''),'topic':item.get('topic',''),'chapter':item.get('chapter',''),'custom':[]}
-        tags=item.get('tags') or tags
-        payload={'filename':item['filename'],'file':self.h['base64'].b64encode(raw).decode(),'tags':tags,'title':item.get('topic') or path.stem,'sessions':item.get('sessions',[]),'recognition':{'fields':item,'sources':item.get('metadata_sources',{}),'role':item.get('role','material')},'learning_kind':index['metadata'].get(item['id'],{}).get('note_kind') or self.call('settings_store').default_note_kind(tags.get('class_type',''),'solutions' if item['kind']=='exercises' else 'concepts')}
-        c=self.call('import_course',payload,source_item=item);c['origin_material_id']=item['id']
-        if owner and owner.get('academic'):c['academic']=owner['academic']
-        self.call('save_course',c);return c
+        if not item.get('available'):raise self.h['Problem']('文件已移走，请检查原路径。',404)
+        with self.call('course_lock',self.h['valid_id'](item['id'])):
+            existing=next((c for c in self.call('course_records') if c.get('origin_material_id')==item['id']),None)
+            if existing:return existing
+            if item.get('note_id'):raise self.h['Problem']('这份笔记已经属于一个学习单元，请直接复习。')
+            path=self.call('library_path',item['relative_path'])
+            if not path.is_file():raise self.h['Problem']('文件已移走，请检查原路径。',404)
+            if path.stat().st_size>15*1024*1024:raise self.h['Problem']('文件超过 15 MB。')
+            raw=path.read_bytes()
+            owner=self.call('get_course',item['course_id']) if item.get('course_id') else None
+            tags={'course':self.tags(owner)['course'] if owner else '', 'weeks':item.get('weeks') or ([item['week']] if item.get('week') else []),'class_type':item.get('class_type',''),'topic':item.get('topic',''),'chapter':item.get('chapter',''),'custom':[]}
+            tags=item.get('tags') or tags
+            payload={'filename':item['filename'],'file':self.h['base64'].b64encode(raw).decode(),'tags':tags,'title':item.get('topic') or Path(item['filename']).stem,'sessions':item.get('sessions',[]),'recognition':{'fields':item,'sources':item.get('metadata_sources',{}),'role':item.get('role','material')},'learning_kind':item['note_kind']}
+            c=self.call('import_course',payload,source_item=item);c['origin_material_id']=item['id']
+            if owner and owner.get('academic'):c['academic']=owner['academic']
+            self.call('save_course',c);return c

@@ -27,11 +27,19 @@ class CleanPapersTests(unittest.TestCase):
                 self.assertEqual(paper(question(kind, raw))['questions'][0]['answer'], expected)
 
     def test_invalid_questions_skipped_and_nonchoice_options_removed(self):
-        rows = paper(question(options=['only']), question(options=['', 'B']), question('essay'),
+        rows = paper(question(options=['only']), question(options=['', 'B']), question('unknown'),
                      question(prompt=' '), question('blank', [' ok ', 'ok', '', 1, 'yes']),
                      question('written', ['sample']))['questions']
         self.assertEqual([(q['type'], q['options'], q['answer']) for q in rows],
                          [('blank', [], ['ok', 'yes']), ('written', [], [])])
+
+    def test_written_answer_surfaces_preserve_the_requested_format(self):
+        for kind in ('essay', 'code', 'math', 'diagram', 'table', 'text'):
+            with self.subTest(kind=kind):
+                alias = paper(question(kind))['questions'][0]
+                explicit = paper(question('written', format=kind))['questions'][0]
+                self.assertEqual(alias, explicit)
+                self.assertEqual((alias['type'], alias['format'], alias['options']), ('written', kind, []))
 
     def test_clipping_and_collection_limits(self):
         q = question('single', [0], prompt='p' * 12001, options=['x' * 3001] * 13, explanation='e' * 4001)

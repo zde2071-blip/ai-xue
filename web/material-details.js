@@ -146,9 +146,9 @@
     const result=await api(url(own.id),buildPayload(own.draft,own.data.etag));
     if(active!==own)return;own.data=result;own.draft=draftFromDetails(result);own.notice='已保存';
     try{
-     const state=await api('/api/state');Object.assign(S,{courses:state.courses,resources:state.resources,units:state.units,tag_catalog:state.tag_catalog});
+     const state=await api('/api/study');Object.assign(S,{courses:state.courses,resources:state.resources,units:state.units,tag_catalog:state.tag_catalog});
      if(S.course)S.course=state.courses.find(c=>c.id===S.course.id)||S.course;
-     if(['courses','library'].includes(S.view))render();
+     if(['courses','library','materials','learn','overview','original'].includes(S.view))render();
     }catch{/* Saving succeeded; the library can refresh on the next navigation. */}
    }catch(error){own.error=error.status===409?'信息已被更新。你的修改仍保留，可取消后重新打开核对。':error.message;}
    finally{own.saving=false;if(active===own)renderPanel();}

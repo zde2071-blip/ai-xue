@@ -115,9 +115,12 @@ class Settings:
             if 'class_type_defaults' in data:
                 if 'timetable_etag' in data and data['timetable_etag']!=current['timetable_etag']:
                     self.fail('课表已更新，请重新打开课堂分类后核对。',409)
-                allowed={name.casefold() for name in current['timetable_class_types']}
+                # Desktop exam workspaces can classify originals without importing a timetable.
+                material_rules=data.get('rule_scope')=='materials'
+                options=current['class_type_defaults'] if material_rules else current['timetable_class_types']
+                allowed={name.casefold() for name in options}
                 if not isinstance(changes,dict) or any(not isinstance(name,str) or name.strip().casefold() not in allowed for name in changes):
-                    self.fail('只能为已保存课表中的课堂类型选择方案。')
+                    self.fail('请选择已知的课堂类型。' if material_rules else '只能为已保存课表中的课堂类型选择方案。')
                 if any(not isinstance(kind,str) or not kind for kind in changes.values()):
                     self.fail('请选择「讲解与笔记」中的方案。')
             rules=self.type_defaults(names,templates['templates'],{**(stored.get('class_type_defaults') or {}),**changes})

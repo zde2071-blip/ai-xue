@@ -11,6 +11,18 @@ class SourcePreview(unittest.TestCase):
   self.assertIn(b'&lt;script&gt;',body);self.assertNotIn(b'<script>',body);self.assertTrue(mime.startswith('text/html'))
  def test_pdf_is_original_bytes(self):
   raw=b'%PDF-1.7 test';self.assertEqual(source_preview.preview_bytes('file.pdf',raw),(raw,'application/pdf'))
+ def test_very_tall_document_is_bounded_on_both_axes(self):
+  from pypdf import PdfWriter
+  from PIL import Image
+  pdf=PdfWriter()
+  pdf.add_blank_page(width=50,height=18000)
+  stream=io.BytesIO()
+  pdf.write(stream)
+  raw=stream.getvalue()
+  source_preview.validate_pdf(raw)
+  with Image.open(io.BytesIO(source_preview.pdf_page(raw,0))) as image:
+   self.assertGreater(image.width,0)
+   self.assertLessEqual(image.height,2400)
  def test_office_failure_is_clear(self):
   with patch('source_preview.shutil.which',return_value=None),patch('source_preview.Path.is_file',return_value=False):
    with self.assertRaisesRegex(ValueError,'LibreOffice'):source_preview.preview_bytes('missing.doc',b'unique-test')

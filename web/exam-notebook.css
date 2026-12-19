@@ -1,0 +1,51 @@
+/* One exam notebook. The reading canvas never becomes a stack of subpages. */
+.book-folders{min-height:0;overflow:auto;scrollbar-width:thin;flex:1;padding-top:3px}
+.book-branch+.book-branch{margin-top:8px}
+.book-folder,.book-leaf,.book-held,.empty-folder,.book-folder>button:first-child,.book-leaf>button:first-child{display:flex;align-items:center;min-width:0;gap:7px;font-size:13px}
+.book-folder,.book-leaf,.book-held,.empty-folder{position:relative;border-radius:7px;margin-bottom:2px}
+.book-folder>button:first-child,.book-leaf>button:first-child,.book-held,.empty-folder{flex:1;min-height:36px;padding:7px 10px;width:100%}
+.book-folder>button:first-child{font-weight:550;color:var(--sub)}
+.book-folder svg,.book-leaf svg,.book-held svg,.empty-folder svg{color:var(--muted);width:15px;height:15px}
+.book-folder>button:first-child svg:first-child{width:12px;height:12px;margin-left:-4px}
+.book-folder>button[aria-expanded=true] svg:first-child{transform:rotate(90deg)}
+.book-leaf>button:first-child,.book-held,.empty-folder{padding-left:7px;gap:7px;font-size:13px;color:var(--sub)}
+.book-leaf{min-height:37px}
+.empty-folder,.book-held{color:var(--muted);font-size:13px}
+.book-folder span,.book-leaf span,.book-held span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.book-folders :is(.book-folder,.book-leaf,.book-held,.empty-folder):hover{background:var(--hover)}
+.book-folders .book-leaf.selected{background:var(--selection);font-weight:550}
+.book-leaf.selected>button:first-child{color:var(--ink)}
+.book-folders :is(.book-folder,.book-leaf) .icon-button{opacity:0;pointer-events:none;position:absolute;right:4px;top:3px}
+.book-folders :is(.book-folder,.book-leaf):is(:hover,:focus-within) .icon-button{opacity:1;pointer-events:auto}
+.book-folders :is(.book-folder,.book-leaf):is(:hover,:focus-within)>button:first-child{padding-right:35px}
+.book-landing{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;min-width:0;padding:32px}
+.book-landing h1{font-size:21px;max-width:100%;overflow-wrap:anywhere}
+.memo-columns{display:flex;flex:1;min-width:0;min-height:0}
+.memo-scroll{flex:1;min-width:0;overflow:auto}
+#memo-notice{margin-bottom:12px}
+.memo-body{max-width:880px;padding:clamp(33px,5vh,65px) clamp(32px,4vw,66px) 80px;margin:auto}
+.memo-links{display:flex;flex-direction:column;flex:0 0 clamp(195px,19vw,280px);min-width:0;overflow:auto}
+.memo-links h2{font-size:14px;font-weight:550;margin-bottom:18px}
+.memo-links summary,.memo-links .text-button{display:flex;align-items:center}
+.memo-links>p{font-size:12px;line-height:1.8;color:var(--muted);overflow-wrap:anywhere}
+.memo-body .markdown{line-height:1.93;font-size:16px}
+.memo-body .markdown h1{font-size:26px}
+.memo-body .markdown h2{font-size:20px;border-top:1px solid var(--line);padding-top:22px}
+.book-kicker{margin-bottom:19px}
+#memo-content{display:block;width:100%;resize:vertical;min-height:calc(100vh - 250px);font:15px/1.85 ui-monospace,SFMono-Regular,monospace;padding:20px 23px}
+.memo-links{border-left:1px solid var(--line);border-right:0;padding:32px 21px}
+.memo-links>p{padding-left:0;margin-bottom:18px}
+.memo-links details{border-top:1px solid var(--line);padding:14px 0}
+.memo-links summary{gap:8px;font-size:13px;font-weight:500;flex-wrap:wrap}
+.memo-links summary svg{width:14px;height:14px}
+.memo-links details[open] summary>svg{transform:rotate(90deg)}
+.memo-links summary small{margin-left:auto;color:var(--muted);font-weight:400}
+.memo-questions{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}
+.memo-questions button{font-size:12px;height:29px;min-width:33px;background:#fff;border:1px solid #e8e8e8;border-radius:7px;padding:4px 6px}
+.memo-questions button:hover{background:#eeeeee}
+.memo-links .text-button{font-size:12px;color:var(--sub);gap:5px}
+.memo-links>.quiet-action{margin-top:14px;overflow-wrap:anywhere;white-space:normal;text-align:left;height:auto;justify-content:flex-start}
+.organize-preview section,.organize-preview details{padding:12px 0;border-top:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}
+.organize-preview .markdown{max-height:220px;overflow:auto;padding:14px;background:#f9f9f9;border-radius:8px;margin-top:9px;font-size:14px}
+.organize-preview summary{font-weight:550}
+.organize-preview small{color:var(--muted);font-size:12px}

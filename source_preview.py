@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import html
+import math
 import os
 import shutil
 import subprocess
@@ -71,6 +72,23 @@ def preview_bytes(name, raw):
 _pdf_lock = threading.Lock()  # PDFium is not thread-safe.
 
 
+def validate_pdf(raw):
+    """Reject renamed, empty, unreadable or locked PDF attachments before publication."""
+    import pypdfium2 as pdfium
+    if not raw.startswith(b'%PDF-'):
+        raise ValueError('文件与 PDF 格式不符。')
+    with _pdf_lock, pdfium.PdfDocument(raw) as document:
+        if not 1 <= len(document) <= 10000:
+            raise ValueError('请检查 PDF 页数。')
+
+
+def page_size(page):
+    width, height = page.get_size()
+    if not all(math.isfinite(n) and 0 < n <= 1_000_000 for n in (width, height)):
+        raise ValueError('原件页面大小无效。')
+    return width, height
+
+
 def pdf_page(raw, page_index):
     import io
     import pypdfium2 as pdfium
@@ -79,20 +97,33 @@ def pdf_page(raw, page_index):
             if not 0 <= page_index < len(document):
                 raise ValueError('没有这一页。')
             page = document[page_index]
-            bitmap = page.render(scale=min(2, 1500 / page.get_width()))
-            output = io.BytesIO()
-            bitmap.to_pil().save(output, format='PNG')
-            bitmap.close(); page.close()
-            return output.getvalue()
+            try:
+                width, height = page_size(page)
+                bitmap = page.render(scale=min(2, 1500 / width, 2400 / height))
+                try:
+                    output = io.BytesIO()
+                    bitmap.to_pil().save(output, format='PNG')
+                    return output.getvalue()
+                finally:
+                    bitmap.close()
+            finally:
+                page.close()
 
 
-def pdf_viewer(raw, course_id):
+def pdf_viewer(raw, course_id, base_url=None):
+    base_url = base_url or f'/api/courses/{course_id}/source-preview'
     import pypdfium2 as pdfium
     with _pdf_lock:
         with pdfium.PdfDocument(raw) as document:
-            dimensions=[]
+            if not 1 <= len(document) <= 10000:
+                raise ValueError('请检查 PDF 页数。')
+            dimensions = []
             for index in range(len(document)):
-                page=document[index];dimensions.append(page.get_size());page.close()
-    images=''.join(f'<img id="page-{i+1}" alt="第 {i+1} 页" width="{round(w)}" height="{round(h)}" src="/api/courses/{course_id}/source-preview/pages/{i}" loading="lazy">' for i,(w,h) in enumerate(dimensions))
+                page = document[index]
+                try:
+                    dimensions.append(page_size(page))
+                finally:
+                    page.close()
+    images=''.join(f'<img id="page-{i+1}" alt="第 {i+1} 页" width="{round(w)}" height="{round(h)}" src="{base_url}/pages/{i}" loading="lazy">' for i,(w,h) in enumerate(dimensions))
     html_doc=f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/source-viewer.css"><script defer src="/source-viewer.js"></script><body data-source="{course_id}"><header><label>页 <input id="page-number" type="number" min="1" max="{len(dimensions)}" value="1" aria-label="页码"> / {len(dimensions)}</label><div><button id="zoom-out" aria-label="缩小">−</button><button id="zoom-reset" aria-label="适合宽度">适合宽度</button><button id="zoom-in" aria-label="放大">＋</button></div></header><main>{images}</main></body></html>'''
     return html_doc.encode()

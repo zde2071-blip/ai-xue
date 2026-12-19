@@ -1,0 +1,186 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const {create,limits}=require('../web/school-bridge.js');
+
+function fixture(host=true){
+  let id=0,serial=0;
+  const sent=[],stages=[],timers=new Map();
+  const channel={postMessage:raw=>sent.push(JSON.parse(raw))};
+  const bridge=create({
+    transport:()=>host?channel:null,courses:()=>['MAT101'],
+    progress:(step,phase)=>stages.push([step,phase]),
+    uuid:()=>'request-'+(++id),
+    schedule:(fn,ms)=>{timers.set(++serial,{fn,ms});return serial;},
+    unschedule:key=>timers.delete(key)
+  });
+  const emit=(type,extra={})=>bridge.receive({type,request:'request-'+id,...extra});
+  const timer=()=>{assert.equal(timers.size,1);return timers.values().next().value;};
+  return {bridge,channel,emit,timer,sent,stages,timers};
+}
+test('normal browsers and native transport exceptions settle without retaining a request',async()=>{
+  const {bridge}=fixture(false);
+  assert.equal(bridge.available(),false);
+  await assert.rejects(bridge.invoke('connect'),/桌面客户端/);
+  assert.equal(bridge.busy(),false);
+  const broken=fixture();
+  broken.channel.postMessage=()=>{throw Error('host down');};
+  await assert.rejects(broken.bridge.invoke('connect'),/重新打开/);
+  assert.equal(broken.timers.size,0);
+  assert.equal(broken.bridge.busy(),false);
+});
+test('one-click check posts connect immediately, handles progress and frees its timer',async()=>{
+  const {bridge,emit,timer,sent,stages,timers}=fixture();
+  const call=bridge.invoke('connect',{useSaved:true});
+  assert.deepEqual(sent,[{type:'connect',request:'request-1',remember:false,courses:['MAT101'],url:'',useSaved:true}]);
+  assert.equal(timer().ms,5000);
+  await assert.rejects(bridge.invoke('connect'),/先完成或取消/);
+  for(const [step,phase] of [['window','loading'],['ebridge','loading'],['ebridge','login'],['lm','reading'],['etd','login']]){
+    emit('progress',{step,phase});
+    assert.equal(timer().ms,limits[phase]);
+    assert.deepEqual(stages.at(-1),[step,phase]);
+  }
+  bridge.skip();
+  assert.equal(sent.at(-1).type,'skip');
+  assert.equal(sent.at(-1).request,sent[0].request);
+  const snapshot={lm:{courses:[]}};
+  emit('result',{snapshot});
+  assert.deepEqual((await call).snapshot,snapshot);
+  assert.equal(bridge.busy(),false);assert.equal(timers.size,0);
+});
+test('no host acknowledgement times out and a stale callback cannot resolve a retry',async()=>{
+  const {bridge,timer,sent,timers}=fixture();
+  const call=bridge.invoke('connect');
+  const first=sent[0];
+  const launch=timer();
+  launch.fn();
+  await assert.rejects(call,/没有打开学校窗口/);
+  assert.equal(sent[1].type,'cancel');assert.equal(sent[1].request,first.request);
+  assert.equal(timers.size,0);
+  const next=bridge.invoke('connect');
+  bridge.receive({request:first.request,type:'result',snapshot:{}});
+  bridge.receive('not JSON');
+  launch.fn();
+  assert.equal(bridge.busy(),true);
+  bridge.receive(JSON.stringify({request:sent.at(-1).request,type:'result',snapshot:{lm:{courses:[]}}}));
+  assert.ok((await next).snapshot.lm);
+  assert.equal(timers.size,0);
+});
+test('repeated callbacks, malformed phases and redirect loops cannot keep a request alive',async()=>{
+  const {bridge,emit,timer}=fixture();
+  const call=bridge.invoke('connect');
+  emit('progress',{step:'ebridge',phase:'login'});
+  const deadline=timer();
+  for(let i=0;i<20;i++)emit('progress',{step:'ebridge',phase:'login'});
+  emit('progress',{step:'other',phase:'login'});
+  emit('progress',{step:'lm',phase:'unknown'});
+  assert.equal(timer(),deadline);
+  emit('progress',{step:'ebridge',phase:'loading'});
+  const loading=timer();
+  emit('progress',{step:'ebridge',phase:'login'});
+  assert.equal(timer(),loading);
+  loading.fn();await assert.rejects(call,/超时/);
+  assert.equal(bridge.busy(),false);
+});
+test('timeouts in preferences, SSO, reading and clear are actionable, failure codes terminate',async()=>{
+  for(const [type,stage,message] of [['preferences',null,/重新检测/],['retain',null,/重新检测/],['forget',null,/重新检测/],
+    ['connect','login',/完成登录/],['fetch','reading',/超时/],['open','loading',/超时/]]){
+    const {bridge,timer,emit}=fixture();
+    const call=bridge.invoke(type);
+    if(stage)emit('progress',{step:type==='fetch'?'asset':type==='open'?'open':'ebridge',phase:stage});
+    assert.equal(timer().ms,limits[type==='open'?'open':stage||type]);
+    timer().fn();await assert.rejects(call,message);
+  }
+  for(const [reason,message] of [['blocked',/核对学校入口/],['network',/网络/],['timeout',/超时/],['reader',/重新登录/],['other',/重试/]]){
+    const {bridge,emit,timers}=fixture();
+    const call=bridge.invoke('connect');
+    emit('failed',{reason});await assert.rejects(call,message);
+    assert.equal(timers.size,0);
+  }
+});
+test('cancel, close, unexpected replies and release all settle and clean up correctly',async()=>{
+  const {bridge,emit,sent,timers}=fixture();
+  const call=bridge.invoke('connect');bridge.release();
+  await assert.rejects(call,error=>error.cancelled===true);
+  assert.deepEqual(sent.map(r=>r.type),['connect','cancel','release']);
+  const second=bridge.invoke('connect');emit('cancelled');
+  await assert.rejects(second,/窗口已关闭/);
+  const third=bridge.invoke('connect');emit('preferences');
+  await assert.rejects(third,/无法识别/);
+  for(const [method,result] of [['preferences','preferences'],['retain','preferences'],['forget','forgot'],['open','opened'],['fetch','asset']]){
+    const job=bridge.invoke(method);emit(result);assert.equal((await job).type,result);
+    assert.equal(timers.size,0);
+  }
+});
+
+function schoolUI({school='',host='browser',online=true}={}){
+  const opened=[],messages=[],timers=new Map(),listeners={},nodes={};
+  let key=0;
+  const dialog={open:false,innerHTML:'',showModal(){this.open=true;},replaceChildren(){this.innerHTML='';},
+    close(){this.open=false;listeners.close?.();},addEventListener(name,fn){listeners[name]=fn;}};
+  const document={getElementById:id=>id==='school-dialog'?dialog:null,addEventListener(){}};
+  const channel={postMessage:raw=>messages.push(JSON.parse(raw)),addEventListener(name,fn){listeners[name]=fn;}};
+  const window={StudyDesktop:{data:{data:{exams:[],preferred_school:school}}},DesktopSettings:{open:(...args)=>opened.push(args)},
+    addEventListener:(type,fn)=>{listeners[type]=fn;}};
+  if(host==='mac')window.webkit={messageHandlers:{studySchool:channel}};
+  if(host==='windows')window.chrome={webview:channel};
+  const ctx=vm.createContext({window,document,navigator:{onLine:online},crypto,AbortController,
+    setTimeout:(fn,ms)=>{timers.set(++key,{fn,ms});return key;},clearTimeout:id=>timers.delete(id),
+    icons(){},esc:String,icon:()=>'',$:id=>nodes[id]??={textContent:''},
+    api:()=>{throw Error('quick launch must not await a local request');}});
+  for(const name of ['school-bridge','school']){
+    vm.runInContext(fs.readFileSync(require.resolve('../web/'+name+'.js'),'utf8'),ctx);
+  }
+  window.ExamCalendar={postedAt:date=>date.slice(0,10)};
+  return {ui:window.StudySchool,dialog,opened,messages,listeners,timers,nodes,data:window.StudyDesktop.data.data};
+}
+test('legacy school IDs retain their date without claiming all sites succeeded',()=>{
+  const {data,ui}=schoolUI({school:'xjtlu',host:'mac'});
+  Object.assign(data,{school:'xjtlu',last_check:'2026-12-16T12:48:47+08:00'});
+  assert.equal(ui.status(),'西浦 · 历史记录 2026-12-16');
+  Object.assign(data,{preferred_school:'03zmrmn05',school_report:{},check_partial:true});
+  assert.equal(ui.status(),'西浦 · 部分同步 2026-12-16');
+  Object.assign(data,{preferred_school:'other',school_name:'Other University'});
+  assert.equal(ui.status(),'Other University · 手动导入');
+});
+test('an unconfigured school starts selection and no window or spinner',async()=>{
+  const {ui,opened,messages,dialog}=schoolUI({host:'mac'});
+  await ui.open(true);
+  assert.equal(opened[0][0],'school');assert.equal(opened[0][1].check,true);
+  assert.equal(dialog.open,false);assert.equal(messages.length,0);
+});
+test('browsers offer manual entry and offline native clients offer retry',async()=>{
+  for(const [host,online,message] of [['browser',true,/普通浏览器/],['mac',false,/离线/]]){
+    const {ui,dialog,messages,timers}=schoolUI({school:'03zmrmn05',host,online});
+    await ui.open(true);
+    assert.match(dialog.innerHTML,message);
+    for(const action of ['manage','close',host==='browser'?'manual':'retry'])assert.ok(dialog.innerHTML.includes('data-school="'+action+'"'));
+    assert.equal(dialog.innerHTML.includes('data-school="retry"'),host!=='browser');
+    assert.doesNotMatch(dialog.innerHTML,/sync-step/);
+    assert.equal(messages.length,0);assert.equal(timers.size,0);
+  }
+});
+test('both desktop message transports replace progress with actionable errors in the open dialog',async()=>{
+  for(const host of ['mac','windows']){
+    const {ui,dialog,messages,timers,listeners,nodes}=schoolUI({school:'03zmrmn05',host});
+    const check=ui.open(true);
+    assert.equal(messages[0].type,'connect');assert.equal(messages[0].useSaved,true);
+    const receive=data=>host==='mac'?ui.receive(data):listeners.message({data});
+    const {request}=messages[0];
+    receive({request,type:'progress',step:'lm',phase:'reading'});
+    assert.match(nodes['#sync-step'].textContent,/正在读取 · Learning Mall/);
+    receive({request,type:'failed',reason:'network'});
+    await check;
+    assert.ok(dialog.open);assert.match(dialog.innerHTML,/检查网络/);
+    assert.doesNotMatch(dialog.innerHTML,/sync-step|loader/);assert.match(dialog.innerHTML,/重新检查/);
+    assert.equal(timers.size,0);
+    dialog.close();
+    const retry=ui.open(true);
+    timers.values().next().value.fn();await retry;
+    assert.match(dialog.innerHTML,/没有打开学校窗口/);assert.doesNotMatch(dialog.innerHTML,/sync-step/);
+    dialog.close();
+    const cancel=ui.open(true);dialog.close();await cancel;
+    assert.equal(dialog.open,false);assert.equal(dialog.innerHTML,'');assert.equal(timers.size,0);
+  }
+});

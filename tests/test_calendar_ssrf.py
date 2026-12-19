@@ -96,8 +96,9 @@ class CalendarConnectionTests(unittest.TestCase):
         self.dns.return_value = [address('8.8.8.8', 80)]
         limit = calendar.PublicRedirect.max_repeats + 1
         self.transport(*[redirect('/feed')] * limit)
-        with self.assertRaises(HTTPError):
+        with self.assertRaises(HTTPError) as caught:
             calendar.fetch_calendar('http://first.example/feed')
+        caught.exception.close()
         self.assertEqual(self.socket.call_count, limit)
 
     def test_oversized_response_read_is_bounded(self):

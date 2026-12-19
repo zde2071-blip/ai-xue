@@ -1,10 +1,13 @@
 import unittest,tempfile,json
 from pathlib import Path
 import server as app
+from tests.study_fixture import complete_lecture
 
 class FileOperations(unittest.TestCase):
  def setUp(self):
-  self.temp=tempfile.TemporaryDirectory();self.saved=(app.VAULT,app.CONFIG);app.VAULT=Path(self.temp.name)/'vault';app.CONFIG=Path(self.temp.name)/'provider.json';self.c=app.seed_demo();app.get_lesson(self.c,self.c['active']);self.note=app.finish(self.c,{})['note']
+  self.temp=tempfile.TemporaryDirectory();self.saved=(app.VAULT,app.CONFIG);app.VAULT=Path(self.temp.name)/'vault';app.CONFIG=Path(self.temp.name)/'provider.json';self.c=app.seed_demo();app.get_lesson(self.c,self.c['active'])
+  self.c=app.course_command(self.c['id'],'complete',{'block_id':self.c['active']})
+  self.note=app.finish(complete_lecture(self.c), {})['note']
  def tearDown(self):app.VAULT,app.CONFIG=self.saved;self.temp.cleanup()
  def manage(self,id,action,**data):return app.route_post('/api/library/manage',{'id':id,'action':action,**data})
  def test_source_trash_preserves_notes_and_can_restore_identical_bytes(self):

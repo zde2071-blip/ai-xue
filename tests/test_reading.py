@@ -1,6 +1,7 @@
 import unittest
 import test_workflow
 import server as app
+from tests.study_fixture import complete_lecture
 
 class ReadingMarks(unittest.TestCase):
     setUp = test_workflow.LearningWorkflow.setUp
@@ -38,6 +39,8 @@ class ReadingMarks(unittest.TestCase):
         from unittest.mock import patch
         bid = self.c['blocks'][0]['id']
         self.post('lesson', block_id=bid)
+        self.post('complete', block_id=bid)
+        complete_lecture(self.c)
         note = self.post('finish', title='上下文测试')['note']
         app.Path(note['path']).write_text(note['content'] + '\nA relation describes connections.\n', encoding='utf-8')
         with patch.object(app, 'active_ai', return_value={'connected':True}), patch.object(app, 'ask', return_value='relation：名词，关系。') as ask:

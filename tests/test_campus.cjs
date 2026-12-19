@@ -59,7 +59,7 @@ test('courses group visible recurring and dated lessons and never turn exams int
  };
  const snapshot=structuredClone(doc);
  const window={AcademicCalendar:require('../web/academic-calendar.js'),StudySchedule:{manager:()=>doc},
-  ExamCalendar:require('../web/exam-calendar.js')};
+  ExamCalendar:require('../web/legacy/semester-calendar.js')};
  const inert={addEventListener(){}};
  const ctx=vm.createContext({window,AcademicReferences:require('../web/academic-references.js'),
   document:{...inert,getElementById:()=>inert},icon:()=>''});

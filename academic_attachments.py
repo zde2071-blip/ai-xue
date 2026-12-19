@@ -64,11 +64,13 @@ class AcademicOriginals:
             self.fail('学期参考目录无效。', 403)
         return path
 
-    def files(self, values, *, extract=True):
+    def files(self, values, *, extract=True, max_bytes=None):
         # The public module owns configurable validation and compatibility hooks.
         from academic_import import (DOCUMENT_SUFFIXES, KINDS, MAX_ATTACHMENT_BYTES,
                                      Path, base64, hashlib, image_filename, image_mime)
 
+        maximum = max_bytes or MAX_ATTACHMENT_BYTES
+        mb = maximum // (1024 * 1024)
         limit=10 if extract else 15
         if not isinstance(values, list) or len(values)>limit:
             self.fail(f'每次最多处理 {limit} 份文件。')
@@ -78,11 +80,11 @@ class AcademicOriginals:
                 self.fail('请选择校历或课表。')
             name=value.get('filename','');payload=value.get('file','')
             if not isinstance(name,str) or not name or len(name)>150 or Path(name).name!=name or '\\' in name or not isinstance(payload,str):self.fail('附件名称或内容无效。')
-            if len(payload) > 4 * ((MAX_ATTACHMENT_BYTES + 2) // 3):
-                self.fail('每份文件最多 5 MB。', 413)
+            if len(payload) > 4 * ((maximum + 2) // 3):
+                self.fail(f'每份文件最多 {mb} MB。', 413)
             try:raw=base64.b64decode(payload,validate=True)
             except (ValueError,TypeError):self.fail('附件读取失败，请重新选择。')
-            if not raw or len(raw)>MAX_ATTACHMENT_BYTES:self.fail('请选择 5 MB 内的非空文件。',413)
+            if not raw or len(raw)>maximum:self.fail(f'请选择 {mb} MB 内的非空文件。',413)
             mime=image_mime(raw)
             suffix=Path(name).suffix.lower()
             if mime:

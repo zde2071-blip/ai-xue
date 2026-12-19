@@ -4,7 +4,11 @@ import io
 import wave
 import re
 import sqlite3
+import subprocess
+import sys
+import tempfile
 from contextlib import closing
+from importlib.util import find_spec
 import threading
 from pathlib import Path
 
@@ -14,6 +18,25 @@ _SPEECH = None
 _SPEECH_LOCK = threading.Lock()
 _MODELS = {}
 _LOCK = threading.Lock()
+SPEECH_FILES = ('model.onnx', 'voices.bin', 'tokens.txt', 'lexicon-us-en.txt', 'lexicon-zh.txt')
+
+
+def mac_voice():
+    # The desktop distribution can use the two built-in system voices without
+    # installing a separate neural speech model. No output reaches a speaker here.
+    return bool(getattr(sys, 'frozen', False) and sys.platform == 'darwin' and Path('/usr/bin/say').is_file())
+
+
+def capabilities():
+    """Report installed components without loading any of the inference runtimes."""
+    voice = SPEECH_ROOT / 'kokoro-multi-lang-v1_0'
+    translations = [MODEL_ROOT / f'translate-{pair}-1_9' for pair in ('en_zh', 'zh_en')]
+    return {
+        'pronounce': mac_voice() or (all(find_spec(pkg) is not None for pkg in ('sherpa_onnx', 'numpy')) and
+                     all((voice / name).is_file() for name in SPEECH_FILES)),
+        'translate': all(find_spec(pkg) is not None for pkg in ('ctranslate2', 'sentencepiece')) and
+                     all((p / 'model/model.bin').is_file() and any(p.glob('*.model')) for p in translations),
+    }
 
 class ReadingError(ValueError):
     pass
@@ -40,7 +63,7 @@ def speech_model():
         except ImportError:
             raise ReadingError('语音组件尚未安装，请运行 python setup.py。') from None
         folder = SPEECH_ROOT / 'kokoro-multi-lang-v1_0'
-        required = ('model.onnx', 'voices.bin', 'tokens.txt', 'lexicon-us-en.txt', 'lexicon-zh.txt')
+        required = SPEECH_FILES
         if any(not (folder/name).is_file() for name in required):
             raise ReadingError('中英语音包尚未安装，请运行 python setup.py。')
         config = sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(
@@ -54,9 +77,33 @@ def speech_model():
         _SPEECH = sherpa_onnx.OfflineTts(config)
     return _SPEECH
 
+def mac_speech(text, lang):
+    voice = 'Tingting' if lang=='zh' else 'Samantha'
+    # Do not feed speech markup or put a private selection in process arguments.
+    clean = text.replace('[[', '［［').replace(']]', '］］')
+    try:
+        with _SPEECH_LOCK, tempfile.TemporaryDirectory(prefix='aixue-voice-') as folder:
+            dest = Path(folder) / 'selection.wav'
+            subprocess.run(['/usr/bin/say','-v',voice,'-o',str(dest),'--data-format=LEI16@22050','-f','-'],
+                           input=clean.encode('utf-8'),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                           timeout=15,check=True)
+            if not 44 < dest.stat().st_size <= 12*1024*1024:
+                raise ReadingError('这段文字无法朗读，请选择更短的句子。')
+            data = dest.read_bytes()
+            with wave.open(io.BytesIO(data)) as wav:
+                if not wav.getnframes():
+                    raise ReadingError('请选取中英文单词或短句。')
+    except (OSError, subprocess.SubprocessError, wave.Error, EOFError):
+        raise ReadingError('系统朗读暂不可用，请检查本机中英文语音。') from None
+    return {'audio':base64.b64encode(data).decode('ascii'), 'mime':'audio/wav',
+            'language':lang, 'voice':voice, 'engine':'macOS'}
+
+
 def pronounce(data):
     text = selection(data, 200)
     lang = language(text)
+    if mac_voice():
+        return mac_speech(text, lang)
     voice, sid = ('zf_xiaobei', 45) if lang == 'zh' else ('af_heart', 3)
     try:
         import numpy as np

@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 import material_metadata as metadata
 import server as app
+from tests.study_fixture import complete_lecture
 
 
 class ResourceDetails(unittest.TestCase):
@@ -14,7 +15,9 @@ class ResourceDetails(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.base=Path(self.temp.name)
         self.saved=app.VAULT,app.CONFIG
         app.VAULT=self.base/'vault';app.CONFIG=self.base/'provider.json'
-        self.c=app.seed_demo();app.get_lesson(self.c,self.c['active']);self.note=app.finish(self.c,{})['note']
+        self.c=app.seed_demo();app.get_lesson(self.c,self.c['active'])
+        self.c=app.course_command(self.c['id'],'complete',{'block_id':self.c['active']})
+        self.note=app.finish(complete_lecture(self.c), {})['note']
         self.source='source-'+self.c['id'];self.nid='note-'+self.c['id']+'-'+self.note['id']
     def tearDown(self):
         app.VAULT,app.CONFIG=self.saved;self.temp.cleanup()

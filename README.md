@@ -1,100 +1,64 @@
 # AI 学
 
-AI 学是面向大学课程的本地自学助手。对照原始课件和 AI 逐块学习，自己确认进度，最后把本次学过的内容整理成 Markdown 笔记。
+以考试为起点的本地桌面自学助手。首页日历可以上下滚动，每场显示一条复习进度。倒计时只标考前 1、3、7 天。无须导入课表，可以从任意一份课件或一道题开始。
 
-![AI 学工作区示意。左侧查看原始课件，中间和 AI 对话，右侧确认学习进度。](docs/ai-xue-preview.png)
+![AI 学考试日历、倒计时和单场进度，使用临时示例数据](docs/ai-xue-2.2-calendar.png)
 
-## 从这周的课开始
+## 从一场考试开始
 
-- **学习**　在本周日程或周表选课，导入时自动带入课程和教学周。在「继续学习」里可以找到上次停下的位置。也可以直接导入 PDF、PPTX、DOCX、Markdown 或 TXT，让 AI 辅助识别资料信息。
-- **讲解与追问**　左边看原件，中间读总览和分块讲解、随时提问，右边看进度。点击「学会了，下一节」或「确认学会」才记录掌握。手机顶部可切换课件、讲解和进度。
-- **复习**　结束学习后直接打开笔记。从最近笔记或课程目录找回原文，阅读时按需打开批注和 AI 对话，也可导出 Markdown、PDF 或 Word。PDF 导出需要 LibreOffice。旧版可运行 `python tools/install_note_export.py` 补装导出组件。
-- **课程学习包**　在学习页标题旁点击下载图标，或在笔记的「更多工具」中选择「导出课程学习包」。Markdown 包含当前学习单元的大纲、已确认进度、完整笔记及课程标签匹配的备考内容，最大 8 MiB。
-- **备考**　在分月列表或周表里选择一场考试，选择考试覆盖的笔记与原课件，补充通知、邮件、例题及试卷。集中展示基本信息、带来源的分数层级和复习重点，保存作答、反馈与针对练习。AI 整理结果核对后保存；考试信息修改统一在学习设置。支持 [备考 MCP](docs/preparation-mcp.md) 接入外部助手，共用材料和备考记录。
-- **学习设置**　校历、课表、课程和考试信息分别展示。西浦学生可通过[连接西浦](#连接西浦)导入课表和课程。「添加」统一为「手动添加」「AI 导入」，AI 导入支持最多 10 份图片或文档，Module Handbook 使用同一入口；按上传顺序识别连续截图，核对后保存。「课堂分类」可为不同课堂类型选择模板，「讲解与笔记」分别编辑学习讲解和笔记整理的提示词。
+1. **选考试。** 添加课程代码和考试名称即可，日期可以稍后补。同一门课的随堂测验、期中和期末分别展示。复习完成度首版按课程复习与练习复盘各半，算法和例子见[产品说明](产品说明.md)。
+2. **打开考试。** 直接进入学习。点左上角考试名，在详情弹窗顶部切换「安排」「考核」「通知」，关闭后继续当前操作。
+3. **学习。** 课件和笔记的目录可分层或平铺，按周次、课堂类型或状态筛选课件。逐块确认，全份学完后生成一篇笔记。学过的资料优先打开笔记，原件随时可查。完整追问可继续、压缩或编辑。学过状态跨考共享，已复习只计入本场。
+4. **练习。** 加号里可跨来源勾选多套卷，也能从课件组卷或按真题仿题。每套独立保存，可以整套做、按题做或只重做错题。支持混合题型答题卡、手写附图与原卷圈画。先做完再复盘，答卷保留当轮痕迹，复盘笔记持续汇总要点。
+5. **笔记。** 按当前考试范围自动收纳课程与复盘笔记。可自行整理，也可以用自然语言让 AI 改名、移动或汇编，先预览再确认。
 
-## 在本机启动
+## 启动
 
-准备 Git 和 Python 3.11–3.14（64 位）。Windows、macOS、Linux 使用相同的安装入口：
+原生客户端的构建和验证步骤见[桌面说明](desktop/README.md)。Mac 使用 WKWebView，Windows x64 使用 WebView2。桌面包内置本机服务，无需另装 Python。应用只监听本机，不适合直接公开到互联网。
+
+也可以从源码启动。完整安装使用 Git 和 64 位 Python 3.11–3.14。以下命令在仓库根目录执行。
 
 ```sh
-git clone https://github.com/zde2071-blip/ai-xue.git
-cd ai-xue
-python setup.py
-python start.py
+python3 setup.py
+python3 start.py
 ```
 
-macOS/Linux 若命令为 `python3`，将上面的 `python` 替换为 `python3`。安装器创建独立环境、安装依赖并下载阅读资源和 Mermaid；下载需要联网，失败后可以重新运行。浏览器打开 `http://127.0.0.1:8767/`。安装和运行无需 Node.js。Office 原件预览需要另外安装 LibreOffice。
+安装器会创建独立环境，安装依赖并下载阅读资源和 Mermaid。已有依赖的开发环境可直接运行 `python3 server.py`，打开 `http://127.0.0.1:8767/`。Windows 可将 `python3` 替换成 `python`。网页无需构建，Office 预览需要 LibreOffice，Word 和 PDF 导出需要 Pandoc，PDF 还需 LibreOffice。
 
 ## 连接本机 Agent
 
-先在终端安装并登录 Codex CLI 或 Claude Code，确保能运行 `codex` 或 `claude`。首次引导或「个人设置 → AI 服务」中点「验证并使用」。AI 学发送一条测试消息，成功后只保存 Agent 名称。断开连接不会退出 CLI 账号。
+点底部 AI 状态进入设置。支持检测本机已登录的 Codex CLI、Claude Code、GitHub Copilot CLI 和已运行的 Ollama。检测不发送测试提示词。已能确认登录的服务可以直接选择，Copilot CLI 需先主动验证。验证会发出一次简短请求，可能消耗账号额度。Ollama 只列出本机服务可用的模型，不自动下载。应用只保存服务和模型选择，断开不会注销原客户端。
 
-- 学习、追问、整理笔记、AI 导入和备考共用所选 CLI。每次请求使用独立临时目录，由 AI 学提供相关的对话上下文。AI 学不调用模型 HTTP 接口，也不读取旧版 API Key。CLI 仍可能通过网络调用模型并消耗账户额度。
-- Codex CLI 支持文字与图片。学习时 Markdown/TXT 传原文，PDF 按页渲染为图片，Office 先用 LibreOffice 转换。按页关联时只渲染选定页面。单份文件最多 100 页，较大的课件建议拆分。Claude Code 当前仅支持文字，不会自动切换账户。
-- 没有安装 CLI 时仍可浏览笔记、管理课表和体验离线示例。
+- Codex 优先通过 [app-server](https://learn.chatgpt.com/docs/app-server) 流式回答。线程按知识库、课程、学习会话或笔记讨论隔离。旧版 CLI 缺少对应协议时回退到 `codex exec`，前端使用相同的流式接口。
+- 可以引用当前课件页或拖入本次提问的附件。文字、图片和文档按所选 Agent 支持的能力处理。CLI 可能向模型服务发送所选材料并消耗账号额度。学校限制使用的资料需先确认有权交给所选服务。
+- 管理考试、读取原件和已有笔记、手动建卷、作答、复盘与错因旁注均可在不连接模型的情况下使用。
 
-## 连接西浦
+## 连接学校
 
-「学习设置 → 校历 → 西浦校历」可以单独查看并导入 2026/27 两学期公开校历，无需登录。其他学年或学校仍可手动添加或导入文件。
+点底部状态栏的学校入口搜索学校或官方域名。已有学校配置时可直接点首页的「检查更新」。西浦桌面连接器共用同一次校方会话，沿站内可用入口访问 e-Bridge、Learning Mall Core 与图书馆 ETD。需要验证时在校方窗口完成。学校仍可能要求补充验证。默认临时会话，私人电脑可选择记住或清除学校登录态。
 
-1. 在电脑 Chrome 或 Edge 打开「学习设置 → 课表 → 连接西浦」，也可以从首次引导直接进入。首次使用下载校园助手并解压。在浏览器扩展管理页打开开发者模式，加载已解压的文件夹，刷新 AI 学。也可直接加载仓库中的 `extensions/ai-xue-campus`。
-2. 选择学期，点「登录 e-Bridge」，在学校页面完成登录。若没有自动进入课表，请打开 My Timetable。扩展仅在此次连接的标签页中识别可见课表，十分钟后失效。AI 学不接收学校密码、Cookie 或整页内容。支持 localhost 和 127.0.0.1 的 8767、18767 端口。
-3. 核对课程、时间和周次后确认导入。系统自动补齐缺少的西浦校历，从课表生成「课程」列表。再次导入会更新同一学期的 e-Bridge 来源，包含对该来源所做的编辑。手动添加和其他来源保留。未显示在课表中的课程不会自动出现。
-4. 如果学校页面布局变化、周次不完整或识别有遗漏，可取消并使用「添加」导入文件。
+检查更新时按匹配课程核对可读的 Module Handbook。日期有冲突时对照原文，勾选差异后合入。老师邮件可自行粘贴，应用不会读取私人邮箱。手动改过的考试字段和笔记受到保护。可一并保存选中的 Learning Mall 课件原件。ETD 只获取题录与访问入口，真题由学生按学校要求手动导入。其他学校先匹配本地高校目录并尝试发现官网公开入口，尚无专用连接器的站点可手动添加。
 
-## 数据保存在哪里
+## 数据与开发
 
-课件原件、笔记、旁注和学习日历保存在本机知识库中。已归档的校历、课表或考试文件可以从日历来源设置打开。建议一起备份 `知识库/`和 `.local/`。调用 AI 时，相关资料和问题会交给所选 Agent 处理。
+桌面版使用独立的用户数据目录。源码版使用 `知识库/` 和 `.local/`。旧日历中的考试可继续读取，已有课程、笔记和备考 MCP 接口保留。迁移、恢复或测试前请核实实际使用的目录。
 
-课程解析和复习支持 Markdown 表格、任务列表、脚注、代码高亮、LaTeX 公式、图片、Obsidian 双链和提示框，以及 Mermaid 图。复制 Obsidian 笔记时，把引用的本地附件也放进 AI 学的知识库并保留相对路径。外链图片可点开查看。如果旧版本尚未安装 Mermaid，可运行 `python tools/install_markdown_diagrams.py` 补装。
+- [产品说明](产品说明.md) · [页面分工](docs/product.md) · [产品决定](docs/decisions.md)
+- [开发与回归](docs/development.md) · [运行与恢复](docs/deployment.md) · [备考 MCP](docs/preparation-mcp.md)
+- [反馈问题](https://github.com/zde2071-blip/ai-xue/issues)时请提供系统与复现步骤，移除私人材料、登录信息和考试个人信息。
 
-## 开发与反馈
-
-前端位于 `web/`，直接提供 HTML、CSS 和 JavaScript。后端从 `server.py` 启动，负责组装服务、初始化知识库和监听本机 HTTP 端口。主要模块按职责划分。
-
-| 模块 | 职责 |
-| --- | --- |
-| `http_handler.py` | HTTP 路由、请求校验、文件和 JSON 响应 |
-| `course_workflow.py` | 学习命令、进度确认、版本检查及兼容入口 |
-| `course_import.py`、`course_dialogue.py`、`course_notes.py`、`course_demo.py` | 导入与大纲、讲解与追问、笔记、离线示例 |
-| `study_discovery.py` | 课程学习包与有界文件读取 |
-| `library_service.py` | 资料索引、上传、识别和归档元数据 |
-| `material_extract.py`、`original_inputs.py` | 提取文本以及按模型能力发送原件或指定页 |
-| `provider_settings.py`、`ai_services.py` | 本机 Agent 选择、测试及命令行调用 |
-| `campus.py`、`xjtlu_calendar.py`、`extensions/ai-xue-campus` | 西浦公开校历、课表识别和确认导入 |
-| `academic_import.py`、`academic_rows.py`、`academic_attachments.py`、`calendar_store.py` | 校历、课表和考核资料的识别、确认与保存 |
-| `preparation.py`、`exam_practice.py` | 备考工作区、试卷、作答与评分 |
-| `storage_core.py` | 原子写入、摘要、标识符校验和通用错误 |
-
-仅开发和测试时可创建虚拟环境并安装 `requirements.txt`，无需下载语音和翻译模型。下面的命令在仓库根目录执行，前端测试使用 Node.js 22，真实 Office 转换测试需要 LibreOffice。
-
-```sh
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m unittest discover -s tests -v
-node --check web/app.js
-node --test tests/*.cjs
-```
-
-在 Windows PowerShell 中用 `.venv\Scripts\Activate.ps1` 激活环境。单独运行 HTTP 端到端测试可用 `python -m unittest discover -s tests -p test_http_e2e.py -v`。测试在临时知识库和随机本机端口上启动真实处理器，以固定响应替代外部模型，无需 API Key。
-
-遇到问题可以在 [Issues](https://github.com/zde2071-blip/ai-xue/issues) 说明复现步骤、操作系统和浏览器。提交截图或样例前请移除私人课件、日历订阅链接和凭据。
-
+课程与笔记支持表格、脚注、公式、代码、Obsidian 双链和提示框。引用本地附件时请保留相对路径。Mermaid 可用 `python3 tools/install_markdown_diagrams.py` 安装。
 
 ## 发音与划词翻译
 
-发音使用 [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) 中英文模型和 [sherpa-onnx 2.0.1](https://github.com/k2-fsa/sherpa-onnx)，在 CPU 上生成音频；浏览器只负责播放。英文声音 af_heart，中文 zf_xiaobei。没有调用 macOS `say`，也不依赖用户电脑上的系统声音。
+2.2.0 桌面阅读版内置英汉词典与中英双向短句翻译，不用连接 AI。在 Mac 上选中文字后可用系统语音朗读，Windows 使用 WebView2 提供的本机语音，缺少本机声音时不展示该操作。开发时仍可构建精简版。
 
-单词及已收录短语查询 [ECDICT](https://github.com/skywind3000/ECDICT)；其余中英短句使用 Argos 发布的 OPUS-MT 模型，通过 CTranslate2 和 SentencePiece 推理。翻译结果下方显示实际来源。不调用通用 LLM，不需要 AI Key。
+完整源码安装的发音使用 [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) 中英文模型和 [sherpa-onnx 2.0.1](https://github.com/k2-fsa/sherpa-onnx)，在 CPU 上生成音频。浏览器只负责播放。英文声音 af_heart，中文 zf_xiaobei。
 
-`python setup.py` 自动安装这两类资源。已有 Python 环境也可单独运行 `python tools/install_reading_tools.py`。模型首次下载约 500 MB，安装后阅读工具不向第三方发送选中文字。若部署到服务器，选中文字由浏览器发送到自己的服务器进行处理。
+单词及已收录短语查询 [ECDICT](https://github.com/skywind3000/ECDICT)。其余中英短句使用 Argos 发布的 OPUS-MT 模型，通过 CTranslate2 和 SentencePiece 推理。阅读工具的翻译在本机完成。做题时优先用本地词典和模型。文字翻译不可用且已连接 AI 时会用所选服务翻译引文。原卷无文字时，需额外确认才发送框选的小图。
 
-资源与用户知识库分开保存：macOS 为 `~/Library/Application Support/AI Xue`，Windows 为 `%LOCALAPPDATA%/AI Xue`，Linux 为 `$XDG_DATA_HOME/ai-xue`（默认 `~/.local/share/ai-xue`）。可统一设置 `AI_XUE_DATA_HOME`，或分别设置 `AI_XUE_TRANSLATION_MODELS` / `AI_XUE_SPEECH_MODELS`。安装器和服务必须使用同一组路径。模型下载进行 SHA-256 校验，保留模型许可证，不提交到 Git。
+源码版的 `python setup.py` 自动安装这两类资源。已有 Python 环境也可单独运行 `python tools/install_reading_tools.py`。模型首次下载约 500 MB，安装后阅读工具不向第三方发送选中文字。
+
+桌面阅读版从应用的只读资源目录加载翻译模型。源码版的阅读资源与知识库分开保存。macOS 为 `~/Library/Application Support/AI Xue`，Windows 为 `%LOCALAPPDATA%/AI Xue`，Linux 为 `$XDG_DATA_HOME/ai-xue`（默认 `~/.local/share/ai-xue`）。可统一设置 `AI_XUE_DATA_HOME`，或分别设置 `AI_XUE_TRANSLATION_MODELS` / `AI_XUE_SPEECH_MODELS`。安装器和服务必须使用同一组路径。模型下载进行 SHA-256 校验，保留模型许可证，不提交到 Git。
 
 第三方项目、作者和许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。机器翻译和语音对专业词、数字及混合文本仍有准确性限制。
-
-## 部署范围
-
-阅读服务在后端运行，接口不依赖 macOS，可用于后续网站部署。当前应用仍是单用户版本，默认只监听本机；尚未实现公共网站所需的用户数据隔离和访问控制，不能把现有知识库直接公开为多人网站。本次未发布公网服务。跨平台安装入口已加入，Windows/Linux 整机运行仍需对应系统验证。

@@ -82,16 +82,56 @@ class LearningTemplateTests(unittest.TestCase):
         with patch.object(app,'ask',return_value=outline) as model:
             app.make_outline('集合','资料','自学',key);self.assertIn('我的反例结构',model.call_args.args[0][0]['content'])
             self.assertNotIn('我的笔记表格',model.call_args.args[0][0]['content'])
-        c=app.seed_demo();c.update(demo=False,learning_kind=key);app.save_course(c);bid=c['blocks'][0]['id']
+        c=app.seed_demo();c.update(demo=False,learning_kind=key,blocks=c['blocks'][:1]);app.save_course(c);bid=c['blocks'][0]['id']
         with patch.object(app,'ask',return_value='## 反例\n我的例子。') as model:
             lesson=app.get_lesson(c,bid);self.assertIn('我的反例结构',model.call_args.args[0][0]['content']);self.assertEqual(lesson['content'],'## 反例\n我的例子。')
         result={'blocks':[{'id':bid,'summary':'### 我的格式\n正文。'}],'annotations':[]}
         with patch.object(app,'ask',return_value=result) as model:
+            c=app.course_command(c['id'],'complete',{'block_id':bid})
             note=app.finish(c,{})['note']
             self.assertIn('我的笔记表格',model.call_args.args[0][0]['content'])
             self.assertNotIn('我的反例结构',model.call_args.args[0][0]['content'])
         self.assertIn('### 我的格式',note['content']);self.assertNotIn('## 1 总览',note['content']);self.assertEqual(note['note_kind'],key)
         before=Path(note['path']).read_bytes();self.save(key,prompt='改过的自由模板。');self.assertEqual(Path(note['path']).read_bytes(),before)
+        source = 'source-' + c['id']
+        before_change = app.details_store().get(source)
+        app.details_store().save(source, {'etag': before_change['etag'], 'note_kind': 'solutions'})
+        self.assertEqual(app.effective_note_kind(c), 'solutions')
+        self.assertEqual(app.get_note(c['id'], note['id'])['note_kind'], key)
+        self.assertEqual(Path(note['path']).read_bytes(), before)
+
+    def test_desktop_lecture_defaults_and_per_file_overrides_match_the_actual_outline(self):
+        key = self.save('', learning_prompt='Teach from a short example.', notes_prompt='Write a checklist.')['saved_id']
+        asset = app.upload_material({'kind': 'originals', 'filename': 'Lecture Week 2.md',
+            'class_type': 'Lecture', 'text': '# Lecture\\nThis document gives an example and two definitions with a short proof.'})['item']
+        store = app.settings_store()
+        rules = store.document()
+        self.assertEqual(app.find_library_item(asset['id'])['note_kind'], 'concepts')
+        change = {'etag': rules['etag'], 'templates_etag': rules['templates_etag'], 'rule_scope': 'materials',
+                  'class_type_defaults': {'Lecture': key}}
+        saved = store.save(change)
+        self.assertEqual(app.find_library_item(asset['id'])['note_kind'], key)
+        with self.assertRaises(app.Problem) as stale:
+            store.save(change)
+        self.assertEqual(stale.exception.status, 409)
+        with self.assertRaises(app.Problem):
+            store.save({**change, 'etag': saved['etag'], 'class_type_defaults': {'invented': key}})
+        outline = {'title': 'Sets', 'overview': 'Introduction',
+                   'blocks': [{'title': 'Definition', 'description': 'Review', 'points': ['Sets']}]}
+        with patch.object(app, 'ask', return_value=outline) as model:
+            course = app.unit_store().from_material({'material_id': asset['id']})
+        self.assertIn('Teach from a short example.', model.call_args.args[0][0]['content'])
+        self.assertNotIn('Write a checklist.', model.call_args.args[0][0]['content'])
+        self.assertEqual(course['learning_kind'], key)
+        store.save({**change, 'etag': saved['etag'], 'class_type_defaults': {'Lecture': 'concepts'}})
+        self.assertEqual(app.find_library_item(asset['id'])['note_kind'], key)
+        details = app.details_store().get(asset['id'])
+        app.details_store().save(asset['id'], {'etag': details['etag'], 'note_kind': 'solutions'})
+        self.assertEqual(app.unit_store().item(course)['note_kind'], 'solutions')
+        with self.assertRaises(app.Problem) as conflict:
+            app.details_store().save(asset['id'], {'etag': details['etag'], 'note_kind': 'concepts'})
+        self.assertEqual(conflict.exception.status, 409)
+
     def test_custom_type_is_selectable_in_details_and_used_when_starting_material(self):
         doc=self.save('');key=doc['saved_id']
         asset=app.upload_material({'kind':'originals','filename':'资料.md','text':'# 集合\n这是课程材料，包含集合、交集与并集的定义及简单例子，用来说明最基本的集合运算。'})['item']
@@ -103,7 +143,7 @@ class LearningTemplateTests(unittest.TestCase):
 
     def test_followups_use_selected_prompt_and_translation_keeps_its_own_behavior(self):
         key=self.save('',prompt='追问时用我的独特反例方式解释。')['saved_id']
-        c=app.seed_demo();c.update(demo=False,learning_kind=key);app.save_course(c);bid=c['blocks'][0]['id']
+        c=app.seed_demo();c.update(demo=False,learning_kind=key,blocks=c['blocks'][:1]);app.save_course(c);bid=c['blocks'][0]['id']
         with patch.object(app,'ask',return_value='本块内容。'):app.get_lesson(c,bid)
         with patch.object(app,'ask',return_value='规划回答。') as model:
             app.plan_chat(c,{'question':'这一课怎么学？'})
@@ -111,6 +151,7 @@ class LearningTemplateTests(unittest.TestCase):
         with patch.object(app,'ask',return_value='当前问题回答。') as model:
             app.chat(c,{'question':'为什么？','block_id':bid,'channel':'learning'})
             self.assertIn('独特反例方式',model.call_args.args[0][0]['content'])
+        c=app.course_command(c['id'],'complete',{'block_id':bid})
         with patch.object(app,'ask',return_value={'blocks':[{'id':bid,'summary':'知识点。'}],'annotations':[]}):note=app.finish(c,{})['note']
         other=self.save('',name='复习专用',prompt='复习时先问我的想法。')['saved_id']
         item_id='note-'+c['id']+'-'+note['id'];details=app.details_store().get(item_id);app.details_store().save(item_id,{'etag':details['etag'],'note_kind':other})

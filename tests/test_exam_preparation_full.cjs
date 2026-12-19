@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const file = name=>fs.readFileSync(require.resolve('../web/'+name),'utf8');
-const examCalendar = require('../web/exam-calendar.js');
+const examCalendar = require('../web/legacy/semester-calendar.js');
 const waitForClick = ()=>new Promise(resolve=>setImmediate(resolve));
 const questions = ['single','multiple','blank','written'].map((type,i)=>({
   type,id:'q'+i,prompt:'Prompt '+i+' <script>unsafe</script>',options:i<2?['A','B','C']:[]
@@ -51,6 +51,7 @@ async function workspace() {
   vm.runInContext(file('app.js').match(/^const esc = .*$/m)[0]+
     '\nconst icon=()=>"";const md=text=>"<p>"+esc(text)+"</p>";',ctx);
   vm.runInContext(file('exam-preparation.js'),ctx);
+  vm.runInContext(file('legacy/preparation.js'),ctx);
   h.fire=async(type,target)=>{
     const event={target,preventDefault(){},stopImmediatePropagation(){this.stopped=true;}};
     for(const fn of events.get(type)){await fn(event);if(event.stopped)break;}

@@ -150,3 +150,69 @@ test('stale polling result cannot roll back a successful save or its version', a
   assert.equal(h.state.note.etag,'v2');
   assert.equal(h.state.editDraft,'saved while polling');
 });
+test('a sidecar can change independently of the note version and an unsaved draft',async()=>{
+  const h=harness(()=>({id:'n',etag:'v1',content:'original',causes:[{text:'Different denominator'}]}));
+  h.state.editing=true;
+  h.run("recordEdit('draft')");
+  await h.run('refreshExternal()');
+  assert.equal(h.state.note.causes[0].text,'Different denominator');
+  assert.equal(h.state.editDraft,'draft');
+  assert.equal(h.state.dirty,true);
+  assert.equal(h.state.note.etag,'v1');
+});
+test('a poll following a failed save retains the retry option',async()=>{
+  const h=harness((path,data)=>data?{status:409,error:'保存冲突'}:latest);
+  h.state.editing=true;
+  h.run("recordEdit('mine')");
+  await h.run('saveEditingNote()');
+  await h.run('refreshExternal()');
+  assert.match(h.node('#edit-notice').innerHTML,/保存冲突.*retry-save/);
+  assert.equal(h.state.editDraft,'mine');
+});
+test('lesson poll for the previous block cannot overwrite the newly opened block',async()=>{
+  let respond;
+  const h=harness(()=>new Promise(resolve=>{respond=resolve;}));
+  h.state.view='learn';
+  const pending=h.run('refreshExternal()');
+  h.state.course.active='next';
+  h.state.lesson='current block';
+  respond({content:'previous block'});
+  await pending;
+  assert.equal(h.state.lesson,'current block');
+});
+
+for (const style of ['strike','comment','remove']) test('late '+style+' reply cannot select the previous course',async()=>{
+  let respond;
+  const h=harness(()=>new Promise(resolve=>{respond=resolve;}));
+  const pending=h.run("saveReadingMark({target:'n',style:'"+style+"'})");
+  const course={id:'new-course',title:'new title'};
+  h.state.course=course;
+  h.state.note={id:'other-note'};
+  respond({id:'c',highlights:[{target:'n'}]});
+  assert.equal(await pending,false);
+  assert.equal(h.state.course,course);
+  assert.equal(h.run("courseUrl('conversation')"),'/api/courses/new-course/conversation');
+});
+
+test('late mark for another block in the same course cannot replace the active lesson',async()=>{
+  let respond;
+  const h=harness(()=>new Promise(resolve=>{respond=resolve;}));
+  h.state.view='learn';
+  const pending=h.run("saveReadingMark({target:'b',style:'underline'})");
+  h.state.course.active='next';
+  respond({id:'c',active:'b',highlights:[{target:'b'}]});
+  assert.equal(await pending,false);
+  assert.equal(h.state.course.active,'next');
+});
+
+test('earlier marks cannot replace newer marks when responses arrive out of order',async()=>{
+  const replies=[];
+  const h=harness(()=>new Promise(resolve=>{replies.push(resolve);}));
+  const first=h.run("saveReadingMark({target:'n',style:'underline'})");
+  const second=h.run("saveReadingMark({target:'n',style:'clear'})");
+  replies[1]({id:'c',highlights:[]});
+  assert.equal(await second,true);
+  replies[0]({id:'c',highlights:[{target:'n'}]});
+  assert.equal(await first,false);
+  assert.deepEqual(h.state.course.highlights,[]);
+});

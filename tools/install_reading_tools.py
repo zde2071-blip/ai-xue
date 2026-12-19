@@ -21,6 +21,7 @@ MODELS = {
  'translate-en_zh-1_9': '433e7c4f034d87fbe2353161e05f18646d7999452f801a4e1f0378522b9850ab',
  'translate-zh_en-1_9': '62e7af5a3a48b530e47b7b3e5c78c2de79073ecd815750d2bf3ab35b4a67da2d',
 }
+LICENSE_HASH='f8552dd246f61a4e064569eae6194a01c6b3d63b03bf27c6ca863593c549ed0f'
 DICT_HASH='d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc'
 
 def download(url, path, digest=None):
@@ -48,6 +49,7 @@ def install(destination, cache):
             shutil.move(str(temporary/name),str(destination/name))
         print(name+' installed',flush=True)
     if not (destination/'ecdict.sqlite3').exists():
+        license_path=download('https://raw.githubusercontent.com/skywind3000/ECDICT/master/LICENSE',cache/'LICENSE',LICENSE_HASH)
         csv_path=download('https://raw.githubusercontent.com/skywind3000/ECDICT/master/ecdict.csv',cache/'ecdict.csv',DICT_HASH)
         with tempfile.TemporaryDirectory(dir=destination) as temporary:
             dbpath=Path(temporary)/'ecdict.sqlite3'
@@ -56,7 +58,7 @@ def install(destination, cache):
                 db.executemany('INSERT OR REPLACE INTO entries VALUES (?,?)',((r['word'].casefold(),r['translation'].replace('\\n','\n')) for r in csv.DictReader(source) if r['translation']))
                 db.commit()
             shutil.move(str(dbpath),str(destination/'ecdict.sqlite3'))
-        download('https://raw.githubusercontent.com/skywind3000/ECDICT/master/LICENSE',destination/'ECDICT-LICENSE.txt')
+        shutil.copyfile(license_path,destination/'ECDICT-LICENSE.txt')
         print('ECDICT installed',flush=True)
 
 def install_speech(destination, cache):

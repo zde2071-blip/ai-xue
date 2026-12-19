@@ -1,0 +1,18 @@
+/* This stylesheet is also loaded inside the same-origin paper preview. */
+.paper-ink-layer{position:relative;margin:0 auto 12px;width:100%}
+.paper-ink-layer>img{width:100%;height:auto;display:block;margin-bottom:0}
+.paper-ink-enabled .paper-ink-layer{cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none}
+.paper-ink-enabled .paper-ink-layer>img{pointer-events:none}
+.paper-ink-layer>.paper-ink-pin,.paper-ink-drag{position:absolute;z-index:1;margin:0;padding:0;min-height:0;min-width:0;box-sizing:border-box;border:0;background:transparent}
+.paper-ink-layer>.paper-ink-pin.muted{opacity:.65;pointer-events:none}
+.paper-ink-layer>button.paper-ink-pin{cursor:pointer}
+.paper-ink-layer>button.paper-ink-pin:hover{outline:1px solid #999;outline-offset:2px}
+.paper-ink-layer>.paper-ink-highlight,.paper-ink-text .ink-highlight{background:#ffd33c61;mix-blend-mode:multiply}
+.paper-ink-layer>.paper-ink-underline{border-bottom:1.5px solid #494949}
+.paper-ink-text .ink-underline{text-decoration:underline;text-underline-offset:3px;background:none}
+.paper-ink-layer>.paper-ink-doubt,.paper-ink-text .ink-doubt{border:1.6px solid #d57437;border-radius:35px;background:none}
+.paper-ink-layer>.paper-ink-translate,.paper-ink-text .ink-translate{border-bottom:1.5px dashed #4886a9;background:#85c5eb4d}
+.paper-ink-drag{border:1px solid #666;background:#77777726;pointer-events:none;border-radius:2px}
+.paper-ink-toggle{white-space:nowrap;font:12px system-ui;line-height:16px;color:#555;padding:5px 8px;border-radius:6px;border:0;cursor:pointer}
+.paper-ink-toggle[aria-pressed=true]{color:#1d1d1d;background:#e8e8e8}
+.paper-ink-image-bar{position:sticky;top:0;z-index:2;background:#fafafa;display:flex;justify-content:flex-end;padding:6px}

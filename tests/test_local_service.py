@@ -12,7 +12,8 @@ spec.loader.exec_module(service)
 
 class LocalServiceTest(unittest.TestCase):
     def test_page_failure_is_unhealthy_even_when_workspace_works(self):
-        responses = {'/': 500, '/app.js': 200, '/api/state': 200, '/api/workspace': 200, '/api/templates': 200, '/api/calendar': 200}
+        responses = {'/': 500, '/app.js': 200, '/api/state': 200, '/api/workspace': 200, '/api/templates': 200,
+                     '/api/calendar': 200, '/api/study': 200, '/api/exams': 200}
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
@@ -30,6 +31,11 @@ class LocalServiceTest(unittest.TestCase):
                 self.assertFalse(service.ready(http.server_port))
                 responses['/'] = 200
                 self.assertTrue(service.ready(http.server_port))
+                # An old process can serve the current web directory but have no exam routes.
+                for missing in ('/api/study', '/api/exams'):
+                    responses[missing] = 404
+                    self.assertFalse(service.ready(http.server_port))
+                    responses[missing] = 200
                 responses['/api/state'] = 500
                 self.assertFalse(service.ready(http.server_port))
                 responses['/api/state'] = 200

@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import server as app
+from tests.study_fixture import complete_lecture
 
 
 class Interrupted(BaseException):
@@ -136,7 +137,8 @@ class FileRecovery(unittest.TestCase):
     def test_generated_note_version_detects_metadata_only_rename(self):
         course = app.seed_demo()
         app.get_lesson(course, course['active'])
-        note = app.finish(course, {})['note']
+        course = app.course_command(course['id'], 'complete', {'block_id': course['active']})
+        note = app.finish(complete_lecture(course), {})['note']
         ident = 'note-' + course['id'] + '-' + note['id']
         version = self.store.snapshot(app.find_library_item(ident))
         self.store.manage({'action': 'rename', 'id': ident, 'name': 'new title', 'version': version})

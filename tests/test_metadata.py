@@ -2,6 +2,7 @@ import tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 import server as app
+from tests.study_fixture import complete_lecture
 import material_metadata as meta
 class Metadata(unittest.TestCase):
  def setUp(self):
@@ -22,7 +23,10 @@ class Metadata(unittest.TestCase):
   r=app.upload_material({'kind':'originals','filename':'Week 3 Lecture.md','text':'# 条件概率\n例题','course_id':self.c['id']})['item'];self.assertEqual(r['week'],3);self.assertEqual(r['class_type'],'Lecture');self.assertEqual(r['topic'],'条件概率');self.assertEqual(r['metadata_sources']['weeks']['source'],'文件名');original=Path(r['path']).read_bytes()
   app.update_material_metadata({'id':r['id'],'week':'4,5','chapter':'第二章'});r=app.find_library_item(r['id']);self.assertEqual(r['weeks'],[4,5]);self.assertEqual(r['class_type'],'Lecture');self.assertEqual(Path(r['path']).read_bytes(),original)
  def test_note_inherits_until_manual_override(self):
-  app.route_post('/api/courses/'+self.c['id']+'/lesson',{'block_id':self.c['active']});app.route_post('/api/courses/'+self.c['id']+'/finish',{})
+  app.route_post('/api/courses/'+self.c['id']+'/lesson',{'block_id':self.c['active']})
+  app.route_post('/api/courses/'+self.c['id']+'/complete',{'block_id':self.c['active']})
+  complete_lecture(self.c)
+  app.route_post('/api/courses/'+self.c['id']+'/finish',{})
   app.update_material_metadata({'id':'source-'+self.c['id'],'week':'3-4','chapter':'第二章'});n=next(r for r in app.library_items() if r.get('note_id'));self.assertEqual(n['weeks'],[3,4]);self.assertEqual(n['source_id'],'source-'+self.c['id'])
   app.update_material_metadata({'id':n['id'],'week':''});app.update_material_metadata({'id':'source-'+self.c['id'],'week':'5'});self.assertEqual(app.find_library_item(n['id'])['weeks'],[])
  def test_academic_metadata_persists(self):

@@ -27,6 +27,15 @@ function render(text, {selectors = {}, katex, documentPath = '', sections = fals
   return {parsed, policy, html};
 }
 
+test('Chinese terms with English parentheses end bold before adjacent text', () => {
+  const {parsed} = render('**集合（set）**用来描述对象。对象叫作**元素（element）**。\n\n**元素的互异性（distinctness）**是关键。');
+  assert.match(parsed, /<strong>集合（set）<\/strong>用来描述对象。对象叫作<strong>元素（element）<\/strong>。/);
+  assert.match(parsed, /<strong>元素的互异性（distinctness）<\/strong>是关键。/);
+  const literal = '`**函数（function）**将`';
+  assert.match(render(literal).parsed, /<code>\*\*函数（function）\*\*将<\/code>/);
+  assert.match(render('**定义 $A$**是集合。').parsed, /<strong>定义 <span class="markdown-inline-math">A<\/span><\/strong>是集合。/);
+});
+
 test('render returns the sanitized fragment and forbids active tags and attributes', () => {
   const {parsed, policy, html} = render('<iframe></iframe>\n\nHello');
   assert.match(parsed, /<iframe>/);

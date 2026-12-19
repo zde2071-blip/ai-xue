@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'">
+<title>AI 学 · 交互预览</title>
+<link rel="icon" href="@@ICON@@">
+<style>
+*{box-sizing:border-box}
+:root{font:14px/1.52 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#272727;background:#f5f5f5;--line:#e5e5e5;--dim:#727272}
+body{margin:0;height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr);grid-template-columns:214px minmax(0,1fr)}
+button{border:none;background:transparent;color:inherit;cursor:pointer;font:inherit;line-height:1.4;border-radius:7px}
+button:focus-visible,select:focus-visible{outline:2px solid #5d5d5d;outline-offset:1px}
+button:hover{background:#f1f1f1}
+button:disabled{opacity:.45;cursor:default}
+header{grid-column:1/-1;padding:0 24px;min-height:64px;display:flex;align-items:center;gap:12px;background:white;border-bottom:1px solid var(--line)}
+header strong{font-size:18px;font-weight:650}header small{font-size:12px;letter-spacing:.35px}
+header small,header span,footer p,nav h2,.source{color:var(--dim)}
+header i{font-style:normal;color:#afafaf;margin:0 3px}
+header .title{font-size:15px;color:#383838;font-weight:550}
+.source{margin-left:auto;font-size:12px}
+.sizes{display:flex;border-radius:9px;padding:3px;background:#f3f3f3;font-size:13px;gap:2px;font-variant-numeric:tabular-nums}
+.sizes button{padding:6px 12px;color:#696969}
+.sizes [aria-pressed=true]{background:#fff;color:#232323;box-shadow:0 1px 3px #26262617;font-weight:550}
+nav{min-height:0;overflow:auto;overscroll-behavior:contain;background:#fff;border-right:1px solid var(--line);padding:0 13px 28px;scrollbar-width:thin}
+nav h2{font-weight:500;font-size:12px;margin:22px 12px 6px}
+nav button{display:flex;align-items:center;text-align:left;width:100%;padding:8px 12px;margin:1px 0;color:#4f4f4f;font-size:13px}
+nav button[aria-current=page]{background:#ececec;color:#1a1a1a;font-weight:600}
+nav button[aria-current=page]::after{content:"";height:5px;width:5px;border-radius:50%;background:#313131;margin-left:auto}
+main{min-height:0;display:grid;grid-template-rows:minmax(0,1fr) auto}
+#stage{margin:clamp(12px,2vw,32px);padding:0;display:flex;align-items:center;justify-content:center;min-height:0;min-width:0;cursor:zoom-in}
+#stage:hover{background:none}
+#image{display:block;max-width:100%;max-height:100%;width:auto;height:auto;box-shadow:0 5px 26px #3535350d,0 0 0 1px #2a2a2a1c;border-radius:8px}
+footer{background:white;border-top:1px solid var(--line);display:flex;align-items:center;gap:16px;padding:18px clamp(16px,2vw,32px)}
+footer h1{font-size:17px;line-height:1.5;margin:0 0 4px;font-weight:600}
+footer p{font-size:13px;margin:0;max-width:68em}
+.tools{margin-left:auto;display:flex;gap:6px;flex:none;align-items:center}
+.tools button,#close{height:32px;min-width:32px;border:1px solid #e0e0e0;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 8px;font-size:13px}
+.tools svg,#close svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#zoom{margin-right:8px}
+dialog{background:#f1f1f1;max-width:none;max-height:none;width:100vw;height:100vh;padding:0;margin:0;border:none;overflow:auto}
+dialog::backdrop{background:#1119}
+#close{position:fixed;right:18px;top:14px;background:#fff;box-shadow:0 2px 9px #0002}
+dialog img{display:block;margin:auto;cursor:zoom-out}
+[hidden],select{display:none!important}
+@media (max-width:850px){
+ body{grid-template-columns:1fr;grid-template-rows:auto auto minmax(0,1fr)}
+ header{min-height:52px;padding:0 14px;gap:8px}
+ header i,header small,header .title,nav,.source{display:none}
+ header strong{margin-right:auto;white-space:nowrap}
+ select{display:block!important;background:white;color:inherit;border:1px solid var(--line);height:40px;font:inherit;border-radius:8px;margin:12px 12px 0;padding:0 10px}
+ footer{gap:8px;flex-wrap:wrap;padding:12px 16px}
+ .sizes button{font-size:12px;padding-inline:6px}
+}
+</style>
+</head>
+<body>
+<header>
+  <img src="@@ICON@@" width="28" height="28" alt=""><strong>AI 学</strong><small>2.2.0</small><i>/</i><span class="title">交互预览</span>
+  <span class="source" id="source"></span>
+  <div role="group" aria-label="窗口尺寸" class="sizes">
+    <button data-size="390">390</button><button data-size="768">768</button><button data-size="1060">1060</button><button data-size="1280">1280</button><button data-size="1440">1440</button>
+  </div>
+</header>
+<nav aria-label="预览场景"></nav>
+<select id="menu" aria-label="切换预览场景"></select>
+<main>
+  <button id="stage" aria-label="查看原尺寸截图"><img id="image" alt=""></button>
+  <footer>
+    <div aria-live="polite"><h1 id="heading"></h1><p id="caption"></p></div>
+    <div class="tools">
+      <button id="zoom"><svg viewBox="0 0 20 20"><path d="M3 8V3h5m4 0h5v5M3 12v5h5m4 0h5v-5"/></svg>原图</button>
+      <button id="prev" title="上一张（←）" aria-label="上一张"><svg viewBox="0 0 20 20"><path d="m12 4-6 6 6 6"/></svg></button>
+      <button id="next" title="下一张（→）" aria-label="下一张"><svg viewBox="0 0 20 20"><path d="m8 4 6 6-6 6"/></svg></button>
+    </div>
+  </footer>
+</main>
+<dialog aria-label="原尺寸截图"><img id="original" alt=""><button id="close"><svg viewBox="0 0 20 20"><path d="m4 4 12 12M16 4 4 16"/></svg>关闭</button></dialog>
+<script id="frames" type="application/json">@@FRAMES@@</script>
+<script>
+'use strict';
+const frames=JSON.parse(document.getElementById('frames').textContent);
+const $=s=>document.querySelector(s),nav=$('nav'),menu=$('#menu'),viewer=$('dialog');
+let current=0,size='1440',section,group;
+const buttons=frames.map((frame,i)=>{
+  if(frame.group!==section){
+    section=frame.group;
+    const title=document.createElement('h2');
+    title.textContent=section;nav.append(title);
+    group=document.createElement('optgroup');group.label=section;menu.append(group);
+  }
+  group.append(new Option(frame.title,i));
+  const item=document.createElement('button');
+  item.textContent=frame.title;item.dataset.key=frame.key;item.onclick=()=>show(i);
+  nav.append(item);
+  return item;
+});
+function show(index){
+  current=(index+frames.length)%frames.length;
+  const frame=frames[current],mac=!!frame.sizes.mac;
+  const data=frame.sizes.mac||frame.sizes[size]||frame.sizes['1440'];
+  menu.value=String(current);
+  buttons.forEach(b=>b.removeAttribute('aria-current'));
+  const item=buttons[current];item.setAttribute('aria-current','page');
+  if(nav.contains(document.activeElement))item.focus({preventScroll:true});
+  item.scrollIntoView({block:'nearest'});
+  $('#source').textContent=mac?'macOS · WKWebView · 合成站点':'Chrome · 演示数据';
+  $('.sizes').hidden=mac;
+  for(const b of document.querySelectorAll('[data-size]')){
+    const asset=frame.sizes[b.dataset.size];
+    b.hidden=!asset;
+    if(asset)b.title=asset.width+' × '+asset.height;
+    b.setAttribute('aria-pressed',String(data===asset));
+  }
+  $('#heading').textContent=frame.title;$('#caption').textContent=frame.caption;
+  $('#image').src=data.src;$('#image').alt=frame.title;
+  if(viewer.open)loadOriginal();
+  document.title=frame.title+' / AI 学 · 交互预览';
+  history.replaceState(null,'','#'+frame.key+'/'+size);
+}
+function loadOriginal(){
+  const img=$('#original');
+  img.src=$('#image').src;img.alt=$('#image').alt;
+  viewer.scrollTo(0,0);
+}
+function zoom(){loadOriginal();viewer.showModal();}
+function restore(){
+  const [key,requested]=location.hash.slice(1).split('/');
+  if(['390','768','1060','1280','1440'].includes(requested))size=requested;
+  show(Math.max(0,frames.findIndex(f=>f.key===key)));
+}
+$('#prev').onclick=()=>show(current-1);
+$('#next').onclick=()=>show(current+1);
+$('#image').onerror=()=>{$('#caption').textContent='截图未能加载。';};
+$('#stage').onclick=$('#zoom').onclick=zoom;
+$('#original').onclick=$('#close').onclick=()=>viewer.close();
+menu.onchange=()=>show(Number(menu.value));
+for(const b of document.querySelectorAll('[data-size]'))b.onclick=()=>{size=b.dataset.size;show(current);};
+addEventListener('keydown',event=>{
+  if(event.target===menu||event.metaKey||event.ctrlKey||event.altKey)return;
+  if(['ArrowLeft','ArrowRight'].includes(event.key)){
+    event.preventDefault();show(current+(event.key==='ArrowLeft'?-1:1));
+  }
+});
+addEventListener('hashchange',restore);
+restore();
+</script>
+</body>
+</html>

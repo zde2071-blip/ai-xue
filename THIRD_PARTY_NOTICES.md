@@ -18,3 +18,7 @@ Python 依赖的许可文件由其发行包附带。重新打包分发时应一�
 Markdown 的代码高亮使用 [PrismJS 1.30.0](https://github.com/PrismJS/prism/tree/v1.30.0)，脚注使用 [marked-footnote 1.4.0](https://github.com/bent10/marked-extensions/tree/main/packages/footnote)，图表使用 [Mermaid 12.3.0](https://github.com/mermaid-js/mermaid/releases/tag/mermaid%4012.3.0)。三个项目均采用 MIT 许可。Mermaid 由安装器下载并保存在本机，渲染时在浏览器内运行。
 
 Word 笔记由 [Pandoc 3.14](https://github.com/jgm/pandoc/releases/tag/3.14)（GPL-2.0-or-later）生成，安装器使用官方发行文件。PDF 由本机的 [LibreOffice](https://www.libreoffice.org/)（MPL-2.0）转换。
+
+## ROR 高校目录
+
+`data/universities.json.gz` 复用本机 TimeMate 的 ROR v2.16 教育机构索引。数据来自 [Research Organization Registry](https://doi.org/10.5281/zenodo.24378467)，按 CC0 发布。可用 `tools/build_school_directory.py` 从该版本数据重新生成。

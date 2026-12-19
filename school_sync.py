@@ -1,0 +1,507 @@
+"""Parse a small allowlisted school snapshot, preview changes, then re-derive them on commit."""
+from datetime import datetime
+import json
+import re
+import exam_evidence
+
+from calendar_store import course_identity, course_label
+from exam_store import Exams, LIMITS, clean_fields, field, reminders, validate
+from school_discovery import XJTLU
+from storage_core import Problem, digest, now
+
+HEADERS = ('Module Code', 'Module Title', 'Date', 'Day', 'Admission Time (UTC+8)',
+           'Exam Start Time (UTC+8)', 'Exam Duration', 'Exam Room/Campus',
+           'Seat No.', 'Area', 'Entrance')
+COURSE = re.compile(r'[A-Z]{2,8}\d{2,4}(?:TC|[A-Z])?', re.ASCII)
+ETD = re.compile(r'/(?:SearchDetail/[\w-]+|(?:New)?PaperDetail/[\w-]+/[\w-]+/[\w-]+)', re.ASCII)
+
+
+def signature(item):
+    return digest(json.dumps(item, ensure_ascii=False, sort_keys=True, separators=(',', ':')))
+
+
+def shape(item, keys):
+    if not isinstance(item, dict) or item.keys() - set(keys):
+        raise Problem('学校返回了无法识别的字段，未保存。')
+    return item
+
+
+def rows(items, limit=300):
+    if not isinstance(items, list) or len(items) > limit:
+        raise Problem('学校返回的列表格式或长度不正确。')
+    return items
+
+
+def text(value, limit=200):
+    result = field(value, limit)
+    if re.search(r'(?i)\b(?:sesskey|password|cookie|access.token|authorization|bearer)\b\s*[:= ]', result):
+        raise Problem('学校资料含有登录相关内容，未导入。')
+    return result
+
+
+def code(value, *, shortname=False):
+    if shortname:
+        # LM short names may contain a title or term after the initial module code.
+        match = re.match(r'^([A-Z]{2,8}\s*\d{2,4}(?:TC|[A-Z])?)(?![A-Z0-9])', text(value, 200).upper())
+        value = ''.join(match[1].split()) if match else ''
+    result = course_label(text(value, 80).replace(' ', '').upper().split('-')[0])
+    if not COURSE.fullmatch(result):
+        raise Problem('课程代码无法识别，请检查同步内容。')
+    return result
+
+
+def number(value):
+    if type(value) not in (int, str) or not re.fullmatch(r'[1-9]\d{0,11}', str(value)):
+        raise Problem('学校资料编号无效。')
+    return str(value)
+
+
+def date_value(raw):
+    value = re.sub(r'\s+', ' ', raw.replace(',', ' ').strip())
+    for fmt in ('%Y-%m-%d', '%d/%m/%Y', '%Y/%m/%d', '%d-%m-%Y', '%d %b %Y',
+                '%d %B %Y', '%d-%b-%Y', '%d/%b/%Y', '%d-%b-%y', '%b %d %Y', '%B %d %Y'):
+        try:
+            return datetime.strptime(value, fmt).date().isoformat()
+        except ValueError:
+            pass
+    raise Problem('无法识别考试日期，请核对 e-Bridge。')
+
+
+def clock_value(raw):
+    value = re.sub(r'\s+', '', raw).upper().replace('.', ':')
+    if value in ('', '-', 'TBC', 'N/A'):
+        return ''
+    for fmt in ('%H:%M', '%H:%M:%S', '%I:%M%p', '%H%M'):
+        try:
+            return datetime.strptime(value, fmt).strftime('%H:%M')
+        except ValueError:
+            pass
+    raise Problem('无法识别考试时间，请核对 e-Bridge。')
+
+
+def parse_ebridge(table):
+    shape(table, ('headers', 'rows'))
+    normalize = lambda s: ''.join(text(s).casefold().split())
+    headers = [normalize(k) for k in rows(table.get('headers'), 11)]
+    if sorted(headers) != sorted(map(normalize, HEADERS)):
+        raise Problem('未找到完整的 My Examination Timetable 11 列表头。')
+    indexes = [headers.index(normalize(k)) for k in HEADERS]
+    result = []
+    for raw in rows(table.get('rows')):
+        if len(rows(raw, 11)) != 11:
+            raise Problem('考试表缺少列，未导入。')
+        module, name, day, _, admission, start, duration, room, seat, area, entrance = (
+            text(raw[i], 250) for i in indexes)
+        values = clean_fields({'course': code(module), 'module_title': name, 'title': '期末',
+                               'date': date_value(day), 'start': clock_value(start),
+                               'admission': clock_value(admission), 'duration': duration,
+                               'location': room, 'seat': seat, 'area': area, 'entrance': entrance})
+        if values not in result:
+            result.append(values)
+    return sorted(result, key=lambda r: (r['date'], r['start'], r['course']))
+
+
+def resource(kind, course, identity, title, url, **extra):
+    if not text(title, 400):
+        raise Problem('学校资料缺少标题。')
+    return {'id': signature([kind, course, identity])[:32], 'kind': kind, 'course': course,
+            'title': text(title, 400), 'url': url, **extra}
+
+
+def latest_notices(entries):
+    """Prefer explicit post times. Otherwise retain the order of Moodle discussions."""
+    def stamp(entry):
+        raw = entry.get('updated', '')
+        if raw.isdigit() and len(raw) in (10, 13):
+            return int(raw) / (1000 if len(raw) == 13 else 1)
+        try:
+            return datetime.fromisoformat(raw.replace('Z', '+00:00')).timestamp()
+        except (ValueError, OSError, OverflowError):
+            return None
+    values = [stamp(row) for row in entries]
+    if all(v is not None for v in values):
+        return [row for _, row in sorted(zip(values, entries), key=lambda pair: pair[0], reverse=True)]
+    return entries
+
+
+def parse_lm(payload):
+    shape(payload, ('courses',))
+    result, covered, incomplete = [], set(), set()
+    core = 'https://core.xjtlu.edu.cn'
+    for row in rows(payload.get('courses'), 100):
+        shape(row, ('id', 'shortname', 'materials', 'notices', 'partial', 'handbooks'))
+        cid, short = number(row.get('id')), text(row.get('shortname'))
+        course = code(short, shortname=True)
+        if type(row.get('partial', False)) is not bool:
+            raise Problem('课程同步状态无效。')
+        if row.get('partial'):
+            incomplete.add(course)
+        else:
+            covered.add(course)
+        for item in rows(row.get('materials', [])):
+            shape(item, ('id', 'kind', 'title', 'updated'))
+            ident, kind = number(item.get('id')), item.get('kind')
+            if kind not in ('resource', 'folder'):
+                raise Problem('仅支持课件与文件夹。')
+            result.append(resource('material', course, [cid, kind, ident], item.get('title'),
+                                   f'{core}/mod/{kind}/view.php?id={ident}', activity=kind,
+                                   updated=text(item.get('updated', ''), 100), module=short))
+        for item in rows(row.get('handbooks', []), 12):
+            shape(item, ('id', 'filename', 'excerpts'))
+            ident = number(item.get('id'))
+            original = next((r for r in row.get('materials',[]) if number(r['id'])==ident),None)
+            filename = text(item.get('filename'),150)
+            if (not original or not filename or not exam_evidence.GUIDE.search(original['title']+' '+filename)
+                    or re.search(r'[\\/]',filename)):
+                raise Problem('手册未关联本次课程资料。')
+            entries = []
+            for snippet in rows(item.get('excerpts'),20):
+                parsed = exam_evidence.candidates(text(snippet,1600))
+                if parsed and parsed[0] not in entries:
+                    entries.append(parsed[0])
+            if entries:
+                result.append(resource('handbook',course,[cid,ident,filename],filename,
+                    f"{core}/mod/{original['kind']}/view.php?id={ident}",module=short, entries=entries))
+            else:
+                incomplete.add(course)
+        for item in rows(row.get('notices', []), 100):
+            shape(item, ('id', 'title', 'body', 'updated'))
+            ident = number(item.get('id'))
+            body = text(item.get('body', ''), 200000)
+            if not body:
+                incomplete.add(course)
+                continue
+            # Only explicit clauses from an unambiguous notice can update a field.
+            extracts = exam_evidence.notice_fields(text(item.get('title'),400), body)
+            result.append(resource('notice', course, [cid, ident], item.get('title'),
+                                   f'{core}/mod/forum/discuss.php?d={ident}', body=body, fields=extracts,
+                                   updated=text(item.get('updated', ''), 100), module=short))
+    materials = [row for row in result if row['kind'] == 'material']
+    notices = latest_notices([row for row in result if row['kind'] == 'notice'])
+    return materials + notices + [row for row in result if row['kind']=='handbook'], covered - incomplete
+
+
+def parse_etd(payload):
+    shape(payload, ('papers', 'catalog', 'partial'))
+    if type(payload.get('partial', False)) is not bool:
+        raise Problem('真题题录的读取状态无效。')
+    result = []
+    if payload.get('catalog'):
+        route = text(payload['catalog'], 200)
+        if not ETD.fullmatch(route) or not route.startswith('/SearchDetail/'):
+            raise Problem('真题库目录入口无效。')
+        result.append(resource('catalog', '', [route], 'Past Exam Papers',
+                               'https://etd.xjtlu.edu.cn/index.html#' + route, origin='etd', access='personal'))
+    for item in rows(payload.get('papers'), 500):
+        shape(item, ('course', 'title', 'year', 'route'))
+        route, year = text(item.get('route'), 200), text(item.get('year', ''), 40)
+        if not ETD.fullmatch(route):
+            raise Problem('真题库链接不属于 ETD 允许的页面。')
+        course, title = code(item.get('course')), text(item.get('title'), 400)
+        result.append(resource('paper', course, [route, year, title if route.startswith('/SearchDetail/') else ''],
+                               title, 'https://etd.xjtlu.edu.cn/index.html#' + route, year=year,
+                               origin='etd', access='personal'))
+    return result
+
+
+def season(day):
+    year, month = map(int, day[:7].split('-'))
+    return (year - (month < 9), 1 if month >= 9 or month <= 2 else 2)
+
+
+def match_exam(records, imported, taken):
+    candidates = [r for r in records if r['id'] not in taken and
+                  course_identity(r['course']) == course_identity(imported['course']) and
+                  not exam_evidence.category(r.get('title','')).startswith(('midterm','quiz'))]
+    same = [r for r in candidates if r.get('date') == imported['date']
+            and (not r.get('start') or r['start'] == imported['start'])]
+    finals = [r for r in candidates if re.search(r'期末|final|examination', r.get('title', ''), re.I)
+              and (not r.get('date') or season(r['date']) == season(imported['date']))]
+    if len(same) == 1:
+        return same[0]
+    if len(finals) == 1:
+        return finals[0]
+    return None
+
+
+def protected(row):
+    # Legacy and manual data predating field tracking are always student-owned.
+    if 'manual' not in row and row.get('origin') != 'ebridge':
+        return {k for k in LIMITS if row.get(k)}
+    return set(row.get('manual', []))
+
+
+def plan(records, resources, snapshot):
+    shape(snapshot, ('ebridge', 'lm', 'etd'))
+    if not snapshot:
+        raise Problem('没有读到学校资料。')
+    changes, taken, verified = [], set(), set()
+    exams = parse_ebridge(snapshot['ebridge']) if 'ebridge' in snapshot else []
+    lm, covered = parse_lm(snapshot['lm']) if 'lm' in snapshot else ([], set())
+    etd = parse_etd(snapshot['etd']) if 'etd' in snapshot else []
+    candidates = [dict(r) for r in records]
+    updates = {}
+    timetable = {}
+
+    def offer(row, values, source, *, reference=None):
+        for key, value in values.items():
+            before = row.get(key, '')
+            if not value or key in ('title', 'course'):
+                continue
+            # Resolve the pair, not just the saved date. Either source changing
+            # must reopen the choice, even if one still matches the saved date.
+            earlier = updates.pop((row['id'], key), None)
+            school_date = timetable.get(row['id']) if key == 'date' and reference is not None else None
+            existing_ebridge = (
+                before if key == 'date' and reference is not None and not school_date and before
+                and ((row.get('origin') == 'ebridge' and not row.get('field_sources', {}).get(key))
+                     or row.get('field_sources', {}).get(key) == 'e-Bridge')
+                else None
+            )
+            other_date = school_date or existing_ebridge
+            conflict = bool(other_date and other_date != value)
+            if conflict and before in (value, other_date) and row.get('date_resolution') == signature([other_date, value]):
+                continue
+            if before == value and not conflict:
+                continue
+            change = {'kind': 'field', 'exam_id': row['id'], 'course': row['course'],
+                      'title': row['title'], 'field': key, 'before': before, 'after': value,
+                      'source': source, 'locked': key in protected(row)}
+            if reference is not None:
+                change['evidence'] = reference
+                if conflict:
+                    change['alternative'] = {'value': other_date, 'source': 'e-Bridge'}
+                elif earlier and earlier['after'] != value:
+                    change['alternative'] = {'value': earlier['after'], 'source': earlier['source']}
+            updates[row['id'], key] = change
+
+    for values in exams:
+        row = match_exam(candidates, values, taken)
+        if row is None and any(s['id'] in taken and s['course'] == values['course']
+                               and s.get('date') == values['date'] and s.get('start') == values['start']
+                               for s in candidates):
+            raise Problem('同一场考试存在不同的学校记录，请重新核对。', 409)
+        if row is None:
+            key = 'school-' + signature([values['course'], values['date'], values['start']])[:24]
+            row = {**values, 'id': key, 'origin': 'ebridge', 'manual': []}
+            candidates.append(row)
+            changes.append({'kind': 'exam', 'exam_id': key, 'course': row['course'], 'title': row['title'],
+                            'after': row, 'source': 'e-Bridge'})
+        else:
+            offer(row, values, 'e-Bridge')
+        timetable[row['id']] = values['date']
+        taken.add(row['id'])
+        if values['course'] in covered:
+            verified.add(row['id'])
+
+    seen = {}
+    for entry in lm + etd:
+        key = entry['id']
+        if key in seen and seen[key] != entry:
+            raise Problem('同一份资料出现不同内容，请重新检查。', 409)
+        seen[key] = entry
+    for key, entry in seen.items():
+        before = resources.get(key)
+        if before != entry:
+            changes.append({'kind': entry['kind'], 'course': entry['course'], 'title': entry['title'],
+                            'before': before, 'after': entry,
+                            'source': 'ETD' if entry['kind'] in ('paper', 'catalog') else 'Learning Mall'})
+    # Match a specific assessment, never every exam under the same module code.
+    # A handbook can introduce e.g. an in-class test even when e-Bridge is empty.
+    guide_keys = set()
+    for item in lm:
+        if item['kind']!='handbook':
+            continue
+        source = '课程手册 · '+item['title']
+        for section in item['entries']:
+            title, values = section['title'], section['fields']
+            kind = exam_evidence.category(title)
+            targets = [r for r in candidates if course_identity(r['course'])==course_identity(item['course'])
+                       and (exam_evidence.category(r['title'])==kind or
+                            kind=='exam' and exam_evidence.category(r['title'])=='final')
+                       and (not values.get('date') or not r.get('date') or season(values['date'])==season(r['date']))]
+            key = 'guide-'+signature([item['id'],title])[:24]
+            if len(targets)>1:
+                targets = [r for r in targets if r['id']==key or (values.get('date') and r.get('date')==values['date'])]
+                if len(targets)!=1:
+                    continue
+            target = next((r for r in candidates if r['id']==key),None) or next(iter(targets),None)
+            if not target:
+                if not any(values.get(k) for k in ('date','weight','timing','scope','question_types')):
+                    continue
+                target = {'id':key, 'origin':'handbook','manual':[], 'course':item['course'],'title':title,
+                          'field_sources':{k:source for k in values},'evidence':section['evidence'], **values}
+                validate(target)
+                candidates.append(target)
+                changes.append({'kind':'exam','exam_id':key,'course':item['course'],'title':title,'after':target,
+                                'source':source,'evidence':section['evidence']})
+            else:
+                new = {k:v for k,v in values.items() if (target['id'],k) not in guide_keys}
+                offer(target,new,source,reference=section['evidence'])
+            guide_keys.update((target['id'],k) for k in values)
+    # Moodle gives most recent discussions first. A newer notice wins for a repeated field.
+    assigned = set()
+    for entry in lm:
+        if entry['kind'] != 'notice' or not entry['fields']:
+            continue
+        targets = [r for r in candidates if course_identity(r['course']) == course_identity(entry['course'])]
+        matched = exam_evidence.notice_target(targets,entry)
+        if matched:
+            targets = [r for r in targets if r['id']==matched]
+        elif exam_evidence.assessment_names(entry['title'],entry['body']):
+            continue
+        if len(targets) == 1:
+            target = targets[0]
+            # Once the latest notice supplies a field, older discussions cannot
+            # reintroduce the previous value on the next identical sync.
+            fields = {k: v for k, v in entry['fields'].items() if (target['id'], k) not in assigned
+                      and (target['id'],k) not in guide_keys}
+            assigned.update((target['id'], k) for k in fields)
+            offer(target, fields, entry['title'])
+            if not matched:
+                for k in fields:
+                    change = updates.get((target['id'],k))
+                    if change:
+                        change['review_only'] = True
+    changes.extend(updates.values())
+    # The enclosing "new exam" must not silently opt into the timetable date.
+    # A skipped conflict leaves an existing date untouched or a new one unset.
+    new_exams = {c['exam_id']:c for c in changes if c['kind']=='exam'}
+    for change in changes:
+        if change.get('field')=='date' and change.get('alternative'):
+            parent = new_exams.get(change['exam_id'])
+            if parent:
+                parent['after'] = {k:v for k,v in parent['after'].items() if k!='date'}
+                change['before'] = ''
+            change['alternative_id'] = signature(['timetable', change])[:32]
+    for change in changes:
+        change['id'] = signature(change)[:32]
+    # Count only validated items read during this check. They are independent of
+    # the subset the student chooses to import and of all earlier imports.
+    courses = snapshot.get('lm', {}).get('courses', [])
+    report = {
+        'ebridge': {'exams': len(exams)} if 'ebridge' in snapshot else None,
+        'lm': {'courses': len(courses), 'partial': any(code(c['shortname'], shortname=True) not in covered for c in courses),
+               **{k: sum(r['kind'] == k for r in lm) for k in ('material', 'notice', 'handbook')}} if 'lm' in snapshot else None,
+        'etd': {'papers': sum(r['kind']=='paper' for r in etd),
+                'partial': snapshot['etd'].get('partial', False)} if 'etd' in snapshot else None,
+        'unmatched': len(exams) - len(verified),
+    }
+    return changes, verified, report
+
+
+def sync(host, data, *, commit=False):
+    store = Exams(host)
+    with host['LOCK']:
+        doc, records, etag, _ = store.read()
+        snapshot = data.get('snapshot')
+        changes, verified, report = plan(records, doc['resources'], snapshot)
+        revision = signature([etag, snapshot])
+        if not commit:
+            return {'changes': changes, 'etag': etag, 'revision': revision, 'verified': sorted(verified),
+                    'school_report': report}
+        if data.get('etag') != etag or data.get('revision') != revision:
+            raise Problem('考试或学校内容已更新，请重新预览。', 409)
+        choices = data.get('selected')
+        if not isinstance(choices, list) or not all(isinstance(k, str) for k in choices):
+            raise Problem('请确认要合入的变更。')
+        selected = set(choices)
+        allowed = {c['id'] for c in changes if not c.get('locked')}
+        allowed.update(c['alternative_id'] for c in changes if 'alternative_id' in c and not c.get('locked'))
+        if selected - allowed:
+            raise Problem('不可合入手动修改的字段或未预览的内容。', 409)
+        index = {r['id']: r for r in records}
+        pending = set()
+        announcements = {}
+        for change in changes:
+            kind, key = change['kind'], change.get('exam_id')
+            alternative = change.get('alternative_id') in selected
+            if alternative and change['id'] in selected:
+                raise Problem('同一场考试只能选择一个日期。')
+            if change['id'] not in selected and not alternative:
+                if not change.get('locked'):
+                    pending.add(change['course'])
+                continue
+            value = change['alternative']['value'] if alternative else change['after']
+            if kind == 'exam':
+                if key in index:
+                    raise Problem('考试标识重复，请手动核对。', 409)
+                index[key] = doc['exams'][key] = value
+            elif kind == 'field':
+                if key not in index:
+                    raise Problem('请先勾选对应的考试。')
+                row = index[key]
+                row.setdefault('manual', sorted(protected(row)))
+                if change['field'] == 'date':
+                    row.pop('checked', None)
+                    if 'alternative_id' in change:
+                        row['date_resolution'] = signature([change['alternative']['value'],change['after']])
+                    else:
+                        row.pop('date_resolution',None)
+                row[change['field']] = value
+                row.setdefault('field_sources', {})[change['field']] = change['alternative']['source'] if alternative else change['source']
+                if change.get('evidence') and not alternative:
+                    row.setdefault('references',{})[change['field']] = {'source':change['source'],'evidence':change['evidence']}
+                else:
+                    row.get('references',{}).pop(change['field'],None)
+                doc['exams'][key] = row
+            else:
+                doc['resources'][value['id']] = value
+                if kind == 'notice':
+                    announcements[value['id']] = value
+        # Keep the first (expanded) notice current after an incremental sync,
+        # even on Moodle themes which do not render machine-readable dates.
+        if announcements:
+            ordered = {**announcements, **doc['resources']}
+            notices = latest_notices([r for r in ordered.values() if r['kind'] == 'notice'])
+            doc['resources'] = {**{r['id']: r for r in notices}, **ordered}
+        for key in verified & index.keys():
+            row = index[key]
+            if row['course'] not in pending:
+                for window in reminders(row, datetime.now().date()):
+                    row.setdefault('checked', {})[str(window)] = row['date']
+                    doc['exams'][key] = row
+        for row in doc['exams'].values():
+            validate(row)
+        doc['school'] = XJTLU
+        doc['last_check'] = now()
+        doc['school_report'] = report
+        doc['check_partial'] = (report['unmatched'] > 0 or any(
+            report[k] is None or report[k].get('partial') for k in ('ebridge','lm','etd')))
+        store.write(doc, etag)
+        return {**store.view(), 'applied': len(selected)}
+
+
+def import_original(app, data):
+    """Only a user-confirmed Learning Mall activity can produce a local original."""
+    import hashlib
+    from pathlib import Path
+    from chat_input import attachments
+    shape(data, ('id', 'etag', 'attachment'))
+    ident = text(data.get('id'), 32)
+    attachment = data.get('attachment')
+    with app.LOCK:
+        doc, _, etag, _ = Exams(vars(app)).read()
+        entry = doc['resources'].get(ident)
+        if data.get('etag') != etag or not entry or entry['kind'] != 'material':
+            raise Problem('请先确认最新的课件变更。', 409)
+        original, = attachments([attachment], maximum=15 * 1024 * 1024)
+        name = text(original['filename'], 150)
+        if (Path(name).suffix.lower() not in app.LIBRARY_EXTENSIONS
+                or re.search(r'[<>|?*"]', name) or len(name.encode()) > 210):
+            raise Problem('课件名称或类型不受支持。')
+        sha = hashlib.sha256(original['raw']).hexdigest()
+        source = {'id': ident, 'course': entry['course'], 'digest': sha}
+        for row in app.library_items():
+            if row.get('school_source') == source:
+                path = app.library_path(row['relative_path'])
+                if (not row['available'] or path.stat().st_size != len(original['raw'])
+                        or hashlib.sha256(path.read_bytes()).hexdigest() != sha):
+                    raise Problem('本机原件已移动或已在外部修改，保留现有文件。', 409)
+                return {'item': row['id'], 'added': False}
+        # Classify by explicit filename and activity labels without sending any data to a model.
+        import material_metadata
+        recognition = material_metadata.rules(name, entry.get('title', ''))
+        saved = app.upload_material({**attachment, 'kind': 'originals', 'title': name,
+                                     'recognition': recognition}, school=source)
+        return {'item': saved['item']['id'], 'added': True}

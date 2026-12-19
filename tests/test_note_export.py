@@ -89,8 +89,16 @@ class ExportTests(unittest.TestCase):
 
     def test_missing_pandoc(self):
         with patch.object(Path, 'is_file', return_value=False), patch.object(export.shutil, 'which', return_value=None):
+            self.assertEqual(export.formats(), ['md'])
             with self.assertRaisesRegex(ValueError, '导出组件'):
                 self.run_export('docx')
+
+    def test_installed_converters_control_formats(self):
+        with patch.object(export, 'pandoc_command', return_value='pandoc'):
+            with patch.object(export.source_preview, 'office_executable', return_value=None):
+                self.assertEqual(export.formats(), ['md','docx'])
+            with patch.object(export.source_preview, 'office_executable', return_value='soffice'):
+                self.assertIn('pdf', export.formats())
 
     def converters(self, output):
         self.enterContext(patch.object(export, 'pandoc_command', return_value='pandoc'))

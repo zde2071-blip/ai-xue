@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 import server as app
+from tests.study_fixture import complete_lecture
 
 class SettingsTests(unittest.TestCase):
     def setUp(self):
@@ -21,7 +22,9 @@ class SettingsTests(unittest.TestCase):
         app.VAULT.mkdir();(app.VAULT/'标签库.json').write_text(json.dumps({'version':1,'groups':{'class_type':['Studio']}}))
         self.assertIn('Studio',app.settings_store().document()['groups']['class_type']);self.assertFalse((app.VAULT/'学习设置.json').exists())
     def test_choices_save_and_reach_details_catalog_without_rewriting_existing_data(self):
-        c=app.seed_demo();bid=c['blocks'][0]['id'];app.get_lesson(c,bid);note=app.finish(c,{})['note'];note_path=Path(note['path']);before=note_path.read_bytes();course_before=(app.folder(c['id'])/'course.json').read_bytes()
+        c=app.seed_demo();bid=c['blocks'][0]['id'];app.get_lesson(c,bid)
+        c=app.course_command(c['id'],'complete',{'block_id':bid})
+        note=app.finish(complete_lecture(c), {})['note'];note_path=Path(note['path']);before=note_path.read_bytes();course_before=(app.folder(c['id'])/'course.json').read_bytes()
         groups=app.settings_store().document()['groups'];groups.update(class_type=['Studio'],course=['新课程'],weeks=['3','5'],custom=['考前复习'])
         self.save(groups)
         self.assertEqual(app.unit_store().catalog()['groups']['class_type'],['Studio'])
@@ -178,7 +181,8 @@ class SettingsTests(unittest.TestCase):
             self.assertIn(prompt,model.call_args.args[0][0]['content'])
         result={'blocks':[{'id':block,'summary':'观察与结论。'}],'annotations':[]}
         with patch.object(app,'ask',return_value=result) as model:
-            app.finish(course,{})
+            course=app.course_command(course['id'],'complete',{'block_id':block})
+            app.finish(course, {})
             self.assertIn(prompt,model.call_args.args[0][0]['content'])
 
     def test_starting_existing_material_uses_rule_without_losing_explicit_override(self):

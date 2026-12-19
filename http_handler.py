@@ -1,5 +1,11 @@
 """Local HTTP routing, request validation and response handling."""
 import study_discovery
+import agent_stream
+from exam_store import Exams
+from paper_store import Rounds
+import school_sync
+import school_discovery
+import library_service
 import reading_tools
 import preparation
 import academic_import
@@ -19,12 +25,37 @@ from urllib.parse import urlparse, unquote, quote, parse_qs
 
 
 def route_post(app, path, data):
+    if path in ('/api/exams/evidence','/api/schools/handbook'):
+        import exam_evidence
+        return exam_evidence.read_source(app, data, school=path.endswith('/handbook'))
+    if path == '/api/exams/material':
+        return library_service.save_exam_material(app, data)
+    if path == '/api/notebook':
+        from exam_notebook import Notebook
+        return Notebook(vars(app)).action(data)
+    if path == '/api/practice':
+        return Rounds(vars(app)).action(data)
+    if path == '/api/schools/material':
+        return school_sync.import_original(app, data)
+    if path == '/api/schools/select':
+        return Exams(vars(app)).select_school(data)
+    if path == '/api/schools/discover':
+        return school_discovery.discover(data.get('id'))
+    if path in ('/api/schools/preview', '/api/schools/merge'):
+        return school_sync.sync(vars(app), data, commit=path.endswith('/merge'))
+    if path == '/api/exams':
+        return Exams(vars(app)).save(data)
+    if path == '/api/exams/scope':
+        return Exams(vars(app)).lesson_scope(data.get('id'),data)
+    if path == '/api/exams/review':
+        return Exams(vars(app)).review(data)
+    if path == '/api/exams/checked':
+        return Exams(vars(app)).acknowledge(data)
     if path in ('/api/reading/pronounce', '/api/reading/translate'):
         try:
             return (reading_tools.pronounce if path.endswith('/pronounce') else reading_tools.translate)(data)
         except reading_tools.ReadingError as error:
             raise app.Problem(str(error)) from None
-    if path in ('/api/profile', '/api/workspace/profile'):return app.save_workspace_profile(data)
     details_match=re.fullmatch(r'/api/library/([\w-]+)/details',path)
     if details_match:return app.details_store().save(details_match[1],data)
     if path=='/api/library/manage':return app.file_store().manage(data)
@@ -106,7 +137,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(raw)))
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
-        is_preview=bool(re.fullmatch(r'/api/courses/[\w-]+/source-preview',urlparse(getattr(self,'path','')).path))
+        is_preview=bool(re.fullmatch(r'/api/(?:courses/[\w-]+/source-preview|preparation/files/[a-f0-9]{64}/preview|library/[\w-]+/preview)',urlparse(getattr(self,'path','')).path))
         self.send_header('X-Frame-Options', 'SAMEORIGIN' if is_preview else 'DENY')
         if content_type == 'image/svg+xml' and urlparse(self.path).path == '/api/markdown-file':
             self.send_header('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'")
@@ -134,13 +165,35 @@ class Handler(BaseHTTPRequestHandler):
             path = unquote(urlparse(self.path).path)
             if path.startswith('/api/'):
                 self.verify_api_origin()
+            scope = re.fullmatch(r'/api/exams/([\w-]+)/scope', path)
+            if scope:
+                return self.respond(Exams(vars(app)).lesson_scope(scope[1]))
+            book = re.fullmatch(r'/api/exams/([\w-]+)/notebook(?:/([\w-]+))?', path)
+            if book:
+                from exam_notebook import Notebook
+                return self.respond(Notebook(vars(app)).view(*book.groups()))
+            image = re.fullmatch(r'/api/practice/images/([\w-]+)/([\w-]+)/([\w-]+)/([\w-]+)', path)
+            if image:
+                from practice_tools import image_content
+                raw, mime = image_content(vars(app), *image.groups())
+                return self.respond(raw, content_type=mime)
+            practice = re.fullmatch(r'/api/exams/([a-zA-Z0-9_-]+)/practice', path)
+            if practice:
+                return self.respond(Rounds(vars(app)).view(practice[1]))
+            if path == '/api/schools':
+                query = parse_qs(urlparse(self.path).query).get('q', [''])[0][:150]
+                return self.respond({'schools': school_discovery.catalog().suggest(query)})
+            if path == '/api/health':
+                return self.respond({'ready': True, 'app': 'ai-xue'})
+            if path == '/api/exams':
+                return self.respond(Exams(vars(app)).view())
             pack = re.fullmatch(r'/api/courses/([\w-]+)/study-pack', path)
             if pack:
                 with app.course_lock(pack[1]):
                     raw, filename = study_discovery.study_pack(app, pack[1])
                 return self.respond(raw, content_type='text/markdown', filename=filename, attachment=True)
-            if path in ('/api/profile', '/api/workspace/profile', '/api/workspace'):
-                return self.respond({'user': app.workspace_profile(with_etag=True)})
+            if path == '/api/workspace':
+                return self.respond({'user': app.workspace_profile()})
             if path == '/api/campus':
                 return self.respond(campus.options())
             if path == '/api/campus/extension':
@@ -148,9 +201,27 @@ class Handler(BaseHTTPRequestHandler):
                                     filename='ai-xue-campus.zip',attachment=True)
             if path == '/api/ai':
                 return self.respond(app.ai_state())
+            if path == '/api/study':
+                courses = sorted(app.course_records(), key=lambda c: c.get('updated_at', ''), reverse=True)
+                store = app.unit_store()
+                settings = app.settings_store().document()
+                catalog = store.base_catalog()
+                catalog['groups'].update(settings['groups'])
+                return self.respond({'courses': courses, 'resources': app.library_items(courses),
+                                     'settings': app.active_ai(), 'user': app.workspace_profile(),
+                                     'capabilities': {**app.reading_tools.capabilities(), 'export': app.note_export.formats()},
+                                     'method': app.METHOD, 'units': [store.item(c) for c in courses],
+                                     'templates': settings['note_types'], 'classTypeDefaults': settings['class_type_defaults'],
+                                     'tag_catalog': catalog})
             if path == '/api/state':
-                return self.respond({**app.state(), 'user': app.workspace_profile(with_etag=True)})
+                return self.respond({**app.state(), 'user': app.workspace_profile()})
             if path=='/api/preparation':return self.respond(preparation.Preparation(vars(app)).view())
+            prep_preview = re.fullmatch(r'/api/preparation/files/([a-f0-9]{64})/preview(?:/pages/([0-9]{1,5}))?', path)
+            if prep_preview:
+                resource, filename = preparation.Preparation(vars(app)).file(prep_preview[1])
+                return self.preview_document(filename, app.vault_path(resource).read_bytes(),
+                                             'paper-' + prep_preview[1], prep_preview[2],
+                                             '/api/preparation/files/' + prep_preview[1] + '/preview')
             prep_file=re.fullmatch(r'/api/preparation/files/([a-f0-9]{64})',path)
             if prep_file:
                 resource,filename=preparation.Preparation(vars(app)).file(prep_file[1])
@@ -187,6 +258,17 @@ class Handler(BaseHTTPRequestHandler):
             if unit_match:return self.respond(app.unit_store().item(app.get_course(unit_match[1]),True))
             if path == '/api/library':
                 return self.respond({'items': app.library_items(), 'vault': str(app.VAULT)})
+            original = re.fullmatch(r'/api/library/([\w-]+)/preview(?:/pages/([0-9]{1,5}))?',path)
+            if original:
+                item = app.find_library_item(original[1])
+                if not item['available'] or item.get('note_id'):
+                    raise app.Problem('找不到这份原件。', 404)
+                with app.library_path(item['relative_path']).open('rb') as source:
+                    raw = source.read(15*1024*1024+1)
+                if len(raw)>15*1024*1024:
+                    raise app.Problem('原件超过 15 MB。',413)
+                return self.preview_document(item['filename'], raw, original[1], original[2],
+                                             '/api/library/'+original[1]+'/preview')
             if path == '/api/markdown-file':
                 params = parse_qs(urlparse(self.path).query)
                 def value(key):
@@ -239,28 +321,37 @@ class Handler(BaseHTTPRequestHandler):
             if m:
                 c = app.get_course(m[1])
                 app.get_block(c, m[2])
-                lesson = app.folder(m[1], '讲解', m[2] + '.md').read_text(encoding='utf-8')
+                lesson_path = app.folder(m[1], '讲解', m[2] + '.md')
+                if not lesson_path.is_file():
+                    raise app.Problem('这个学习块还没有生成讲解。', 404)
+                lesson = lesson_path.read_text(encoding='utf-8')
                 return self.respond({'content': lesson})
             preview_match=re.fullmatch(r'/api/courses/([\w-]+)/source-preview(?:/pages/(\d+))?',path)
             if preview_match:
-                from source_preview import preview_bytes,pdf_viewer,pdf_page
-                c=app.get_course(preview_match[1])
-                item=app.find_library_item(c['origin_material_id'] if c.get('source_ref') else 'source-'+c['id']);src=app.library_path(item['relative_path'])
-                try:
-                    body,mime=preview_bytes(src.name,src.read_bytes())
-                    if mime=='application/pdf':
-                        body,mime=(pdf_page(body,int(preview_match[2])),'image/png') if preview_match[2] else (pdf_viewer(body,c['id']),'text/html; charset=utf-8')
-                except ValueError as error:
-                    import html
-                    body=('<!doctype html><meta charset="utf-8"><p>'+html.escape(str(error))+'</p>').encode();mime='text/html; charset=utf-8'
-                return self.respond(body,content_type=mime)
+                c = app.get_course(preview_match[1])
+                item = app.find_library_item(c['origin_material_id'] if c.get('source_ref') else 'source-'+c['id'])
+                if not item.get('available'):
+                    raise app.Problem('原件已移走，请检查原路径。', 404)
+                src = app.library_path(item['relative_path'])
+                if not src.is_file():
+                    raise app.Problem('原件已移走，请检查原路径。', 404)
+                if src.stat().st_size > 15 * 1024 * 1024:
+                    raise app.Problem('文件超过 15 MB。')
+                return self.preview_document(src.name, src.read_bytes(), c['id'], preview_match[2])
             source_text=re.fullmatch(r'/api/courses/([\w-]+)/source-text',path)
             if source_text:
                 c=app.get_course(source_text[1]);return self.respond({'filename':c['source_name'],'text':app.details_store().source_context(c)})
             m = re.fullmatch(r'/api/courses/([\w-]+)/source', path)
             if m:
                 c = app.get_course(m[1])
-                item=app.find_library_item(c['origin_material_id'] if c.get('source_ref') else 'source-'+c['id']);src=app.library_path(item['relative_path'])
+                item=app.find_library_item(c['origin_material_id'] if c.get('source_ref') else 'source-'+c['id'])
+                if not item.get('available'):
+                    raise app.Problem('原件已移走，请检查原路径。', 404)
+                src=app.library_path(item['relative_path'])
+                if not src.is_file():
+                    raise app.Problem('原件已移走，请检查原路径。', 404)
+                if src.stat().st_size > 15 * 1024 * 1024:
+                    raise app.Problem('文件超过 15 MB。')
                 return self.respond(src.read_bytes(), content_type=mimetypes.guess_type(src.name)[0] or 'application/octet-stream')
             file = (app.ROOT / 'web' / (path.lstrip('/') or 'index.html')).resolve()
             if not file.is_relative_to((app.ROOT / 'web').resolve()) or not file.is_file():
@@ -272,6 +363,56 @@ class Handler(BaseHTTPRequestHandler):
             self.log_failure()
             self.respond({'error': '读取失败，请检查本地文件。'}, 500)
 
+    def preview_document(self, name, raw, key, page, base_url=None):
+        import html
+        from source_preview import preview_bytes, pdf_viewer, pdf_page
+        import pypdfium2
+        try:
+            body, mime = preview_bytes(name, raw)
+            if mime == 'application/pdf':
+                if page is not None:
+                    body, mime = pdf_page(body, int(page)), 'image/png'
+                else:
+                    body, mime = pdf_viewer(body, key, base_url), 'text/html; charset=utf-8'
+        except (ValueError, pypdfium2.PdfiumError) as error:
+            message = str(error) if isinstance(error, ValueError) else '无法预览此 PDF，请检查文件。'
+            body = ('<!doctype html><meta charset="utf-8"><p>' + html.escape(message) + '</p>').encode()
+            mime = 'text/html; charset=utf-8'
+        return self.respond(body, content_type=mime)
+
+    def stream_course(self, cid, action, data):
+        app = self.app
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Connection', 'close')
+        self.end_headers()
+        self.close_connection = True
+
+        def send(kind, payload):
+            body = json.dumps(payload, ensure_ascii=False)
+            self.wfile.write(f'event: {kind}\ndata: {body}\n\n'.encode())
+            self.wfile.flush()
+
+        try:
+            try:
+                send('ready', {})
+                with app.course_lock(cid):
+                    course = app.get_course(cid)
+                    with agent_stream.channel(app, course, action, data, send):
+                        result = app.course_command(cid, action, data)
+                send('done', result)
+            except app.Problem as exc:
+                send('error', {'error': str(exc), 'status': exc.status})
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            except Exception:
+                self.log_failure()
+                send('error', {'error': '本轮回答未完成，请重试。', 'status': 500})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
     def do_POST(self):
         app = self.app
         try:
@@ -279,17 +420,22 @@ class Handler(BaseHTTPRequestHandler):
             self.verify_api_origin()
             if self.headers.get('X-Study-App') != '1' or not self.headers.get('Content-Type', '').startswith('application/json'):
                 raise app.Problem('请求格式无效。', 403)
-            length = int(self.headers.get('Content-Length', '0'))
-            if not 0 < length <= 23 * 1024 * 1024:
-                raise app.Problem('请求数据过大或为空。', 413)
-            data = json.loads(self.rfile.read(length))
+            try:
+                length = int(self.headers.get('Content-Length', '0'))
+                if not 0 < length <= 23 * 1024 * 1024:
+                    raise app.Problem('请求数据过大或为空。', 413)
+                data = json.loads(self.rfile.read(length))
+            except (ValueError, TypeError):
+                raise app.Problem('请求数据无效。', 400) from None
             if not isinstance(data, dict):
                 raise app.Problem('请求数据无效。')
-            self.respond(app.route_post(urlparse(self.path).path, data))
+            path = urlparse(self.path).path
+            stream = re.fullmatch(r'/api/courses/([a-zA-Z0-9_-]+)/(lesson|plan-chat|chat)/stream', path)
+            if stream:
+                return self.stream_course(*stream.groups(), data)
+            self.respond(app.route_post(path, data))
         except app.Problem as error:
             self.respond({'error': str(error)}, error.status)
-        except (ValueError, TypeError):
-            self.respond({'error': '请求数据无效。'}, 400)
         except Exception:
             self.log_failure()
             self.respond({'error': '操作未完成，原有学习记录仍保留。请重试或检查本地文件。'}, 500)

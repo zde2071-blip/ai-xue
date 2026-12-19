@@ -43,7 +43,7 @@ class HttpJourneys(unittest.TestCase):
             connection.close()
 
     def test_import_and_inspect_course_material(self):
-        self.assertEqual([c['id'] for c in self.api('state')['courses']], ['demo-relations'])
+        self.assertEqual(self.api('state')['courses'], [])
         original = 'Lecture notes on vectors and coordinate addition.'
         with patch.object(app, 'ask', return_value={'blocks': [{'title': 'Vectors'}]}):
             course = self.api('import', {'filename': 'vectors.md', 'text': original})
@@ -56,7 +56,13 @@ class HttpJourneys(unittest.TestCase):
         prefix = 'courses/' + course['id'] + '/'
         block = {'block_id': course['active']}
         self.assertEqual(self.api(prefix + 'lesson', block)['course']['completed'], [])
+        self.api(prefix + 'finish', {}, status=400)
+        self.api(prefix + 'finish', {'confirmed_only': False}, status=400)
         self.api(prefix + 'complete', block)
+        self.api(prefix + 'finish', {}, status=400)
+        for remaining in course['blocks'][1:]:
+            self.api(prefix+'lesson', {'block_id': remaining['id']})
+            self.api(prefix+'complete', {'block_id': remaining['id']})
         note = self.api(prefix + 'finish', {})['note']
         edit = {'etag': note['etag'], 'note_id': note['id'], 'content': 'First edit'}
         saved = self.api(prefix + 'save-note', edit)
@@ -110,6 +116,10 @@ class HttpJourneys(unittest.TestCase):
         block = {'block_id': course['active']}
         self.api(prefix + 'lesson', block)
         self.api(prefix + 'complete', block)
+        self.api(prefix + 'finish', {}, status=400)
+        for remaining in course['blocks'][1:]:
+            self.api(prefix+'lesson', {'block_id': remaining['id']})
+            self.api(prefix+'complete', {'block_id': remaining['id']})
         note = self.api(prefix + 'finish', {})['note']
         payload = '<img src=x onerror=alert(1)>'
         self.api(prefix + 'save-note', {'etag': note['etag'], 'note_id': note['id'], 'content': payload})
@@ -133,3 +143,13 @@ class HttpJourneys(unittest.TestCase):
         for content in (course['overview'], '[x] ' + course['blocks'][0]['title'], note['title'],
                         payload, 'Test vectors?', 'Check direction'):
             self.assertIn(content, body)
+
+    def test_unopened_lesson_block_returns_404(self):
+        course = self.api('demo', {})
+        unopened = course['blocks'][-1]['id']
+        conn = HTTPConnection('127.0.0.1', self.port)
+        self.addCleanup(conn.close)
+        conn.request('GET', f'/api/courses/{course["id"]}/lessons/{unopened}')
+        response = conn.getresponse()
+        response.read()
+        self.assertEqual(response.status, 404)

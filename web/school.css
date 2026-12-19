@@ -1,0 +1,96 @@
+#school-dialog{width:min(600px,75vw)}
+#school-dialog .modal-body{padding-bottom:21px}
+.school-footer{display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:16px 26px;border-top:1px solid var(--line)}
+.school-footer .text-button:first-child{margin-right:auto}
+.school-input,.school-option,.school-brand,.school-site,.school-site a,.remember-school,.school-working,.change-intro,.no-change{display:flex;gap:10px;align-items:center}
+.school-input{border:1px solid var(--line);border-radius:10px;padding:4px 13px;color:var(--muted)}
+.school-input:focus-within{border-color:#b7b7b7}
+.school-input #school-query{padding-inline:0;border:none;box-shadow:none;flex:1;color:var(--ink)}
+#school-options{margin-top:13px}
+.school-help,.school-caption{font-size:13px;color:var(--sub);line-height:1.85;margin:13px 0}
+.school-caption{font-size:12px;color:var(--muted);margin:8px 0 5px}
+.school-option{width:100%;padding:13px 10px;border-radius:8px;gap:13px}
+.school-option:hover{background:#f4f4f4}
+.school-option svg{color:var(--muted)}
+.school-option>span{display:grid;line-height:1.7}
+.school-option strong{font-size:14px;font-weight:500}
+.school-option small,.school-site small{color:var(--muted);font-size:12px}
+.school-option svg:last-child,.school-brand .text-button{margin-left:auto}
+.school-brand{padding-bottom:16px;font-size:16px}
+.school-brand>svg{width:22px;height:22px}
+.school-sites{padding:7px 0;border-block:1px solid var(--line);margin-bottom:19px}
+.school-site{justify-content:space-between;gap:26px;padding:12px 0;font-size:13px;color:var(--muted)}
+.school-site>span{flex:none}
+.school-site a{color:var(--ink);text-decoration:none;text-align:right}
+.school-site a:hover{text-decoration:underline}
+.school-site svg{width:14px;height:14px;color:var(--muted)}
+.remember-school{font-size:13px;color:#3b3b3b;cursor:pointer;margin:18px 0 5px}
+.school-working,.no-change{justify-content:center;margin:32px 0;overflow-wrap:anywhere}
+.school-working strong{font-weight:500}
+.change-intro{justify-content:space-between;margin:8px 0;font-size:13px;color:var(--sub)}
+.school-change{display:flex;gap:13px;padding:15px 5px;border-top:1px solid var(--hair);cursor:pointer}
+.school-change input{margin-top:4px}
+.school-change.locked{cursor:default;color:var(--muted)}
+.change-description{display:flex;flex-direction:column;align-items:flex-start;gap:5px;overflow-wrap:anywhere;min-width:0;font-size:13px;color:var(--sub)}
+.change-description strong{color:var(--ink);font-weight:500;font-size:14px;line-height:1.7}
+.change-description strong span{display:inline-block;padding:2px 6px;margin-right:8px;font-size:11px;background:#f4f4f4;color:#5f5f5f;border-radius:5px}
+.change-description>span,.change-description del{line-height:1.8;white-space:pre-wrap;max-height:155px;overflow:auto;width:100%}
+.change-description del,.change-description small{color:var(--muted);font-size:12px}
+.locked .change-description small{color:var(--amber)}
+.school-material{display:flex;align-items:center;border-bottom:1px solid var(--hair);gap:12px}
+.school-material>.desk-recent{flex:1;min-width:0;border-bottom:0}
+
+#school-settings .school-brand{margin-top:28px;border-bottom:1px solid var(--line)}
+#school-settings .school-input{margin-top:22px}
+#school-settings .school-help{font-size:14px;line-height:1.9;margin:18px 0}
+.school-session,.school-sync-actions{display:flex;align-items:center;gap:16px}
+.school-session{justify-content:space-between;margin-top:21px}
+.school-session .remember-school{font-size:14px;margin:0}
+.school-session .text-button{font-size:13px;color:var(--sub)}
+.school-sync-actions{justify-content:space-between;margin:20px 0;flex-wrap:wrap}
+.school-sync-actions small{font-size:13px;color:var(--sub)}
+.school-sync-actions button{font-size:13px;padding:9px 16px}
+.school-report{display:grid;gap:13px;padding:16px 0;border-block:1px solid var(--line);font-size:13px}
+.school-report>div{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.school-report>div>span:first-child{flex:none}
+.school-report>div>span:last-child{color:var(--sub);text-align:right;font-variant-numeric:tabular-nums}
+.school-check-report{font-size:13px;margin:14px 0;color:var(--sub)}
+.school-check-report summary{cursor:pointer;padding:6px 0}
+.school-site>div{display:grid;justify-items:end;gap:4px;overflow-wrap:anywhere}
+.school-site a.school-ref{font-size:12px;color:var(--muted)}
+.school-site a svg{flex:none}
+#school-settings .school-help a{color:var(--ink)}
+.school-links{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:13px}
+.school-links a{color:var(--ink);text-decoration:none}
+.school-links a:hover{text-decoration:underline}
+.school-links .outline-button{margin-left:auto}
+#school-settings .agent-guide{margin-top:20px}
+#school-settings-message{margin-top:18px;font-size:13px;color:var(--sub)}
+#school-settings-message.error-message{color:var(--red)}
+#sync-hint{min-height:24px;text-align:center}
+
+.guide-quote{max-width:100%;font-size:13px;color:var(--sub)}
+.guide-quote p{line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;margin:6px 0}
+.change-description strong.guide-conflict{color:var(--amber);font-size:13px}
+
+.school-dates{border:0;border-bottom:1px solid var(--line);padding:0 0 15px;margin:3px 0 18px;min-width:0}
+.school-dates legend{padding:0 0 10px;font-weight:600;overflow-wrap:anywhere}
+.school-dates>div:first-of-type{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.school-dates label{display:flex;gap:10px;align-items:center;cursor:pointer}
+.school-dates input{flex:none;margin:0;accent-color:var(--ink)}
+.school-dates>div:first-of-type label{padding:11px 13px;border-radius:9px;border:1px solid var(--line)}
+.school-dates label:has(input:checked){border-color:var(--ink);color:var(--ink)}
+.school-dates:disabled label{cursor:default;color:var(--muted)}
+.school-dates small,.school-dates strong{display:block}
+.school-dates small,.date-hint{color:var(--muted);font-size:12px}
+.school-dates strong{font-size:16px;font-variant-numeric:tabular-nums;margin-top:2px}
+.date-hint{margin-top:8px;display:flex;gap:6px;align-items:center;justify-content:space-between}
+.date-hint label{padding:5px 0;gap:6px;white-space:nowrap}
+.school-dates details{margin-top:3px}
+@media(max-width:600px){
+  #school-dialog{width:calc(100vw - 24px)}
+  .school-footer{padding:12px;gap:6px;flex-wrap:wrap}
+  .school-dates>div:first-of-type{gap:6px}
+  .school-dates>div:first-of-type label{padding:9px 6px;gap:5px}
+  .school-dates strong{font-size:13px}
+}

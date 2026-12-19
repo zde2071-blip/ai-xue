@@ -153,7 +153,7 @@
    ?`<div class="learning-week-done">${icon('check')}<span>已学完 · ${esc(course.title)}</span></div>`
    :`<button type="button" class="outline-button" data-learning-action="resume-lesson" data-id="${esc(course.id)}">${isComplete(course)?'整理笔记':'继续学习'} · ${esc(course.title)}</button>`).join('');
   const details=[shortDate(lesson.date),lesson.time,lesson.week!=null?root.AcademicCalendar.teachingWeekLabel([lesson.week]):'',lesson.classType,lesson.location].filter(Boolean);
-  modalContent(esc(lesson.course),`<p class="modal-description">${esc(details.join(' · '))}</p>
+  modalContent(lesson.course,`<p class="modal-description">${esc(details.join(' · '))}</p>
    ${related?`<div class="learning-week-resume">${related}</div>`:''}
    <div class="modal-actions">
     <button type="button" class="primary" data-learning-action="choose-lesson">${icon('plus')}导入课件</button>
