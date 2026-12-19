@@ -77,10 +77,14 @@ def resource_view(row):
     """Expose the same filters before download without affecting the sync diff."""
     if row.get('kind') != 'material' or not isinstance(row.get('title'), str):
         return row
-    from material_metadata import rules
-    fields = rules('', row['title'])['fields']
-    return {**row, 'weeks': fields.get('weeks', []), 'class_type': fields.get('class_type', ''),
-            'sessions': fields.get('sessions', [])}
+    from material_metadata import school_material, school_sample
+    fields = school_material(row['title'], section=row.get('section', ''))['fields']
+    files = row.get('files', [])
+    samples = [{'filename': name, 'evidence': evidence} for name in (files or [''])
+               if (evidence := school_sample(row['title'], name))]
+    return {**row, 'weeks': fields.get('weeks', []), 'class_type': fields['class_type'],
+            'sessions': fields.get('sessions', []), 'sample_files': samples,
+            **({'practice_source': 'sample'} if samples else {})}
 
 
 class Exams:
@@ -121,10 +125,24 @@ class Exams:
         resources = [resource_view(r) for r in doc['resources'].values()]
         # Link notices on read so old imports and later edits to the exam list
         # use the same matching rule without changing the stored school data.
-        from exam_evidence import notice_target
-        resources = [{**r,'exam_id':notice_target(rows,r)} if r.get('kind')=='notice' else r for r in resources]
+        from exam_evidence import notice_target, notice_tips
+        tips = {}
+        for i, row in enumerate(resources):
+            if row.get('kind') != 'notice':
+                continue
+            exam_id = notice_target(rows, row)
+            highlights = row.get('teacher_tips')
+            if highlights is None:
+                highlights = notice_tips(row['title'], row['body'])
+            resources[i] = {**row, 'exam_id': exam_id, 'teacher_tips': highlights}
+            if exam_id and highlights:
+                bucket = tips.setdefault(exam_id, {})
+                for tip in highlights:
+                    bucket.setdefault(tip['text'].casefold(), {**tip, 'notice_id': row['id'],
+                        'title': row['title'], 'url': row['url'], 'updated': row.get('updated', '')})
         projections, revision, status = exam_progress.enrich(self.h, rows, resources)
-        return {'exams': [{**r, 'reminders': reminders(r, today or date.today()), 'progress': projections.get(r['id'])} for r in rows],
+        return {'exams': [{**r, 'teacher_tips': list(tips.get(r['id'], {}).values()),
+                           'reminders': reminders(r, today or date.today()), 'progress': projections.get(r['id'])} for r in rows],
                 'resources': resources, 'etag': etag, 'progress_tag': revision, 'warning': warning + status,
                 'school': school_id(doc.get('school', '')), 'last_check': doc.get('last_check', ''),
                 'school_report': doc.get('school_report'),

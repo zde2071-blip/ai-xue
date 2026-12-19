@@ -13,6 +13,8 @@ from school_directory import catalog
 from storage_core import Problem
 
 XJTLU = '03zmrmn05'
+XJTLU_LEARNING_MALL = 'https://core.xjtlu.edu.cn'
+XJTLU_ETD = 'https://etd.xjtlu.edu.cn/index.html#'
 
 
 def school_id(value):
@@ -22,8 +24,8 @@ def school_id(value):
 
 SITES = {
     'exams': ('e-Bridge', 'https://ebridge.xjtlu.edu.cn/'),
-    'courses': ('Learning Mall Core', 'https://core.xjtlu.edu.cn/'),
-    'papers': ('ETD · Past Exam Papers', 'https://etd.xjtlu.edu.cn/index.html#/Search'),
+    'courses': ('Learning Mall Core', XJTLU_LEARNING_MALL + '/'),
+    'papers': ('ETD · Past Exam Papers', XJTLU_ETD + '/Search'),
 }
 PATTERNS = {
     'exams': re.compile(r'\bexam(?:ination)?s? (?:time ?tables?|schedules?|dates?|arrangements|portal)\b|考试(安排|时间|查询|日程)|考务', re.I),
@@ -127,6 +129,7 @@ class Links(HTMLParser):
 
 
 def discover(ident):
+    ident = school_id(ident)
     db = catalog()
     if not isinstance(ident, str) or ident not in db.records:
         raise Problem('请从高校目录中选择学校。')

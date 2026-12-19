@@ -66,6 +66,38 @@ _UNCERTAIN = re.compile(r'\b(?:e\.g|samples?|mocks?|practice|previous|provisiona
 _COVER = re.compile(_SUBJECT + r'\s*(?:(?:will\s+)?covers?\b|(?:范围|内容)?(?:包括|涵盖|覆盖|为|是|考查|考察|涉及))\s*(.+)', re.I)
 _STRUCTURE = re.compile(r'(?:(?:'+_SUBJECT+r'|\bit\b)\s*(?:will\s+)?(?:consists?\s+of|contains?|comprises?|includes?|have|has)\b|there\s+(?:will be|are)\b|(?:试卷|考试|测验|题型|卷面)(?:题型)?(?:共计|一共|共)?(?:包含|包括|有|设|为|是|由))\s*(.+)', re.I)
 _ADVICE = re.compile(r'^(?:please\s+(?:review|revise|work through|practi[cs]e)\b|(?:we|i)\s+recommend\s+|(?:建议(?:同学们|大家)?|请(?:同学们|大家)?)(?:复习|重做|回顾|练习|重点看|参考))', re.I)
+_FORMAT = re.compile(r'\b(?:open|closed)[ -]book\b|开卷|闭卷', re.I)
+_WEIGHT = re.compile(r'(?:\b(?:counts?|accounts?) for|\b(?:is worth|will contribute))\s+[\d.]+\s*%|(?:占(?:课程|总评|总成绩|最终成绩)?\s*[\d.]+\s*[%％])', re.I)
+_QUESTION_TYPE = re.compile(r'\b(?:mcqs?|(?:multiple|single)[ -]choice|short[ -]answers?|essays?|true[ /-]false)\b|选择题|填空题|简答题|计算题|论述题|证明题|判断题', re.I)
+
+_TIP = (
+    ('bring', re.compile(r'\b(?:bring|remember to bring|have with you|don[’\']t forget (?:to bring|your)|must have|make sure (?:you have|to bring))\b.{0,100}\b(?:calculators?|(?:student |photo |government )?id(?: cards?)?|passports?|pens?|pencils?|identification|stationery|rulers?)\b|(?:[带拿]上|携带|带好|带齐|带|准备好|出示|备好).{0,22}(?:计算器|身份证|学生证|校园卡|证件|护照|文具|铅笔|黑笔|准考证)', re.I)),
+    ('permitted', re.compile(r'\b(?:allow(?:ed|s)?|permit(?:ted|s)?|may|can|only)\b.{0,100}\b(?:calculators?|(?:cheat|formula|reference|crib|note)[ -]sheets?|handwritten notes?|notes? sheets?|a[345]|(?:sheets?|pages?) of (?:paper|notes)|double[- ]sided|single[- ]sided)\b|(?:cheat|formula|reference|crib|note)[ -]sheets?.{0,60}\b(?:allow(?:ed)?|permit(?:ted)?|may)\b|(?:可|允许|限|不得|禁止|不准|不能).{0,22}(?:带.{0,12}(?:纸|笔记|计算器|公式表)|[页张]纸|使用.{0,8}计算器)', re.I)),
+    ('revision', re.compile(r'\b(?:please (?:review|revise|practi[cs]e|focus|revisit)|(?:we|i) (?:recommend|suggest|advise)|(?:revise|review|focus on|go over|prioriti[sz]e|work through|revisit)\s+(?:weeks?|chapters?|lectures?|tutorials?|topics?|past papers?|your notes|the)|revision tips?|how to revise)\b|(?:重点(?:复习|看|回顾|练习)|优先(?:复习|看|回顾|练习)|(?:建议|请|务必)(?:同学们|大家|你们)?\s*(?:复习|回顾|重做|练习|参考|多做|先看)|复习(?:建议|时可以)|备考建议)', re.I)),
+    ('logistics', re.compile(r'\b(?:arrive|be there|check in|enter the room)\b.{0,80}\b(?:early|minutes?|before|by|ahead|\d{1,2}:\d{2})\b|提前.{0,16}(?:到场|到达|入场|签到)|(?:请|务必).{0,12}(?:提前|准时)(?:到场|到达|入场|签到)', re.I)),
+)
+_TIP_CONTEXT = re.compile(r'(?:exam(?:ination)?|quiz|mid[- ]?term|final|assessment|revision|考试|期[中末]|测验|复习|备考|考前)', re.I)
+_NON_EXAM_TIP = re.compile(r'\b(?:field trip|office hours|next class|next lecture)\b|下次上课|下次课堂|讲座|参观', re.I)
+
+
+def notice_tips(title, body):
+    """Return distinct, verbatim actionable reminders in their published order."""
+    if _DISCARD.search(title) or _NOT_EXAM.search(title):
+        return []
+    reminders, seen = [], set()
+    context = _TIP_CONTEXT.search(title + '\n' + body)
+    for match in re.finditer(r'[^\n。！？!?；;]+?(?:[。！？!?；;]|\.(?=\s|$)|(?=\n|$))', body):
+        quote = match[0].strip()
+        if not quote or len(quote) > 1000 or quote.endswith(('?', '？')) or _NON_EXAM_TIP.search(quote):
+            continue
+        kinds = [kind for kind, pattern in _TIP
+                 if pattern.search(quote) and (kind == 'revision' or context and not _DISCARD.search(quote))]
+        if kinds and quote.casefold() not in seen:
+            seen.add(quote.casefold())
+            reminders.append({'text': quote, 'kind': kinds[0], 'kinds': kinds})
+            if len(reminders) == 32:
+                break
+    return reminders
 
 
 def statements(text):
@@ -79,11 +111,15 @@ def statements(text):
             continue
         if _UNCERTAIN.search(raw) or _DISCARD.search(raw):
             continue
+        if _FORMAT.search(raw) and (_FORMAT.fullmatch(raw) or category(raw) or re.search(r'期[中末]|开卷考试|闭卷考试', raw)):
+            found.setdefault('requirements',set()).add(raw)
+        if category(raw) and _WEIGHT.search(raw):
+            found.setdefault('weight',set()).add(raw)
         scope = _COVER.search(raw)
         if scope and scope_weeks(scope[1]) and not targets({'question_types':scope[1]}):
             found.setdefault('scope',set()).add(scope[1])
         types = _STRUCTURE.search(raw)
-        if types and targets({'question_types':types[1]}) and not scope_weeks(types[1]):
+        if types and (targets({'question_types':types[1]}) or _QUESTION_TYPE.search(types[1])) and not scope_weeks(types[1]):
             found.setdefault('question_types',set()).add(types[1])
     return {key:next(iter(values)) for key,values in found.items() if len(values)==1}
 
@@ -125,10 +161,11 @@ def notice_target(records, notice):
 
 
 def notice_fields(title, text):
-    if _DISCARD.search(title) or _UNCERTAIN.search(title) or len(assessment_names(title,text))>1:
+    names = assessment_names(title,text)
+    if _DISCARD.search(title) or _UNCERTAIN.search(title) or len(names)>1:
         return {}
     fields = labeled(text)
-    return {**statements(text), **fields} if category(title) else fields
+    return {**statements(text), **fields} if category(title) or names else fields
 
 
 def time_value(match):

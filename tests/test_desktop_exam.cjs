@@ -186,6 +186,13 @@ test('teacher tips highlight structured tips first and fall back to local extrac
   const structuredCard=structuredPanel.match(/class="teacher-tips-card"[\s\S]*?<\/ul>\s*<\/div>/)[0];
   assert.match(structuredCard,/带官方非编程计算器[\s\S]*闭卷考试，禁止携带词典/);
   assert.doesNotMatch(structuredCard,/Focus on Lecture 3 to 6/);
+
+  delete entry.teacher_tips;
+  desk.data.data.resources[0].teacher_tips=[{text:'请提前 20 分钟到场签到',kind:'logistics',url:'https://core.xjtlu.edu.cn/mod/forum/discuss.php?d=6'}];
+  const noticeTipsPanel=cal.info(entry).match(/<section id="exam-panel-notices"[^>]*>([\s\S]*?)<\/section>/)[1];
+  const noticeTipsCard=noticeTipsPanel.match(/class="teacher-tips-card"[\s\S]*?<\/ul>\s*<\/div>/)[0];
+  assert.match(noticeTipsCard,/请提前 20 分钟到场签到/);
+  assert.doesNotMatch(noticeTipsCard,/Focus on Lecture 3 to 6/);
 });
 
 test('course library groups by week with quick filters, scoped to this exam, without either rail in an original',()=>{

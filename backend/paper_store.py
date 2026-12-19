@@ -353,17 +353,17 @@ class Rounds:
 
     def view(self, key):
         with self.h['LOCK']:
-            _, doc, item = self.load(key)
+            exam, doc, item = self.load(key)
             if expire(item):
                 self.write(doc)
-                _, doc, item = self.load(key)
+                exam, doc, item = self.load(key)
             drafts = [public_draft(self.h, item, d) for d in item.get('drafts', [])]
             public = public_workspace(item)
             visible = {a['id'] for a in public.get('attempts', [])}
             public['events'] = [e for e in self.read_events(item) if e['attempt_id'] in visible]
             return {'etag': doc['etag'], 'exam_id': key, 'now_ms': current_time(), 'drafts': drafts,
                     'shelf': shelf(item), 'papers': public['mock_papers'], 'attempts': public.get('attempts', []),
-                    'materials': item.get('materials', []), 'review': timeline(public),
+                    'materials': self.prep.paper_materials(exam, item), 'review': timeline(public),
                     'analysis': item.get('analysis', {}),
                     'review_notes': {pid: {'id': r['id'], 'title': r['title'], 'pending': bool(r.get('pending'))} for pid, r in item.get('review_notes', {}).items()
                                      if not any(d['paper_id'] == pid for d in drafts)}}
@@ -506,7 +506,7 @@ class Rounds:
             elif action == 'paper':
                 material = None
                 if data.get('material_id'):
-                    material = next((r for r in item.get('materials', []) if r['id'] == data['material_id']
+                    material = next((r for r in self.prep.paper_materials(exam, item) if r['id'] == data['material_id']
                                      and r['kind'] in ('past', 'mock')), None)
                     if not material:
                         raise Problem('原卷不属于这场考试。')

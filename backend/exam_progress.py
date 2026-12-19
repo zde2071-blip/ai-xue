@@ -1,5 +1,5 @@
 """Projections for one exam. Course history is shared, reading receipts are not."""
-from collections import Counter
+from collections import Counter, defaultdict
 import json
 import re
 import unicodedata
@@ -155,11 +155,16 @@ def catalog(host, resources):
     items = host['library_items'](list(courses.values()))
     originals = {r['id'] for r in items if r.get('kind') != 'notes'}
     hidden = {c.get('origin_material_id') for c in courses.values() if 'source-'+c['id'] in originals}
-    downloaded = {r['school_source']['id'] for r in items
-                  if (r.get('available', True) or r.get('unit_id')) and r.get('school_source', {}).get('id')}
-    remote_titles = {r['id']:r.get('title','') for r in resources if r.get('kind')=='material'}
+    downloaded = defaultdict(set)
+    for row in items:
+        source = row.get('school_source') or {}
+        if source.get('id') and (row.get('available', True) or row.get('unit_id')):
+            downloaded[source['id']].add(row.get('filename'))
+    materials = {r['id']: r for r in resources if r.get('kind') == 'material'}
+    remote = [dict(r, remote=True) for r in materials.values()
+              if not downloaded[r['id']] or set(r.get('files', [])) - downloaded[r['id']]]
     result = {}
-    for row in items + [dict(r, remote=True) for r in resources if r.get('kind') == 'material' and r['id'] not in downloaded]:
+    for row in items + remote:
         if row.get('role') in ('syllabus', 'timetable', 'background') or row['id'] in hidden:
             continue
         cid = row.get('unit_id') or ''
@@ -171,11 +176,10 @@ def catalog(host, resources):
             continue
         note = row.get('kind') == 'notes'
         school_id = (row.get('school_source') or {}).get('id')
-        if not note and not row.get('remote') and not row.get('available', True) and not cid and school_id in remote_titles:
+        if not note and not row.get('remote') and not row.get('available', True) and not cid and school_id in materials:
             continue
-        school_title = remote_titles.get(school_id,'')
-        if row.get('kind')=='exercises' or (not note and _NON_LESSON.search(
-                (row.get('title') or '')+' '+(row.get('filename') or '')+' '+school_title)):
+        if not (school_id or row.get('remote')) and (row.get('kind') == 'exercises' or
+                (not note and _NON_LESSON.search((row.get('title') or '')+' '+(row.get('filename') or '')))):
             continue
         key = cid or row['id']
         bucket = result.setdefault(identity, {}).setdefault(key, {'id': key, 'unit_id': cid,
@@ -196,7 +200,11 @@ def catalog(host, resources):
             # Keep an exception attached when a remote item is downloaded or
             # an unstudied original becomes a course unit.
             source_id = (row.get('school_source') or {}).get('id') or (cid and owner.get('origin_material_id')) or row['id']
+            folder_id = school_id if materials.get(school_id, {}).get('activity') == 'folder' else ''
+            if folder_id:
+                source_id = 'folder-file-' + digest(folder_id + ':' + row['id'])[:24]
             bucket.update(source=row['id'], scope_key=source_id, remote=bool(row.get('remote')), weeks=weeks_of(row),
+                          folder_id=folder_id,
                           type=row.get('class_type', ''), title=(owner.get('title') if cid else '') or row.get('title') or row.get('filename'),
                           learned=bool(blocks and blocks.issubset(owner.get('completed', []))),
                           started=bool(cid and owner.get('status') != 'planning'))
@@ -211,7 +219,7 @@ def scope_rows(exam, index):
             continue
         key = record.get('scope_key') or record['id']
         automatic = matches_weeks(scope, record['weeks'])
-        yield record, key, automatic, choices.get(key, automatic)
+        yield record, key, automatic, choices.get(key, choices.get(record.get('folder_id'), automatic))
 
 
 def options(exam, index):

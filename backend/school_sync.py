@@ -6,7 +6,7 @@ import exam_evidence
 
 from calendar_store import course_identity, course_label
 from exam_store import Exams, LIMITS, clean_fields, field, reminders, validate
-from school_discovery import XJTLU
+from school_discovery import XJTLU, XJTLU_ETD, XJTLU_LEARNING_MALL
 from storage_core import Problem, digest, now
 
 HEADERS = ('Module Code', 'Module Title', 'Date', 'Day', 'Admission Time (UTC+8)',
@@ -79,26 +79,38 @@ def clock_value(raw):
     raise Problem('无法识别考试时间，请核对 e-Bridge。')
 
 
-def parse_ebridge(table):
-    shape(table, ('headers', 'rows'))
+def _ebridge_rows(table):
+    shape(table, ('headers', 'rows', 'partial'))
+    if type(table.get('partial', False)) is not bool:
+        raise Problem('考试时间表的读取状态无效。')
     normalize = lambda s: ''.join(text(s).casefold().split())
     headers = [normalize(k) for k in rows(table.get('headers'), 11)]
     if sorted(headers) != sorted(map(normalize, HEADERS)):
         raise Problem('未找到完整的 My Examination Timetable 11 列表头。')
     indexes = [headers.index(normalize(k)) for k in HEADERS]
-    result = []
+    result, partial = [], table.get('partial', False)
     for raw in rows(table.get('rows')):
         if len(rows(raw, 11)) != 11:
             raise Problem('考试表缺少列，未导入。')
         module, name, day, _, admission, start, duration, room, seat, area, entrance = (
             text(raw[i], 250) for i in indexes)
-        values = clean_fields({'course': code(module), 'module_title': name, 'title': '期末',
-                               'date': date_value(day), 'start': clock_value(start),
-                               'admission': clock_value(admission), 'duration': duration,
+        course = code(module)
+        try:
+            day, start, admission = date_value(day), clock_value(start), clock_value(admission)
+        except Problem:
+            partial = True
+            continue
+        values = clean_fields({'course': course, 'module_title': name, 'title': '期末',
+                               'date': day, 'start': start,
+                               'admission': admission, 'duration': duration,
                                'location': room, 'seat': seat, 'area': area, 'entrance': entrance})
         if values not in result:
             result.append(values)
-    return sorted(result, key=lambda r: (r['date'], r['start'], r['course']))
+    return sorted(result, key=lambda r: (r['date'], r['start'], r['course'])), partial
+
+
+def parse_ebridge(table):
+    return _ebridge_rows(table)[0]
 
 
 def resource(kind, course, identity, title, url, **extra):
@@ -125,9 +137,11 @@ def latest_notices(entries):
 
 
 def parse_lm(payload):
-    shape(payload, ('courses',))
+    shape(payload, ('courses', 'partial'))
+    if type(payload.get('partial', False)) is not bool:
+        raise Problem('教学平台的读取状态无效。')
     result, covered, incomplete = [], set(), set()
-    core = 'https://core.xjtlu.edu.cn'
+    core = XJTLU_LEARNING_MALL
     for row in rows(payload.get('courses'), 100):
         shape(row, ('id', 'shortname', 'materials', 'notices', 'partial', 'handbooks'))
         cid, short = number(row.get('id')), text(row.get('shortname'))
@@ -138,18 +152,30 @@ def parse_lm(payload):
             incomplete.add(course)
         else:
             covered.add(course)
-        for item in rows(row.get('materials', [])):
-            shape(item, ('id', 'kind', 'title', 'updated'))
+        activities = {}
+        for item in rows(row.get('materials', []), 2000):
+            shape(item, ('id', 'kind', 'title', 'activity_title', 'updated', 'section', 'files'))
             ident, kind = number(item.get('id')), item.get('kind')
             if kind not in ('resource', 'folder'):
                 raise Problem('仅支持课件与文件夹。')
-            result.append(resource('material', course, [cid, kind, ident], item.get('title'),
+            section = text(item.get('section', ''), 250)
+            files = list(dict.fromkeys(text(name, 150) for name in rows(item.get('files', []), 500)))
+            if any(not name or re.search(r'[\\/]', name) for name in files):
+                raise Problem('课件清单里的文件名无效。')
+            title = text(item.get('title'), 400)
+            material = resource('material', course, [cid, kind, ident], item.get('activity_title', title),
                                    f'{core}/mod/{kind}/view.php?id={ident}', activity=kind,
-                                   updated=text(item.get('updated', ''), 100), module=short))
+                                   updated=text(item.get('updated', ''), 100), module=short)
+            if section:
+                material['section'] = section
+            if files:
+                material['files'] = files
+            activities[ident] = material
+            result.append(material)
         for item in rows(row.get('handbooks', []), 12):
             shape(item, ('id', 'filename', 'excerpts'))
             ident = number(item.get('id'))
-            original = next((r for r in row.get('materials',[]) if number(r['id'])==ident),None)
+            original = activities.get(ident)
             filename = text(item.get('filename'),150)
             if (not original or not filename or not exam_evidence.GUIDE.search(original['title']+' '+filename)
                     or re.search(r'[\\/]',filename)):
@@ -161,7 +187,7 @@ def parse_lm(payload):
                     entries.append(parsed[0])
             if entries:
                 result.append(resource('handbook',course,[cid,ident,filename],filename,
-                    f"{core}/mod/{original['kind']}/view.php?id={ident}",module=short, entries=entries))
+                    original['url'],module=short, entries=entries))
             else:
                 incomplete.add(course)
         for item in rows(row.get('notices', []), 100):
@@ -173,9 +199,13 @@ def parse_lm(payload):
                 continue
             # Only explicit clauses from an unambiguous notice can update a field.
             extracts = exam_evidence.notice_fields(text(item.get('title'),400), body)
-            result.append(resource('notice', course, [cid, ident], item.get('title'),
+            notice = resource('notice', course, [cid, ident], item.get('title'),
                                    f'{core}/mod/forum/discuss.php?d={ident}', body=body, fields=extracts,
-                                   updated=text(item.get('updated', ''), 100), module=short))
+                                   updated=text(item.get('updated', ''), 100), module=short)
+            tips = exam_evidence.notice_tips(notice['title'], body)
+            if tips:
+                notice['teacher_tips'] = tips
+            result.append(notice)
     materials = [row for row in result if row['kind'] == 'material']
     notices = latest_notices([row for row in result if row['kind'] == 'notice'])
     return materials + notices + [row for row in result if row['kind']=='handbook'], covered - incomplete
@@ -191,7 +221,7 @@ def parse_etd(payload):
         if not ETD.fullmatch(route) or not route.startswith('/SearchDetail/'):
             raise Problem('真题库目录入口无效。')
         result.append(resource('catalog', '', [route], 'Past Exam Papers',
-                               'https://etd.xjtlu.edu.cn/index.html#' + route, origin='etd', access='personal'))
+                               XJTLU_ETD + route, origin='etd', access='personal'))
     for item in rows(payload.get('papers'), 500):
         shape(item, ('course', 'title', 'year', 'route'))
         route, year = text(item.get('route'), 200), text(item.get('year', ''), 40)
@@ -199,7 +229,7 @@ def parse_etd(payload):
             raise Problem('真题库链接不属于 ETD 允许的页面。')
         course, title = code(item.get('course')), text(item.get('title'), 400)
         result.append(resource('paper', course, [route, year, title if route.startswith('/SearchDetail/') else ''],
-                               title, 'https://etd.xjtlu.edu.cn/index.html#' + route, year=year,
+                               title, XJTLU_ETD + route, year=year,
                                origin='etd', access='personal'))
     return result
 
@@ -236,7 +266,7 @@ def plan(records, resources, snapshot):
     if not snapshot:
         raise Problem('没有读到学校资料。')
     changes, taken, verified = [], set(), set()
-    exams = parse_ebridge(snapshot['ebridge']) if 'ebridge' in snapshot else []
+    exams, exams_partial = _ebridge_rows(snapshot['ebridge']) if 'ebridge' in snapshot else ([], False)
     lm, covered = parse_lm(snapshot['lm']) if 'lm' in snapshot else ([], set())
     etd = parse_etd(snapshot['etd']) if 'etd' in snapshot else []
     candidates = [dict(r) for r in records]
@@ -291,7 +321,7 @@ def plan(records, resources, snapshot):
             offer(row, values, 'e-Bridge')
         timetable[row['id']] = values['date']
         taken.add(row['id'])
-        if values['course'] in covered:
+        if values['course'] in covered and not exams_partial:
             verified.add(row['id'])
 
     seen = {}
@@ -302,6 +332,14 @@ def plan(records, resources, snapshot):
         seen[key] = entry
     for key, entry in seen.items():
         before = resources.get(key)
+        if before and entry['kind'] == 'material' and entry['course'] not in covered:
+            # A partial directory read can discover additions without losing
+            # an already-confirmed folder inventory or its section.
+            files = list(dict.fromkeys([*entry.get('files', []), *before.get('files', [])]))
+            if files:
+                entry['files'] = files
+            if before.get('section') and not entry.get('section'):
+                entry['section'] = before['section']
         if before != entry:
             changes.append({'kind': entry['kind'], 'course': entry['course'], 'title': entry['title'],
                             'before': before, 'after': entry,
@@ -380,8 +418,10 @@ def plan(records, resources, snapshot):
     # the subset the student chooses to import and of all earlier imports.
     courses = snapshot.get('lm', {}).get('courses', [])
     report = {
-        'ebridge': {'exams': len(exams)} if 'ebridge' in snapshot else None,
-        'lm': {'courses': len(courses), 'partial': any(code(c['shortname'], shortname=True) not in covered for c in courses),
+        'ebridge': {'exams': len(exams), **({'partial': True} if exams_partial else {})}
+        if 'ebridge' in snapshot else None,
+        'lm': {'courses': len(courses), 'partial': snapshot['lm'].get('partial', False) or
+               any(code(c['shortname'], shortname=True) not in covered for c in courses),
                **{k: sum(r['kind'] == k for r in lm) for k in ('material', 'notice', 'handbook')}} if 'lm' in snapshot else None,
         'etd': {'papers': sum(r['kind']=='paper' for r in etd),
                 'partial': snapshot['etd'].get('partial', False)} if 'etd' in snapshot else None,
@@ -501,7 +541,7 @@ def import_original(app, data):
                 return {'item': row['id'], 'added': False}
         # Classify by explicit filename and activity labels without sending any data to a model.
         import material_metadata
-        recognition = material_metadata.rules(name, entry.get('title', ''))
+        recognition = material_metadata.school_material(entry['title'], name, entry.get('section', ''))
         saved = app.upload_material({**attachment, 'kind': 'originals', 'title': name,
                                      'recognition': recognition}, school=source)
         return {'item': saved['item']['id'], 'added': True}

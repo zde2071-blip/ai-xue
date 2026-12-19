@@ -1,9 +1,54 @@
 """Evidence-based document classification. No dates are converted to teaching weeks."""
 import re
+import unicodedata
 from pathlib import Path
 
 KINDS={'originals','notes','exercises'}
 ROLES={'material','timetable','syllabus'}
+
+_SAMPLE = re.compile(
+    r'\b(?:samples?|mocks?|specimen|(?:practice|past|previous|trial|model) (?:exams?|examinations?|papers?|tests?))\b'
+    r'|样[卷題题]|模拟[卷考試试]|模擬[卷考試试]|历年(?:卷|考题|试卷|真题)|往年(?:卷|考题|试卷|真题)|考前练习卷', re.I)
+_OTHER_SAMPLE = re.compile(
+    r'\b(?:sample size|samples? (?:code|data|dataset|mean|variance|space|collection|solution|output|input)|mock (?:objects?|data|interview|server)|specimen (?:collection|preparation))\b',
+    re.I)
+
+
+def sample_evidence(value):
+    normalized = re.sub(r'[\s_.-]+', ' ', unicodedata.normalize('NFKC', value))
+    match = _SAMPLE.search(_OTHER_SAMPLE.sub(' ', normalized))
+    return match[0] if match else ''
+
+
+def school_sample(title, filename=''):
+    if re.search(r'\b(?:solutions?|answer[\s_.-]*keys?|marking[\s_.-]*schemes?)\b|参考答案|答案解析|评分标准', filename, re.I):
+        return ''
+    return sample_evidence(filename) or sample_evidence(title)
+
+
+def school_material(title, filename='', section=''):
+    """Prefer an explicit activity or filename over an inherited section label."""
+    recognized = rules(filename, title)
+    fields = recognized['fields']
+    inherited = rules('', section)['fields']
+    if 'weeks' not in fields and 'week' not in recognized['conflicts'] and inherited.get('weeks'):
+        fields.update(weeks=inherited['weeks'], week=inherited['weeks'][0])
+        recognized['sources']['weeks'] = {'source': '课程章节', 'evidence': section[:180], 'status': 'unconfirmed'}
+    if 'class_type' not in fields:
+        fields['class_type'] = 'Other'
+        if 'class_type' not in recognized['conflicts']:
+            for label in (filename, title, section):
+                kinds = {kind for kind, pattern in (
+                    ('Lecture', r'\b(?:lectures?|lec)\b|课件讲义|大课'),
+                    ('Tutorial', r'\b(?:tutorials?|tut)\b|辅导课|习题课'),
+                ) if re.search(pattern, label.replace('_', ' '), re.I)}
+                if kinds:
+                    if len(kinds) == 1:
+                        fields['class_type'] = kinds.pop()
+                    break
+            else:
+                fields['class_type'] = inherited.get('class_type', 'Other')
+    return recognized
 
 def normalize_fields(data, *, partial=False):
     result={}

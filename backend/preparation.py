@@ -1,6 +1,7 @@
 """Exam preparation references existing notes and originals; never copies or edits them."""
 import hashlib
 import json
+import re
 import uuid
 from pathlib import Path
 import academic_import
@@ -168,6 +169,33 @@ class Preparation:
         return self.view()
     def workspace_exam(self,key):
         return Exams(self.h).find(key)
+
+    def school_sample_files(self, exam=None):
+        """Resolve confirmed LM originals by checksum, without copying them into prep storage."""
+        from material_metadata import school_sample
+        identity = calendar_store.course_identity(exam['course']) if exam else ''
+        doc, _, _, _ = Exams(self.h).read()
+        sources = {r['id']: r for r in doc['resources'].values()
+                   if r['kind'] == 'material' and (not identity or calendar_store.course_identity(r['course']) == identity)}
+        if not sources:
+            return {}
+        result = {}
+        for row in self.h['library_items']():
+            origin = row.get('school_source') or {}
+            school = sources.get(origin.get('id'))
+            checksum = origin.get('digest', '')
+            if (not school or not row['available'] or not re.fullmatch('[a-f0-9]{64}', checksum)
+                    or origin.get('course') != school['course'] or not school_sample(school['title'], row['filename'])):
+                continue
+            metadata = {'id': checksum, 'kind': 'mock', 'filename': row['filename'],
+                        'origin': 'learning_mall', 'school_id': school['id']}
+            result.setdefault(checksum, (metadata, row['relative_path']))
+        return result
+
+    def paper_materials(self, exam, item):
+        remote = {key: row for key, (row, _) in self.school_sample_files(exam).items()}
+        return list({**remote, **{row['id']: row for row in item.get('materials', [])}}.values())
+
     def workspace_notes(self, exam):
         courses = {c['id']: c for c in self.h['course_records']()}
         identity = calendar_store.course_identity(exam['course'])
@@ -270,7 +298,9 @@ class Preparation:
                 inputs.append({'filename': row['filename'], 'raw': raw})
 
         seen=set()
-        for row in workspace.get('materials',[]):
+        selected = data.get('material_id')
+        materials = self.paper_materials(exam, workspace) if selected else workspace.get('materials', [])
+        for row in materials:
             if data.get('material_id') and row['id'] != data['material_id']:
                 continue
             identity=row['id']
@@ -280,7 +310,7 @@ class Preparation:
             if data.get('material_id'):
                 if row['kind'] not in ('past', 'mock'):
                     self.fail('请选择往年真题或模拟卷。')
-                self.file(identity)
+                path, _ = self.file(identity)
             add_input(row, path)
         if include_notes:
             available=self.workspace_notes(exam)
@@ -327,12 +357,12 @@ class Preparation:
                                                        keep_variants=add)
                 except ValueError as error:self.fail(str(error),502)
                 if data.get('material_id'):
+                    original = next(r for r in self.paper_materials(exam, item) if r['id'] == data['material_id'])
                     for paper in papers:
                         paper['material_id'] = data['material_id']
                         paper['id'] = exam_practice.identifier(data['material_id'], paper['title'].casefold())
-                        paper['origin'] = 'upload'
-                        paper['category'] = 'sample' if next((r.get('kind') for r in item.get('materials', [])
-                                                             if r['id'] == data['material_id']), '') == 'mock' else 'past'
+                        paper['origin'] = original.get('origin', 'upload')
+                        paper['category'] = 'sample' if original['kind'] == 'mock' else 'past'
                         exam_practice.stabilize(paper)
                     if not papers:
                         self.fail('没有识别到完整题目。可用无答案原卷建立答题卡。', 422)
@@ -404,4 +434,14 @@ class Preparation:
                         if Path(name).suffix.lower() not in academic_import.DOCUMENT_SUFFIXES:
                             self.fail('原件文件类型无效。', 409)
                         return path, name
+        school = self.school_sample_files().get(key)
+        if school:
+            paper, relative = school
+            path = self.h['library_path'](relative)
+            try:
+                if path.stat().st_size > 15 * 1024 * 1024 or hashlib.sha256(path.read_bytes()).hexdigest() != key:
+                    self.fail('原件内容与保存时不符，请重新导入。', 409)
+            except OSError:
+                self.fail('学校样卷已移动，请重新下载。', 409)
+            return path, paper['filename']
         self.fail('原件不存在。',404)

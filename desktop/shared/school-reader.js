@@ -6,16 +6,24 @@ function readSchool(job){
   const key=Symbol.for('ai-xue.school.'+job.request+'.'+job.step);
   const state=window[key]??={visited:false,pending:false};
   if(state.result){const value=state.result;delete window[key];return value;}
-  if(state.pending)return {state:'working'};
+  if(state.pending){
+    if(state.learning&&Date.now()>state.learningDeadline){
+      state.stopLearning=true;
+      for(const row of state.learning.courses)if(!state.completed.has(row.id))row.partial=true;
+      return {state:'done',data:{...state.learning,partial:true}};
+    }
+    return {state:'working'};
+  }
   const all=(el,selector)=>[...el.querySelectorAll(selector)];
   const clean=(value,n=400)=>String(value||'').replace(/\s+/g,' ').trim().slice(0,n);
   const label=node=>clean(node?.innerText||node?.textContent);
   const exact=value=>clean(value).replace(/\s+/g,'').toLowerCase();
   const number=value=>/^[1-9]\d{0,11}$/.test(String(value));
   const code=value=>clean(value).toUpperCase().match(/^([A-Z]{2,8}\s*\d{2,4}(?:TC|[A-Z])?)(?![A-Z0-9])/)?.[1].replace(/\s/g,'');
-  function site(raw){
+  function site(raw,base=location.href){
     try{
-      const url=new URL(raw,location.href);
+      if(!raw)return null;
+      const url=new URL(raw,base);
       return url.origin===job.origin&&!url.username&&!url.password?url:null;
     }catch{return null;}
   }
@@ -50,7 +58,7 @@ function readSchool(job){
       if(state.tab&&!state.sso&&Date.now()-state.tab<1500)return {state:'wait'};
     }
     const links=all(document,'a[href]').filter(el=>{
-      if(el.closest('[role=tab]')||el.getAttribute('href').startsWith('#'))return false;
+      if(!el.getClientRects().length||el.closest('[role=tab]')||el.getAttribute('href').startsWith('#'))return false;
       const href=el.getAttribute('href'), url=site(href);
       if(url&&/^\/auth\/saml2\/login\.php$/i.test(url.pathname))return true;
       if(!loginLabel.test(label(el)))return false;
@@ -61,7 +69,7 @@ function readSchool(job){
       }catch{return false;}
     });
     const buttons=all(document,'button[type=button],[role=button]:not(a)').filter(el=>
-      !el.disabled&&!el.closest('form')&&loginLabel.test(label(el)));
+      !el.disabled&&el.getClientRects().length&&!el.closest('form')&&loginLabel.test(label(el)));
     const entry=links.find(el=>el.getClientRects().length&&site(el.getAttribute('href'))?.pathname==='/auth/saml2/login.php')||
       (links.length+buttons.length===1?(links[0]||buttons[0]):null);
     if(entry&&!state.sso&&(job.redirects||0)<9){
@@ -96,15 +104,19 @@ function readSchool(job){
         const index=lines.findIndex(tr=>tr.cells.length===11&&expected.every(k=>[...tr.cells].some(cell=>exact(label(cell))===k)));
         if(index<0)continue;
         const headers=[...lines[index].cells].map(label),rows=[];
+        const moduleCol=headers.findIndex(h=>exact(h)==='modulecode');
+        let partial=false;
         for(const tr of lines.slice(index+1)){
-          if(!label(tr)||tr.closest('tfoot')||tr.cells.length===1&&/no (results|examinations|records|data)/i.test(label(tr)))continue;
-          if(tr.cells.length!==11||rows.length>=300)return {state:'unavailable'};
+          if(!label(tr)||tr.closest('tfoot')||tr.cells.length===1&&/no (results|examinations|records|data)|暂无(?:考试|数据)/i.test(label(tr)))continue;
+          if(rows.length>=300){partial=true;break;}
+          if(tr.cells.length!==11){partial=true;continue;}
           const values=[...tr.cells].map(c=>clean(label(c),250));
-          if(!code(values[headers.findIndex(h=>exact(h)==='modulecode')]))return {state:'unavailable'};
+          if(exact(values[moduleCol])==='modulecode')continue;
+          if(!code(values[moduleCol])){partial=true;continue;}
           rows.push(values);
         }
-        if(!rows.length&&!/no (results|examinations|records|data)/i.test(label(table)))continue;
-        return {state:'done',data:{headers,rows}};
+        if(!rows.length&&!/no (results|examinations|records|data)|暂无(?:考试|数据)/i.test(label(table)))continue;
+        return {state:'done',data:{headers,rows,...(partial?{partial}: {})}};
       }
     }
     const controls=docs.flatMap(doc=>all(doc,'a, button, [role=link], [role=button], [role=menuitem],.panel-title,.accordion-toggle,.nav-link'));
@@ -152,32 +164,84 @@ function readSchool(job){
     const raw=new TextDecoder().decode(await bytes(res,4*1024*1024));
     const doc=new DOMParser().parseFromString(raw,'text/html');
     if(doc.querySelector('form#login,body.notloggedin,#page-login-index'))throw Error();
+    pageURLs.set(doc,res.url||location.href);
     return doc;
   }
+  const pageURLs=new WeakMap();
+  const pageLink=(doc,link)=>site(link.getAttribute('href'),pageURLs.get(doc));
   function name(el){
     const copy=(el.querySelector('.instancename,.activityname')||el).cloneNode(true);
     all(copy,'.accesshide,.sr-only,.visually-hidden,.badge,[aria-hidden=true]').forEach(e=>e.remove());
     return label(copy);
   }
-  async function readCourse(course){
-    const row={id:String(course.id),shortname:clean(course.shortname,200),materials:[],notices:[]};
-    const forums=new Set(),ids=new Set();
+  const announce=/announcement|news forum|course news|通知|公告|课程新闻/i;
+  const handbook=/module[\s_-]*(?:hand[\s_-]*book|specification)|course[\s_-]*(?:hand[\s_-]*book|syllabus)|syllabus|课程手册|教学大纲/i;
+  const courseRegion='#region-main,.course-content,[data-region=course-content]';
+  const sectionLimit=60;
+  const materialLimit=2000;
+  function folderFiles(doc,area=doc){
+    const files=new Set();
+    for(const node of all(area,'a[href]')){
+      const link=plugin(node.getAttribute('href'),pageURLs.get(doc));
+      if(!link)continue;
+      try{
+        const name=decodeURIComponent(new URL(link).pathname.split('/').pop());
+        if(/^[^\\/:*?"<>|\x00-\x1f]{1,150}$/.test(name))files.add(name);
+      }catch{}
+    }
+    return [...files];
+  }
+  async function readCourse(row){
+    const forums=new Set(),activities=new Map();
+    const sections=new Set(['/course/view.php?id='+row.id]);
     try{
-      const page=await dom(await get('/course/view.php?id='+row.id));
-      if(!page.querySelector('#region-main,.course-content,li.activity,[data-region=course-content]'))throw Error();
-      for(const link of all(page,'a[href]')){
-        const url=site(link.getAttribute('href'));if(!url)continue;
-        const kind=/^\/mod\/(resource|folder|forum)\/view\.php$/.exec(url.pathname)?.[1];
-        const id=url.searchParams.get('id'),title=name(link);
-        if(!kind||!number(id)||!title||ids.has(id))continue;
-        ids.add(id);
-        if(kind==='forum'){
-          if(/announcement|news forum|course news|通知|公告|课程新闻/i.test(title))forums.add(id);
-          continue;
+      for(const path of sections){
+        if(state.stopLearning)return;
+        let page;
+        try{page=await dom(await get(path));}
+        catch{row.partial=true;continue;}
+        const area=page.querySelector(courseRegion)||page;
+        if(area===page&&!page.querySelector('li.activity,[data-activityname]'))row.partial=true;
+        for(const link of all(area,'a[href]')){
+          const url=pageLink(page,link);if(!url)continue;
+          const id=url.searchParams.get('id'), currentSection=url.searchParams.get('section');
+          let sectionPath='';
+          if(url.pathname==='/course/view.php'&&id===row.id&&/^\d{1,4}$/.test(currentSection||'')){
+            sectionPath='/course/view.php?id='+id+'&section='+currentSection;
+          }else if(url.pathname==='/course/section.php'&&number(id)){
+            sectionPath='/course/section.php?id='+id;
+          }
+          if(sectionPath&&!sections.has(sectionPath)){
+            if(sections.size<sectionLimit)sections.add(sectionPath);else row.partial=true;
+          }
+          const kind=/^\/mod\/(resource|folder|forum)\/view\.php$/.exec(url.pathname)?.[1];
+          const title=name(link);
+          if(!kind||!number(id)||!title)continue;
+          if(kind==='forum'){
+            const activity=link.closest('.activity,[data-activityname]')||link;
+            if(announce.test(title)||announce.test(activity.getAttribute('data-activityname')||''))forums.add(id);
+            continue;
+          }
+          const activity=link.closest('.activity,[data-activityname]')||link;
+          const section=activity.closest('li.section,.course-section,[data-for=section]');
+          const heading=section?.querySelector('.sectionname,.section-title,[data-for=section_title],h2,h3,h4')||
+            area.querySelector('h2.sectionname,h2.section-title');
+          const description=clean(label(heading),250);
+          const key=kind+':'+id, previous=activities.get(key);
+          if(previous){
+            if(!previous.section&&description)previous.section=description;
+            continue;
+          }
+          const updated=clean(activity.querySelector('time[datetime]')?.getAttribute('datetime')||activity.getAttribute('data-timemodified'),100);
+          const files=folderFiles(page,activity);
+          const item={kind,id,title,updated,...(description?{section:description}: {})};
+          if(files.length)item.files=files.slice(0,500);
+          if(files.length>500)row.partial=true;
+          if(row.materials.length<materialLimit){
+            activities.set(key,item);
+            row.materials.push(item);
+          }else row.partial=true;
         }
-        const activity=link.closest('.activity,[data-for]')||link;
-        const updated=clean(activity.querySelector('time[datetime]')?.getAttribute('datetime')||activity.getAttribute('data-timemodified'),100);
-        if(row.materials.length<300)row.materials.push({kind,id,title,updated});else row.partial=true;
       }
       const posts=new Map();
       for(const id of forums){
@@ -185,12 +249,13 @@ function readSchool(job){
         // arbitrary pagination URLs, which can include login/session parameters.
         const pages=new Set([0]);
         for(const page of pages){
+          if(state.stopLearning)return;
           let forum;
           try{forum=await dom(await get('/mod/forum/view.php?id='+id+(page?'&page='+page:'')));}
           catch{row.partial=true;continue;}
           let found=false;
           for(const link of all(forum,'a[href]')){
-            const url=site(link.getAttribute('href'));
+            const url=pageLink(forum,link);
             if(!url)continue;
             if(url.pathname==='/mod/forum/view.php'&&url.searchParams.get('id')===id){
               const next=url.searchParams.get('page');
@@ -224,7 +289,10 @@ function readSchool(job){
           all(copy,'p,div,li,h1,h2,h3,h4,h5,h6,tr,blockquote').forEach(node=>node.append('\n'));
           all(copy,'th,td').forEach(node=>node.append('  '));
           const body=copy.textContent.replace(/[ \t]+/g,' ').replace(/\n\s*\n/g,'\n').trim();
-          if(!body||body.length>200000){row.partial=true;return;}
+          state.noticeBytes??=0;
+          const size=new TextEncoder().encode(body).length;
+          if(!body||body.length>200000||state.noticeBytes+size>6*1024*1024){row.partial=true;return;}
+          state.noticeBytes+=size;
           const updated=clean(post.querySelector('time[datetime]')?.getAttribute('datetime'),100);
           return {id,title,updated,body};
         }catch{row.partial=true;}
@@ -232,8 +300,28 @@ function readSchool(job){
       // Preserve discussion order even when individual pages finish out of sequence.
       const entries=[...posts];
       for(let i=0;i<entries.length;i+=3){
+        if(state.stopLearning)return;
         const batch=await Promise.all(entries.slice(i,i+3).map(readPost));
         row.notices.push(...batch.filter(Boolean));
+      }
+      const folders=row.materials.filter(item=>item.kind==='folder');
+      for(let i=0;i<folders.length;i+=3){
+        if(state.stopLearning)return;
+        await Promise.all(folders.slice(i,i+3).map(async item=>{
+          try{
+            const folder=await dom(await get('/mod/folder/view.php?id='+item.id));
+            const files=[...new Set([...(item.files||[]),...folderFiles(folder)])];
+            if(files.length)item.files=files.slice(0,500);
+            if(files.length>500)row.partial=true;
+            const guide=files.find(filename=>handbook.test(filename));
+            if(guide&&!handbook.test(item.title)){
+              // Let the existing same-session handbook pass inspect a guide
+              // inside a generically titled folder, retaining its activity name.
+              item.activity_title=item.title;
+              item.title=clean(item.title,248)+' · '+guide;
+            }
+          }catch{row.partial=true;}
+        }));
       }
     }catch{row.partial=true;}
     return row;
@@ -244,20 +332,51 @@ function readSchool(job){
     const endpoint=new URL('/lib/ajax/service.php',location.origin);
     endpoint.searchParams.set('sesskey',window.M.cfg.sesskey);
     endpoint.searchParams.set('info',methodname);
-    const args={classification:'inprogress',limit:0,offset:0,sort:'fullname'};
-    const response=await get(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify([{index:0,methodname,args}])});
-    const [packet]=JSON.parse(new TextDecoder().decode(await bytes(response,6*1024*1024)));
-    if(packet.error||!Array.isArray(packet.data?.courses))throw Error();
-    const available=packet.data.courses.filter(c=>number(c.id)&&code(c.shortname));
-    const courses=[];
-    // Bound concurrency and retain the original ordering of course results.
-    for(let i=0;i<Math.min(available.length,100);i+=2){
-      courses.push(...await Promise.all(available.slice(i,i+2).map(readCourse)));
+    const snapshot=state.learning={courses:[]};
+    state.learningDeadline=Date.now()+69000;
+    state.completed=new Set();
+    const available=new Map();
+    function enroll(id,...labels){
+      const shortname=labels.map(value=>clean(value,200)).find(code);
+      if(!number(id)||!shortname)return false;
+      if(!available.has(String(id)))available.set(String(id),{id:String(id),shortname,materials:[],notices:[]});
+      return true;
     }
-    if(packet.data.courses.length&&!available.length)throw Error();
-    if(available.length>100)for(const course of courses)course.partial=true;
-    return {courses};
+    try{
+      const args={classification:'inprogress',limit:0,offset:0,sort:'fullname'};
+      const response=await get(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify([{index:0,methodname,args}])});
+      const [packet]=JSON.parse(new TextDecoder().decode(await bytes(response,6*1024*1024)));
+      if(packet.error||!Array.isArray(packet.data?.courses))throw Error();
+      for(const course of packet.data.courses){
+        if(!enroll(course.id,course.shortname,course.fullname))snapshot.partial=true;
+      }
+      if(packet.data.courses.length&&!available.size)throw Error();
+      if(packet.data.nextoffset>packet.data.courses.length)snapshot.partial=true;
+    }catch{
+      snapshot.partial=true;
+      const dashboard=await dom(await get('/my/courses.php'));
+      const area=dashboard.querySelector(courseRegion)||dashboard;
+      for(const link of all(area,'a[href]')){
+        const url=pageLink(dashboard,link);
+        if(url?.pathname==='/course/view.php')enroll(url.searchParams.get('id'),name(link),link.title);
+      }
+      if(!available.size)throw Error();
+    }
+    snapshot.courses=[...available.values()].slice(0,100);
+    if(available.size>100)snapshot.partial=true;
+    // Keep the original order in the snapshot while readers take the next
+    // course as soon as their current one finishes.
+    const queue=snapshot.courses.values();
+    const read=async()=>{
+      for(const row of queue){
+        if(state.stopLearning)return;
+        await readCourse(row);
+        state.completed.add(row.id);
+      }
+    };
+    await Promise.all(Array.from({length:3},read));
+    return snapshot;
   }
   function past(){
     const route=(location.hash.slice(1)||location.pathname).split('?')[0];
@@ -270,7 +389,7 @@ function readSchool(job){
     }
     // The catalogue can render cards without permalinks. Give those titles the
     // catalogue link, keeping the year/title in their identity on the server.
-    const now=Date.now(),found=state.found??=new Map(),courses=job.courses.filter(module=>code(module)===module);
+    const now=Date.now(),found=state.found??=new Map(),courses=[...new Set((job.courses||[]).map(code).filter(Boolean))];
     if(!courses.length)return {state:'done',data:{catalog:route,papers:[],partial:true}};
     if(!state.started)state.started=now;
     if(document.querySelector('form#login,input[type=password]'))return {state:'wait'};
@@ -278,27 +397,34 @@ function readSchool(job){
     if(document.querySelector('[aria-busy=true],.el-loading-mask:not([style*="display: none"])')
       &&now-(state.queryAt||state.started)<8000)return {state:'wait'};
     function collect(title,path){
-      const match=title.match(/\b[A-Z]{2,8}\s*\d{2,4}(?:TC|[A-Z])?\b/i);
-      const module=match&&code(match[0]);
-      if(!module||courses.length&&!courses.includes(module))return;
+      const matches=[...new Set([...title.matchAll(/\b[A-Z]{2,8}\s*\d{2,4}(?:TC|[A-Z])?\b/gi)].map(m=>code(m[0])))];
+      const related=matches.filter(module=>state.query?module===state.query:courses.includes(module));
+      if(related.length!==1)return;
+      const module=related[0];
       const year=title.match(/\b(?:19|20)\d{2}(?:[/-]\d{2,4})?\b/)?.[0]||'';
-      if(path===route&&!year)return;
-      const k=path===route?path+':'+title:path;
+      // Prefer a record-level link when the same title appears on a generic card.
+      const k=module+':'+(path===route?path+':'+title:path);
+      const generic=module+':'+route+':'+title;
+      const byTitle=state.linkedTitles??=new Set();
+      if(path!==route){byTitle.add(generic);found.delete(generic);}
+      else if(byTitle.has(generic))return;
       found.set(k,{title,course:module,year,route:path});
     }
     const container='tr,.search-result,.result-item,.search-item,[data-record-id],li';
-    const linked=new Set();
+    const linked=new Set(),page=[];
     for(const a of all(document,'a[href],[data-route],[data-href]')){
       const href=a.getAttribute('data-route')||a.getAttribute('data-href')||a.getAttribute('href');
       const url=site(href);if(!url)continue;
       const path=(url.hash.slice(1)||url.pathname).split('?')[0];
       if(!/^\/(?:New)?PaperDetail\/[\w-]+\/[\w-]+\/[\w-]+$/.test(path))continue;
       const row=a.closest(container)||a;
-      linked.add(row);collect(label(row),path);
+      const title=label(row);
+      linked.add(row);page.push(path+':'+title);collect(title,path);
     }
     for(const row of all(document,'tbody tr,.search-result,.result-item,.search-item,[data-record-id]')){
       if(linked.has(row)||[...linked].some(item=>row.contains(item)))continue;
-      collect(label(row),route);
+      const title=label(row);
+      page.push(title);collect(title,route);
     }
     // Use only a clearly labelled catalogue search control on the detail route.
     // Never inspect a sign-in field, click a paper, or follow a PDF/download URL.
@@ -325,8 +451,9 @@ function readSchool(job){
         .filter(b=>!b.disabled&&b.getAttribute('aria-disabled')!=='true'&&b.getClientRects().length&&
           (!b.form||b.type==='button')&&(b.matches('.el-pagination button.btn-next')||
           /^(?:next(?: page)?|下一页)$/i.test(b.getAttribute('aria-label')||'')));
-      if(pagers.length===1&&found.size>state.previousSize&&state.pages<10){
-        state.previousSize=found.size;state.pages++;state.queryAt=now;
+      const fingerprint=page.join('\n');
+      if(pagers.length===1&&!state.seenPages.has(fingerprint)&&state.pages<10){
+        state.seenPages.add(fingerprint);state.pages++;state.queryAt=now;
         pagers[0].click();
         return {state:'working'};
       }
@@ -337,15 +464,15 @@ function readSchool(job){
     if(!next)return done();
     if(now-state.started<1200)return {state:'wait'};
     state.queryAt=now;state.query=next;searched.add(next);
-    state.pages=1;state.previousSize=-1;
+    state.pages=1;state.seenPages=new Set();
     search.value=next;
     search.dispatchEvent(new Event('input',{bubbles:true}));
     search.dispatchEvent(new Event('change',{bubbles:true}));
     if(search.isConnected&&button.isConnected)button.click();
     return {state:'working'};
   }
-  function plugin(raw){
-    const url=site(raw);
+  function plugin(raw,base){
+    const url=site(raw,base);
     if(!url||!/^\/pluginfile\.php\/\d+\/mod_(resource|folder)\/content\/[^?#]+$/.test(url.pathname))return null;
     url.search='';url.hash='';return url.href;
   }
@@ -359,12 +486,12 @@ function readSchool(job){
       const doc=await dom(response);
       const seen=new Set();
       for(const node of all(doc,'a[href],iframe[src],object[data],embed[src]')){
-        const link=plugin(node.getAttribute('href')||node.getAttribute('src')||node.getAttribute('data'));
+        const link=plugin(node.getAttribute('href')||node.getAttribute('src')||node.getAttribute('data'),pageURLs.get(doc));
         if(link&&!seen.has(link)){seen.add(link);candidates.push(link);}
       }
     }else candidates.push(response);
     for(const entry of candidates){
-      if(files.length>=10){partial=true;break;}
+      if(files.length>=100){partial=true;break;}
       try{
         const res=typeof entry==='string'?await get(entry):entry;
         const safe=plugin(res.url);

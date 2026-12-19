@@ -50,7 +50,8 @@ def chosen(values, available, limit):
 
 def lesson_inputs(host, exam, ids, extracting):
     from exam_progress import catalog, project
-    resources = list(Exams(host).read()[0]['resources'].values())
+    from exam_store import resource_view
+    resources = [resource_view(r) for r in Exams(host).read()[0]['resources'].values()]
     scope = project(exam, catalog(host, resources), {})['lessons']
     allowed = {r['source'] for r in scope if r.get('source')}
     if not extracting:
@@ -87,13 +88,13 @@ def plan(exam, data):
     return target
 
 
-def original_samples(rounds, item, selected, files, stamps):
+def original_samples(rounds, exam, item, selected, files, stamps):
     """Only selected originals from this assessment, excluding all active editions."""
     if not selected:
         return []
     from paper_store import paper_for
     in_use = {paper_for(item, d).get('material_id') for d in item.get('drafts', [])}
-    available = {m['id']:m for m in item.get('materials', [])
+    available = {m['id']:m for m in rounds.prep.paper_materials(exam, item)
                  if m['kind'] in ('past','mock') and m['id'] not in in_use}
     rows = []
     for row in chosen(selected, available, 5):
@@ -132,7 +133,7 @@ def collect(rounds, data):
         candidates = {p['id']: p for p in item.get('mock_papers', []) if not p.get('sheet') and p['id'] not in busy}
         samples = chosen(data.get('sample_ids', []), {k: p for k, p in candidates.items()
                          if p.get('category', 'past') in ('past', 'sample')}, 5)
-        sample_files = original_samples(rounds,item,data.get('sample_files', []),files,stamps)
+        sample_files = original_samples(rounds,exam,item,data.get('sample_files', []),files,stamps)
         has_sample = bool(samples or sample_files)
         selected_classroom = chosen(data.get('classroom_ids', []), {k: p for k, p in candidates.items()
                                     if p.get('category') == 'classroom'}, 8)

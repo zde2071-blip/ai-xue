@@ -415,6 +415,7 @@
     };
     for(const item of normalizeTipItems(exam.teacher_tips))push(item);
     for(const notice of related){
+      for(const item of normalizeTipItems(notice.teacher_tips))push(item);
       for(const item of normalizeTipItems(notice.highlights))push(item);
     }
     if(tips.length)return tips.slice(0,8);
