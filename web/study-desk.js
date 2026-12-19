@@ -108,9 +108,10 @@
     const attr=row.remote?`data-school-fetch="${esc(row.source)}"`:note?`data-study="file" data-id="${esc(row.note)}"`:`data-study="begin" data-id="${esc(row.source)}"`;
     const meta=[row.weeks.length?'Week '+row.weeks.join(' · '):'',row.type,row.learned?'已学过':''].filter(Boolean);
     return `<article class="lesson-focus">
-      <header><div><span>${esc(meta.join(' · '))}</span><h1>${esc(cleanTitle(row))}</h1></div>
+      <header><div>${meta.length?`<span>${esc(meta.join(' · '))}</span>`:''}<h1>${esc(cleanTitle(row))}</h1></div>
         ${source?`<button class="icon-button" data-study="source" data-id="${esc(row.source)}" title="查看原课件" aria-label="查看原课件">${icon('file-text')}</button>`:''}
-        ${school?`<button class="icon-button" data-school-fetch="${esc(school)}" aria-label="重新获取学校原件" title="重新获取学校原件">${icon('cloud-download')}</button>`:''}
+        ${school?`<details class="desk-menu"><summary class="icon-button" aria-label="更多操作" title="更多操作">${icon('ellipsis')}</summary>
+          <div><button data-school-fetch="${esc(school)}">${icon('cloud-download')}重新获取学校原件</button></div></details>`:''}
       </header>
       ${course?.overview?`<div class="lesson-summary markdown">${md(course.overview)}</div>`:''}
       ${course?.blocks?.length?`<ol class="lesson-outline">${course.blocks.map((b,i)=>`<li><span>${String(i+1).padStart(2,'0')}</span>
@@ -175,13 +176,14 @@
   }
   function filters(){
     const all=files.annotate(lessons());
+    const hasActive=Object.keys(state.values).length>0;
     return ['week','type','status'].map(key=>{
       const label=key==='status'?'复习状态':nav.dimensions[key];
       const values=key==='status'?['未学习','学习中','待整理','待复习','已复习']:
         [...new Set(all.flatMap(r=>nav.valuesFor(r,key)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true}));
       return `<select aria-label="${label}" data-filter="${key}" ${!values.length?'disabled':''}>
        <option value="">${label}</option>${values.map(value=>`<option value="${esc(value)}" ${state.values[key]===value?'selected':''}>${esc(nav.groupLabel(key,value))}</option>`).join('')}</select>`;
-    }).join('')+`<button class="icon-button" data-study="clear" aria-label="重置筛选" title="重置筛选">${icon('rotate-ccw')}</button>`;
+    }).join('')+(hasActive?`<button class="icon-button" data-study="clear" aria-label="重置筛选" title="重置筛选">${icon('rotate-ccw')}</button>`:'');
   }
   function tree(){
     return `<aside class="desk-directory side-directory lesson-directory" aria-label="课件目录" data-study-drop>
@@ -246,14 +248,14 @@
     const added=data.items.find(r=>r.source===upload);
     if(upload&&!added){toast('原件已归档。手册和考试说明请在考试信息中导入。');return;}
     modalContent('调整课件范围',`<form id="lesson-scope" data-desktop-form>
-      <p class="modal-description">${added?'新课件在考试周次之外，已暂时勾选。保存后才计入本场。':'默认按考试周次筛选，周次待确认的资料也会保留。取消勾选可排除选读材料。'}只影响本场复习和组题，不删除笔记。</p>
-      <div class="lesson-scope-head"><strong></strong><button type="button" class="text-button">恢复自动筛选</button></div>
+      <p class="modal-description">${added?'新课件不在本场周次内，已暂选；保存后计入，不影响原笔记。':'仅影响本场复习与组题，不删除原笔记。'}</p>
+      <div class="lesson-scope-head"><strong></strong><button type="button" class="text-button">恢复默认</button></div>
       <div class="choose-questions">${data.items.map(r=>`<label><input type="checkbox" name="include" value="${esc(r.id)}" ${r.included||r===added?'checked':''}>
         <span>${esc(r.title)}${r===added?' · 新上传':''}</span><small>${r.weeks.length?'第 '+esc(r.weeks.join('、'))+' 周':'周次待确认'}</small>
         </label>`).join('')}</div>
       <div class="error-message" role="alert"></div>
       <div class="modal-actions"><button type="button" class="outline-button" data-action="close-modal">取消</button>
-        <button class="primary" type="submit">保存范围</button></div></form>`);
+        <button class="primary" type="submit">保存</button></div></form>`);
     const form=$('#lesson-scope'),fields=$$('input[name=include]',form);
     const count=()=>$('.lesson-scope-head strong',form).textContent=`本场复习 ${fields.filter(f=>f.checked).length} 份${fields.some((f,i)=>f.checked!==data.items[i].automatic)?' · 已调整':''}`;
     $('.lesson-scope-head button',form).onclick=()=>{fields.forEach((f,i)=>f.checked=data.items[i].automatic);count();};
@@ -278,11 +280,11 @@
   }
   function existing(){
     const rows=allRows('learning').filter(r=>r.unit_id&&!belongsTo(r,desk.current()));
-    modalContent('关联已有课件',`<p class="modal-description">选择一份课件，把它的课程标签改为 ${esc(desk.current().course)}。原课件、笔记和学习进度都会保留。</p>
+    modalContent('关联已有课件',`<p class="modal-description">将所选课件归入 ${esc(desk.current().course)}，保留原笔记与进度。</p>
       ${rows.length?`<form id="link-existing" data-desktop-form><label class="field"><span>课件</span><select name="id">
         ${rows.map(r=>`<option value="${esc(r.unit_id)}">${esc(r.course||'未归档')} / ${esc(title(r))}</option>`).join('')}</select></label>
         <div class="error-message" role="alert"></div><div class="modal-actions"><button type="button" data-action="close-modal" class="outline-button">取消</button>
-        <button type="submit" class="primary">更改课程标签</button></div></form>`:'<p class="muted">没有可关联的其他课件。</p>'}`);
+        <button type="submit" class="primary">关联课件</button></div></form>`:'<p class="muted">没有可关联的其他课件。</p>'}`);
     $('#link-existing')?.addEventListener('submit',async event=>{
       event.preventDefault();
       const form=event.currentTarget,button=$('button[type=submit]',form);button.disabled=true;

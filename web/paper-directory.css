@@ -79,8 +79,8 @@ body:has(#modal[open]) .paper-tree #sheet-picker{visibility:hidden}
 .paper-preview .paper-original iframe{width:100%;height:100%}
 .paper-preview .question-heading h2,.mock-question .question-heading h1{font-size:16px}
 .paper-rounds{margin-top:clamp(18px,5.5vh,68px)}
-.paper-rounds h2{font-size:13px;color:var(--sub);font-weight:450;border-bottom:1px solid var(--line);padding:12px 0}
-.paper-rounds button{display:flex;width:100%;align-items:center;gap:14px;padding:15px 4px;border-bottom:1px solid var(--hair);font-size:13px;color:var(--sub)}
+.paper-rounds h2{font-size:13px;color:var(--sub);font-weight:450;padding:10px 0 8px}
+.paper-rounds button{display:flex;width:calc(100% + 16px);margin-inline:-8px;align-items:center;gap:14px;padding:12px 8px;border-radius:8px;font-size:13px;color:var(--sub)}
 .paper-rounds button:hover{background:var(--hover)}
 .paper-rounds strong{font-weight:500;color:var(--ink);font-size:14px}
 .paper-rounds time,.paper-rounds small{font-size:12px;color:var(--muted)}
@@ -118,21 +118,24 @@ body:has(#modal[open]) .paper-tree #sheet-picker{visibility:hidden}
 .desk-body.view-mock>.mock-card{position:absolute;z-index:6;bottom:75px;left:22px;border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:0 8px 28px #0001;width:300px;max-height:calc(100% - 100px);padding:15px 17px;gap:14px}
 .mock-card .mock-numbers{min-height:0;overflow:auto}
 .mock-card .mock-numbers [aria-current]{box-shadow:none;border-color:#151515}
-.paper-quantity,.paper-quantity span,.compose-basis summary{display:flex;align-items:center;gap:9px;font-size:13px}
-.compose-setup{display:flex;align-items:flex-end;justify-content:space-between;gap:22px;margin:15px 0 22px}
+.compose-scope{font-size:12px;color:var(--muted);line-height:1.65;margin:0 0 12px;overflow-wrap:anywhere}
+.paper-quantity,.paper-quantity span{display:flex;align-items:center;gap:9px;font-size:13px}
+.compose-setup{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin:16px 0 10px;padding-top:16px;border-top:1px solid var(--line)}
 .compose-setup .field{flex:1;margin:0;min-width:0}
 .compose-setup .field :is(input,select){width:100%;min-width:0}
 .paper-quantity{flex-direction:column;align-items:flex-start;gap:6px;flex:none;font-size:13px}
 .paper-quantity>span{gap:4px;min-height:37px}
 .paper-quantity .icon-button{width:32px;height:32px}
-.basis-group{border-top:1px solid var(--hair);padding-block:4px}
-.basis-group>summary{display:flex;align-items:center;gap:8px;padding:11px 0;font-size:14px}
+.basis-group{padding-block:2px}
+.basis-group+.basis-group{border-top:1px solid var(--hair)}
+.basis-group>summary{display:flex;align-items:center;gap:8px;padding:10px 0;font-size:14px;font-weight:500}
 .basis-group>summary svg{width:15px;height:15px;color:var(--muted)}
 .basis-group[open]>summary svg{transform:rotate(90deg)}
-.basis-group>summary small{margin-left:auto;font-size:12px;color:var(--sub)}
-.basis-group>textarea{display:block;width:100%;margin-bottom:12px}
-[data-room-form=compose] .basis-group .choose-questions{margin:0 0 8px;border:0;padding:0 0 0 12px;max-height:190px}
-[data-room-form=compose] .compose-notice{margin:12px 0 0}
+.basis-group>summary small{margin-left:auto;font-size:12px;font-weight:400;color:var(--sub)}
+.basis-group>textarea{display:block;width:100%;margin-bottom:10px}
+[data-room-form=compose] .basis-group .choose-questions{margin:0 0 8px;border:0;padding:0 0 0 10px;max-height:190px}
+[data-room-form=compose] .compose-notice{margin:10px 0 0}
+[data-room-form=compose] .compose-notice:empty{display:none}
 @media(max-width:500px){
   .compose-setup{gap:10px}
   .paper-quantity>span{gap:1px}
@@ -143,9 +146,6 @@ body:has(#modal[open]) .paper-tree #sheet-picker{visibility:hidden}
 
 .paper-quantity input[type=number]{font-size:14px;width:42px;padding:5px;appearance:textfield;text-align:center}
 .paper-quantity input::-webkit-inner-spin-button{appearance:none}
-.compose-basis summary{color:var(--sub)}
-.compose-basis summary svg{width:14px}
-.compose-basis[open] svg{transform:rotate(90deg)}
 [data-room-form=compose] .paper-note{font-size:12px;margin:8px 0}
 
 

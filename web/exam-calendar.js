@@ -327,7 +327,7 @@
   };
   // This switcher belongs to the exam dialog. Keep the workspace and its
   // active document mounted, including any unsent input and the current timer.
-  const detailTabs=[['schedule','安排'],['assessment','考核'],['notices','通知']];
+  const detailTabs=[['schedule','时间地点'],['assessment','考纲要求'],['notices','老师提醒']];
   function details(exam,previous=null){
     modalContent(pathLabel(exam),info(exam));
     const dialog=modal.querySelector('.exam-info');
@@ -392,18 +392,65 @@
       ${[...originals].map(([quote,name],i)=>`<details class="exam-evidence" data-item="source-${i}"><summary>${icon('chevron-right')}${esc(name)} · 原文</summary><p>${esc(quote)}</p></details>`).join('')}
     </details>`;
   }
+  const TIP_PATTERN=/(?:计算器|calculator|身份证|学生证|证件|student\s*(?:id|card)|photo\s*id|\bID\b|开卷|闭卷|open[\s-]?book|closed[\s-]?book|cheat\s*sheet|formula\s*sheet|公式表|词典|dictionary|建议|recommend|suggest|focus\s+on|review|revise|revision|重点|复习|注意|提醒|记得|务必|请带|携带|允许|禁止|不得|不要|bring|allow(?:ed)?|permit(?:ted)?|prohibit(?:ed)?|forbid(?:den)?|must|reminder|tip|note\s+that|make\s+sure)/i;
+  function normalizeTipItems(value){
+    if(!value)return [];
+    const list=Array.isArray(value)?value:typeof value==='string'?value.split(/\r?\n+/):[];
+    return list.map(item=>{
+      if(typeof item==='string')return item;
+      if(item&&typeof item==='object')return item.text||item.tip||item.content||item.summary||'';
+      return '';
+    }).map(s=>String(s).replace(/^[\s•·\-*–—]+/,'').trim()).filter(Boolean);
+  }
+  function extractTeacherTips(exam,related=[]){
+    const tips=[],seen=new Set();
+    const push=raw=>{
+      const cleaned=String(raw||'').replace(/^[\s•·\-*–—]+/,'').replace(/^\d+[.)、]\s+/,'').replace(/\s+/g,' ').trim();
+      if(cleaned.length<4)return;
+      const clipped=cleaned.length>220?cleaned.slice(0,219).trimEnd()+'…':cleaned;
+      const key=clipped.toLowerCase();
+      if(seen.has(key))return;
+      seen.add(key);
+      tips.push(clipped);
+    };
+    for(const item of normalizeTipItems(exam.teacher_tips))push(item);
+    for(const notice of related){
+      for(const item of normalizeTipItems(notice.highlights))push(item);
+    }
+    if(tips.length)return tips.slice(0,8);
+    for(const notice of related){
+      const body=String(notice.body||'').slice(0,16000);
+      if(!body)continue;
+      const parts=body
+        .replace(/([。！？!?；;])/g,'$1\n')
+        .replace(/(\.)\s+(?=[A-Z0-9\u4e00-\u9fa5])/g,'$1\n')
+        .split(/\r?\n+/);
+      for(const part of parts){
+        const line=part.trim();
+        if(line.length<4||line.length>260)continue;
+        if(TIP_PATTERN.test(line))push(line);
+        if(tips.length>=8)return tips;
+      }
+    }
+    return tips;
+  }
   function noticeList(exam){
     const notices=sources('notice');
-    if(!notices.length)return '<p class="notice-empty">暂无老师通知</p>';
     const related=notices.filter(n=>n.exam_id===exam.id);
     const other=notices.filter(n=>n.exam_id!==exam.id);
+    const tips=extractTeacherTips(exam,related);
+    const tipsBlock=tips.length?`<div class="teacher-tips-card" role="region" aria-label="老师重点提醒与建议">
+      <div class="teacher-tips-head"><span>${icon('pin')}老师重点提醒与建议</span></div>
+      <ul class="teacher-tips-list">${tips.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>
+    </div>`:'';
+    if(!notices.length)return tipsBlock||'<p class="notice-empty">暂无老师通知</p>';
     const post=notice=>`<details class="teacher-post" data-item="post-${esc(notice.id)}">
       <summary><span><strong>${esc(notice.title)}</strong><small>${esc(postedAt(notice.updated))}</small></span>${icon('chevron-down')}</summary>
       ${notice.module?`<div class="notice-meta">${esc(notice.module)}</div>`:''}
       <p>${esc(notice.body||'正文尚未同步，请重新检查更新。')}</p>
       ${notice.body?`<button class="quiet-action" data-desk="evidence" data-id="${esc(notice.id)}">提取考试要求${icon('arrow-up-right')}</button>`:''}
     </details>`;
-    return related.map(post).join('')+(other.length?`<details class="other-notices" data-item="other">
+    return tipsBlock+related.map(post).join('')+(other.length?`<details class="other-notices" data-item="other">
       <summary>${icon('chevron-right')}本课程其他通知<span>${other.length}</span></summary>
       ${other.map(post).join('')}</details>`:'');
   }
@@ -412,6 +459,7 @@
       `<div><dt>${fields[k]}</dt><dd${exam[k]?'':' class="unset"'}>${esc(exam[k]||'待确认')}</dd></div>`).join('');
     const dateWithYear=value=>value.slice(0,4)+' 年 '+shortDay(value);
     const date=exam.date?(exam.date_end?dateWithYear(exam.date)+' – '+dateWithYear(exam.date_end):dateWithYear(exam.date)):'日期待定';
+    const hasTime=Boolean(exam.start||exam.end);
     const time=exam.start?[exam.start,exam.end].filter(Boolean).join(' – '):exam.end?'结束 '+exam.end:'时间待确认';
     const reminder=exam.reminders?.length?`<div class="reminder-row">
       <span>${icon('bell')}请核对考试安排与通知</span>
@@ -425,15 +473,35 @@
         <button class="quiet-action" data-desk="evidence" aria-label="导入通知或手册" title="导入通知或手册" hidden>${icon('file-input')}导入</button>
       </div>
       <section id="exam-panel-schedule" role="tabpanel" aria-labelledby="exam-tab-schedule" tabindex="0">
-        <div class="exam-when">
-          <h3>${esc(date)}</h3>
-          <div><strong>${esc(time)}</strong><span>${esc(exam.duration||'时长待确认')}</span>${exam.admission?`<span>${esc(exam.admission)} 入场</span>`:''}</div>
+        <div class="exam-schedule-stack">
+          <div class="exam-card exam-card-time" data-schedule-section="time">
+            <div class="exam-card-head"><span>${icon('clock')}考试时间</span></div>
+            <div class="exam-time-hero">
+              <h3 class="exam-time-date${exam.date?'':' is-unset'}">${esc(date)}</h3>
+              <p class="exam-time-range${hasTime?'':' is-unset'}">${esc(time)}</p>
+            </div>
+            ${exam.duration||exam.admission?`<dl class="exam-card-grid is-time-meta">
+              ${exam.duration?`<div class="exam-kv"><dt>考试时长</dt><dd>${esc(exam.duration)}</dd></div>`:''}
+              ${exam.admission?`<div class="exam-kv"><dt>入场时间</dt><dd>${esc(exam.admission)}</dd></div>`:''}
+            </dl>`:''}
+            ${exam.timing?`<div class="exam-card-note"><span class="exam-note-label">时间说明</span><p>${esc(exam.timing)}</p></div>`:''}
+          </div>
+          <div class="exam-card exam-card-place" data-schedule-section="place">
+            <div class="exam-card-head"><span>${icon('map-pin')}考场地点</span></div>
+            <div class="exam-place-primary">
+              <strong class="${exam.location?'':'unset'}">${esc(exam.location||'待确认')}</strong>
+            </div>
+            ${exam.seat||exam.area||exam.entrance?`<dl class="exam-card-grid is-place-meta">
+              ${exam.seat?`<div class="exam-kv"><dt>座位号</dt><dd>${esc(exam.seat)}</dd></div>`:''}
+              ${exam.area?`<div class="exam-kv"><dt>区域</dt><dd>${esc(exam.area)}</dd></div>`:''}
+              ${exam.entrance?`<div class="exam-kv"><dt>入口</dt><dd>${esc(exam.entrance)}</dd></div>`:''}
+            </dl>`:''}
+          </div>
         </div>
-        <dl class="exam-rows">${rows(['timing','location','seat','area','entrance'],['location'])}</dl>
         ${reminder}
       </section>
       <section id="exam-panel-assessment" role="tabpanel" aria-labelledby="exam-tab-assessment" tabindex="0" hidden>
-        <dl class="exam-rows">${rows(['scope','question_types','weight','scoring','requirements','instructions'],['scope','question_types'])}</dl>
+        <dl class="exam-rows exam-assess-rows">${rows(['scope','question_types','weight','scoring','requirements','instructions'],['scope','question_types'])}</dl>
         ${sourceDetails(exam)}
       </section>
       <section id="exam-panel-notices" role="tabpanel" aria-labelledby="exam-tab-notices" tabindex="0" hidden>${noticeList(exam)}</section>
@@ -441,5 +509,5 @@
         <button data-desk="check" class="quiet-action">${icon('refresh-cw')}检查更新</button></footer>
     </div>`;
   }
-  Object.assign(base,{home,agenda,details,edit,info,meter,targetLabel,navigate,dayMenu,monthDays,counts,onDate,tick,fields,postedAt,movePeriod,firstDay,timeSlots,titleFor,moveDate,weekMarkup});
+  Object.assign(base,{home,agenda,details,edit,info,extractTeacherTips,meter,targetLabel,navigate,dayMenu,monthDays,counts,onDate,tick,fields,postedAt,movePeriod,firstDay,timeSlots,titleFor,moveDate,weekMarkup});
 })(typeof window==='undefined'?null:window);

@@ -152,8 +152,9 @@ button.status-step:hover,.status-step.current{background:#f4f4f4;color:var(--ink
 .review-active .note-metadata{display:none}
 
 /* One lesson and its confirmed progress, within the current exam. */
-.lesson-directory .directory-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;margin:2px 5px 8px;padding:2px 0 10px}
-.lesson-directory .directory-filters select{width:100%;font-size:12px;padding:6px 4px;color:var(--sub)}
+.lesson-directory .directory-filters{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:2px 5px 8px;padding:2px 0 10px}
+.lesson-directory .directory-filters select{flex:1 1 calc(50% - 6px);min-width:0;font-size:12px;padding:6px 4px;color:var(--sub)}
+.lesson-directory .directory-filters .icon-button{flex:none}
 .lesson-directory .tree-scroll{padding:1px 0 25px}
 .side-directory .tree-folder>summary{color:var(--sub);font-weight:450;gap:7px;padding:8px 4px}
 .side-directory .tree-folder>summary svg{flex:none;transition:transform .12s;margin:0}
@@ -179,10 +180,11 @@ button.status-step:hover,.status-step.current{background:#f4f4f4;color:var(--ink
 .lesson-focus>header>div{flex:1;min-width:0}
 .lesson-focus>header span{display:block;color:var(--muted);font-size:13px;margin-bottom:9px}
 .lesson-focus>header h1{font-size:25px;overflow-wrap:anywhere}
-.lesson-focus>header .icon-button{align-self:flex-end}
-.lesson-focus .lesson-summary{font-size:15px;line-height:1.9;color:var(--sub);margin:22px 0 0}
-.lesson-outline{list-style:none;margin:32px 0 0;padding:0;border-top:1px solid var(--line)}
-.lesson-outline li{gap:20px;min-height:51px;border-bottom:1px solid var(--hair);padding:11px 0;font-size:14px;overflow-wrap:anywhere}
+.lesson-focus>header .icon-button,.lesson-focus>header .desk-menu{align-self:flex-end}
+.lesson-focus>header .desk-menu>summary{padding:0;justify-content:center}
+.lesson-focus .lesson-summary{font-size:15px;line-height:1.9;color:var(--sub);margin:20px 0 0}
+.lesson-outline{list-style:none;margin:28px 0 0;padding:12px 0 0;border-top:1px solid var(--line)}
+.lesson-outline li{gap:18px;min-height:40px;padding:8px 0;font-size:14px;overflow-wrap:anywhere}
 .lesson-outline span{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted)}
 .lesson-outline svg{margin-left:auto;width:16px;height:16px;color:var(--sub)}
 .lesson-focus footer{margin-top:36px;gap:18px}

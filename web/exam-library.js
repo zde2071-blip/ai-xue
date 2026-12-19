@@ -62,12 +62,14 @@
   }
   function goal(){
     const p=exam().progress.practice;
-    modalContent('练习目标',form('setGoal',`<p class="modal-description">首页的知识和练习各占一半。已复盘的不同题目按本场题量累计，反复重做同一题不重复计数。正确率单独记录。</p>
-      <label class="field"><span>如何计算这场考试的练习进度</span>
-       <select name="mode">${[['auto','自动计算'],['done','我已完成练习'],['skip','本场无需练习，只算知识']].map(([v,t])=>`<option value="${v}" ${p.mode===v?'selected':''}>${t}</option>`).join('')}</select></label>
-      <label class="field"><span>自动计算时的目标</span>
-        <input name="target" value="${esc(exam().practice_target)}" maxlength="300" placeholder="如 15 道选择题 + 1 篇作文、20 或整套"></label>
-      <p class="paper-note">留空时按考试信息中的题量计算。题量未知，完整做完并复盘一套即可。</p>`,'保存目标'));
+    modalContent('练习目标',form('setGoal',`
+      <label class="field"><span>计算方式</span>
+       <select name="mode">${[['auto','自动计算'],['done','已完成练习'],['skip','无需练习，只算知识']].map(([v,t])=>`<option value="${v}" ${p.mode===v?'selected':''}>${t}</option>`).join('')}</select></label>
+      <label class="field"><span>目标题量</span>
+        <input name="target" value="${esc(exam().practice_target)}" maxlength="300" placeholder="留空按考试题量，如 15 道选择 + 1 篇作文"></label>`,'保存'));
+    const f=$('[data-room-form=setGoal]',modal),els=f.elements;
+    const sync=()=>{els.target.closest('label').hidden=els.mode.value!=='auto';};
+    els.mode.onchange=sync;sync();
   }
   async function setGoal(_,data){
     const id=exam().id;
@@ -117,7 +119,7 @@
         <div class="choose-questions" hidden>${p.questions.map((q,i)=>`<label><input type="checkbox" name="qid" value="${esc(q.id)}"><b>Q${i+1}</b>${esc(kind(q))} ${esc(q.topic||'')}</label>`).join('')}</div>
         <label class="paper-ack"><input type="checkbox" name="timed" ${btn.dataset.mode==='timed'?'checked':''}>限时作答</label>
         <label class="field"><span>限时（分钟）</span><input type="number" name="minutes" min="1" max="600" required value="${Math.max(1,Math.min(600,Math.round(minutes)))}"></label>
-        <p class="modal-description">作答自动保存，交卷后再看答案与解析。计时练习退出后继续计时。</p>`,'开始作答'));
+        <p class="modal-description">交卷后显示答案与解析；计时练习退出后不暂停。</p>`,'开始作答'));
     const f=$('[data-room-form=begin]'),els=f.elements;
     function timing(){els.minutes.disabled=!els.timed.checked;els.minutes.closest('label').hidden=els.minutes.disabled;}
     els.timed.onchange=timing;timing();
@@ -162,18 +164,19 @@
     const scopePicker=target.length?`<label class="field"><span>练习范围</span><select name="section"><option value="">整卷 · ${progress.practice.total} 题</option>
       ${target.map(([k,v])=>`<option value="${k}">${labels[k]} · ${v} 题</option>`).join('')}</select></label>`:
       '<label class="field"><span>每套题量</span><input name="count" type="number" min="1" max="150" value="10" required></label>';
-    modalContent(extracting?'课堂习题组卷':'生成试卷',form('compose',
+    modalContent(extracting?'课堂习题组卷':'AI 生成新卷',form('compose',
       `<input type="hidden" name="action" value="${extracting?'classroom':'simulate'}">
-       <details class="compose-basis"><summary>${icon('chevron-right')}${esc(desk.pathLabel(exam()))} · ${esc(exam().question_types||'考试范围')}</summary><p class="paper-note">${esc(scope||'考试范围或题型待补充')}</p></details>
-       ${extracting?`<label class="field"><span>组卷方式</span><select name="split"><option value="one">合成一套</option><option value="each">每份课件各一套</option></select></label>`:
-       `<div class="compose-setup">${scopePicker}
+       ${scope?`<p class="compose-scope">${esc(scope)}</p>`:''}
+       ${extracting?`${group('material','选择课件',selectable,true)}
+       ${!selectable?'<p class="paper-note">请先在「学习」中添加含有原题的课件。</p>':''}
+       <label class="field"><span>组卷方式</span><select name="split"><option value="one">合成一套</option><option value="each">每份课件各一套</option></select></label>`:
+       `${group('reference','参考试卷',references,true)}
+        ${group('material','课程资料',selectable,!references)}
+        ${group('classroom','混入课堂原题',choices('classroom',classroom))}
+        <div class="compose-setup">${scopePicker}
         <div class="paper-quantity">套数<span>${button('lessSets','','minus','icon-button','aria-label="减少一套"')}<input type="number" name="quantity" value="1" min="1" max="10" required aria-label="生成套数">${button('moreSets','','plus','icon-button','aria-label="增加一套"')}</span></div></div>
-        ${group('reference','参考试卷',references,true)}
-        ${group('classroom','混入课堂原题',choices('classroom',classroom))}`}
-       ${group('material',extracting?'选择课件':'课程资料',selectable,extracting||!references)}
-       ${!selectable&&extracting?'<p class="paper-note">请先在「学习」中添加含有原题的课件。</p>':''}
-       ${!extracting?`<details class="basis-group"><summary>${icon('chevron-right')}练习重点</summary>
-         <textarea name="focus" aria-label="练习重点" maxlength="1500" rows="2" placeholder="如按老师的三道样题仿写，保留英文题干"></textarea></details>`:''}
+        <details class="basis-group"><summary>${icon('chevron-right')}补充要求</summary>
+          <textarea name="focus" aria-label="补充要求" maxlength="1500" rows="2" placeholder="选填，如保留英文题干、侧重某章节"></textarea></details>`}
        <p class="paper-note compose-notice"></p>`,extracting?'组卷':'生成练习'));
     const formNode=$('[data-room-form=compose]',modal);
     function update(){
@@ -192,8 +195,7 @@
         $('[data-room=moreSets]',formNode).disabled=count>=10;
       }
       const file=checked('[name=sample-file]')||formNode.querySelector('[name=material][data-original]:checked');
-      $('.compose-notice',formNode).textContent=(extracting?'只提取原题。':use?'按所选试卷仿题。':'未选参考卷，按考试要求练习。')+
-        (file?'提交时将发送所选原件全文，请确认有权使用。':'提交时才会发送所选内容。');
+      $('.compose-notice',formNode).textContent=file?(extracting?'将发送所选课件原件，仅提取原题。':'将发送所选原件全文，请确认有权使用。'):'';
     }
     formNode.addEventListener('input',update);update();
     root.DesktopSettings.requireAI(formNode);
@@ -251,8 +253,7 @@
     const row=material(btn.dataset.id);
     modalContent('识别原卷题目',form('extract',`<input type="hidden" name="id" value="${row.id}">
         <p class="paper-name">${esc(row.filename)}</p>
-        <p class="modal-description">确认后将这份原卷发给本机 AI。请确认你有权交给所选服务处理，也可以只在本机建立答题卡。</p>
-        <p class="small muted">未提供标准答案的题目会留给你自评。</p>`,'确认识别'));
+        <p class="modal-description">将原卷发给本机 AI 识别题目，请确认有权使用；无标准答案的题目交卷后自评。</p>`,'确认识别'));
     root.DesktopSettings.requireAI($('[data-room-form=extract]',modal));
   }
   async function extract(form,data){
@@ -271,10 +272,10 @@
     const targets=Object.entries(exam().progress?.practice?.targets||{});
     const prefill=targets.length&&targets.reduce((n,[,count])=>n+count,0)<=150;
     modalContent('建立原卷答题卡',form('createSheet',`<input type="hidden" name="id" value="${m.id}">
-      <p class="modal-description">对照左侧原卷，在右侧分题作答。原卷留在本机，交卷后自行核对答案。</p>
+      <p class="modal-description">对照原卷分题作答，原卷不上传 AI。</p>
       <label class="field"><span>试卷名称</span><input name="title" value="${esc(m.filename.replace(/\.\w+$/,''))}" maxlength="160" required></label>
       <div class="sheet-head"><strong>按原卷顺序设置</strong><span id="sheet-total" aria-live="polite"></span></div>
-      ${prefill?'<p class="paper-note">按本场题量预填，请核对原卷顺序、单选或多选和选项数。</p>':''}
+      ${prefill?'<p class="paper-note">已按本场题量预填，请核对顺序与选项数。</p>':''}
       <div id="sheet-parts"></div>
       ${button('addPart','添加一部分','plus','text-button')}
       <label class="paper-ack"><input type="checkbox" required>已确认这份原卷没有附带答案或解析</label>`,'建立答题卡'));

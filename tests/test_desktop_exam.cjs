@@ -134,10 +134,12 @@ test('exam details have local tabs without adding a fourth work area',()=>{
   const html=render('materials');
   assert.match(html,/<div class="exam-switch">[\s\S]*?data-desk="info"/);
   assert.doesNotMatch(html,/data-detail-tab=|exam-panel-/);
-  Object.assign(entry,{seat:'B14',weight:'60%',scope:'Lecture 1–6',requirements:'No books'});
+  Object.assign(entry,{end:'11:00',duration:'120 分钟',admission:'08:30',timing:'提前 30 分钟入场',
+    location:'FB 123',seat:'B14',area:'Zone A',entrance:'South Gate',
+    weight:'60%',scope:'Lecture 1–6',requirements:'No books'});
   desk.data.data.resources=[{id:'m',kind:'notice',course:entry.course,title:'Final reminder',body:'Bring your ID'}];
   const details=cal.info(entry);
-  assert.deepEqual([...details.matchAll(/role="tab"[^>]+>([^<]+)<\/button>/g)].map(m=>m[1]),['安排','考核','通知']);
+  assert.deepEqual([...details.matchAll(/role="tab"[^>]+>([^<]+)<\/button>/g)].map(m=>m[1]),['时间地点','考纲要求','老师提醒']);
   assert.equal((details.match(/aria-selected="true"/g)||[]).length,1);
   const panels=[...details.matchAll(/<section id="exam-panel-(\w+)"([^>]*)>([\s\S]*?)<\/section>/g)];
   assert.deepEqual(panels.map(p=>p[1]),['schedule','assessment','notices']);
@@ -146,7 +148,12 @@ test('exam details have local tabs without adding a fourth work area',()=>{
     assert.ok(details.includes('aria-controls="exam-panel-'+key+'"'));
     assert.ok(attrs.includes('aria-labelledby="exam-tab-'+key+'"'));
   }
-  assert.match(panels[0][3],/B14/);
+  const timeCard=panels[0][3].match(/data-schedule-section="time"[\s\S]*?(?=data-schedule-section="place")/)[0];
+  const placeCard=panels[0][3].match(/data-schedule-section="place"[\s\S]*$/)[0];
+  assert.match(timeCard,/09:00 – 11:00[\s\S]*120 分钟[\s\S]*08:30[\s\S]*提前 30 分钟入场/);
+  assert.doesNotMatch(timeCard,/FB 123|B14|Zone A|South Gate/);
+  assert.match(placeCard,/FB 123[\s\S]*B14[\s\S]*Zone A[\s\S]*South Gate/);
+  assert.doesNotMatch(placeCard,/120 分钟|提前 30 分钟入场/);
   assert.doesNotMatch(panels[0][3],/Lecture 1–6|60%|Final reminder/);
   assert.match(panels[1][3],/Lecture 1–6[\s\S]*60%[\s\S]*No books/);
   assert.doesNotMatch(panels[1][3],/B14|Final reminder/);
@@ -155,6 +162,30 @@ test('exam details have local tabs without adding a fourth work area',()=>{
   assert.doesNotMatch(details,/data-desk="(?:info|materials|papers|notebook)"/);
   desk.data.data.resources=[];
   assert.match(cal.info(entry),/暂无老师通知/);
+});
+
+test('teacher tips highlight structured tips first and fall back to local extraction for related notices',()=>{
+  const {cal,entry,desk,render}=fixture();
+  desk.data.data.resources=[
+    {id:'n-rel',exam_id:entry.id,kind:'notice',course:entry.course,title:'Exam tips',
+      body:'Welcome everyone.\n请务必携带学生证和无编程功能计算器。\nFocus on Lecture 3 to 6 for revision.\nFocus on Lecture 3 to 6 for revision.'},
+    {id:'n-other',exam_id:'other-exam',kind:'notice',course:entry.course,title:'Midterm note',
+      body:'Bring a red pen for midterm.'}
+  ];
+  render('materials');
+  const fallbackPanel=cal.info(entry).match(/<section id="exam-panel-notices"[^>]*>([\s\S]*?)<\/section>/)[1];
+  const tipsCard=fallbackPanel.match(/class="teacher-tips-card"[\s\S]*?<\/ul>\s*<\/div>/)[0];
+  assert.match(tipsCard,/老师重点提醒与建议/);
+  assert.match(tipsCard,/请务必携带学生证和无编程功能计算器/);
+  assert.equal((tipsCard.match(/Focus on Lecture 3 to 6 for revision\./g)||[]).length,1);
+  assert.doesNotMatch(tipsCard,/red pen/);
+  assert.ok(fallbackPanel.indexOf('teacher-tips-card')<fallbackPanel.indexOf('class="teacher-post"'));
+
+  entry.teacher_tips=['带官方非编程计算器','闭卷考试，禁止携带词典'];
+  const structuredPanel=cal.info(entry).match(/<section id="exam-panel-notices"[^>]*>([\s\S]*?)<\/section>/)[1];
+  const structuredCard=structuredPanel.match(/class="teacher-tips-card"[\s\S]*?<\/ul>\s*<\/div>/)[0];
+  assert.match(structuredCard,/带官方非编程计算器[\s\S]*闭卷考试，禁止携带词典/);
+  assert.doesNotMatch(structuredCard,/Focus on Lecture 3 to 6/);
 });
 
 test('course library groups by week with quick filters, scoped to this exam, without either rail in an original',()=>{

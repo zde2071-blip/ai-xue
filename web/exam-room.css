@@ -3,7 +3,8 @@
 .paper-listing,.mock-question,.review-paper{overflow:auto;min-width:0}
 .paper-list-inner header,.mock-card header,.redo-timeline header,.saved-cause header{display:flex;align-items:center;gap:10px}
 .paper-list-inner>header,.paper-group>header{border-bottom:1px solid var(--line);padding-bottom:17px}
-.paper-row,.paper-source,.paper-history-row,.mistake-row{display:flex;gap:14px;align-items:center;padding:20px 0;border-bottom:1px solid var(--hair);width:100%;min-width:0}
+.paper-row,.paper-source,.paper-history-row,.mistake-row{display:flex;gap:14px;align-items:center;padding:16px 0;width:100%;min-width:0}
+.paper-row,.paper-source{border-bottom:1px solid var(--hair)}
 .paper-mark,.question-number{display:grid;place-items:center;flex:none;color:#646464;background:#f4f4f4;border-radius:9px}
 .paper-mark{width:43px;height:46px}
 .paper-mark svg{width:21px;height:21px}

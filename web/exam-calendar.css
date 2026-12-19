@@ -88,7 +88,7 @@
 #exam-form details{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
 #exam-form summary{color:var(--sub)}
 /* Only the selected panel scrolls. Switching tabs keeps the title and controls still. */
-#modal:has(.exam-info){width:586px;height:min(480px,calc(100dvh - 46px));overflow:hidden}
+#modal:has(.exam-info){width:600px;height:min(520px,calc(100dvh - 46px));overflow:hidden}
 #modal:has(.exam-info) .modal-head{padding:20px 20px 0 26px;min-width:0}
 #modal:has(.exam-info) .modal-head h2{overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.45}
 #modal:has(.exam-info) .modal-body{padding:0;display:flex;flex:1;overflow:hidden}
@@ -106,23 +106,48 @@
 .exam-detail-bar>.quiet-action,.exam-bottom>:last-child{margin-right:-9px}
 .exam-bottom>:first-child{margin-left:-9px}
 .exam-bottom{border-top:1px solid var(--line);height:57px}
-.exam-info [role=tabpanel]{padding:20px var(--gutter);flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;overflow-wrap:anywhere}
+.exam-info [role=tabpanel]{padding:18px var(--gutter) 20px;flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;overflow-wrap:anywhere}
 .exam-info [role=tabpanel]:focus-visible{outline-offset:-3px}
-.exam-when{padding-bottom:18px;border-bottom:1px solid var(--line);margin-bottom:17px}
-.exam-when h3{font-size:21px;line-height:1.5}
-.exam-when>div{display:flex;align-items:baseline;gap:5px 12px;flex-wrap:wrap;margin-top:5px;font-variant-numeric:tabular-nums}
-.exam-when strong{font-size:16px;font-weight:500}
-.exam-when span{font-size:13px;color:var(--sub);line-height:1.1;padding-left:12px;border-left:1px solid #ddd}
+.exam-schedule-stack{display:flex;flex-direction:column;gap:13px}
+.exam-card{background:#fafafa;border:1px solid var(--line);border-radius:12px;padding:15px 18px}
+.exam-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.exam-card-head span{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500;letter-spacing:.03em;color:var(--muted)}
+.exam-card-head svg{width:13.5px;height:13.5px;color:#888}
+.exam-time-hero{display:flex;align-items:baseline;justify-content:space-between;gap:6px 16px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.exam-time-date{font-size:19px;font-weight:600;line-height:1.35;letter-spacing:-.02em;color:var(--ink)}
+.exam-time-range{font-size:16px;font-weight:600;line-height:1.4;letter-spacing:-.01em;color:var(--ink)}
+.exam-time-date.is-unset,.exam-time-range.is-unset{font-weight:400;color:var(--muted)}
+.exam-time-range.is-unset{font-size:13.5px}
+.exam-card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px 16px;margin-top:13px;padding-top:12px;border-top:1px solid var(--hair);font-variant-numeric:tabular-nums}
+.exam-kv{display:flex;flex-direction:column;gap:3px;min-width:0}
+.exam-kv dt,.exam-note-label{font-size:12px;color:var(--muted);line-height:1.4}
+.exam-kv dd{font-size:14px;font-weight:500;color:var(--ink);line-height:1.5;overflow-wrap:anywhere}
+.exam-kv dd.unset,.exam-place-primary .unset{font-weight:400;color:#9a9a9a}
+.exam-place-primary{display:flex;flex-direction:column;gap:4px}
+.exam-place-primary strong{font-size:16px;font-weight:600;line-height:1.45;color:var(--ink);overflow-wrap:anywhere}
+.exam-place-primary strong.unset{font-size:14px;font-weight:400}
+.exam-card-note{margin-top:12px;padding-top:11px;border-top:1px solid var(--hair);display:flex;flex-direction:column;gap:3px}
+.exam-card-note p{font-size:13px;color:var(--sub);line-height:1.65;white-space:pre-wrap}
 .exam-rows{display:grid;gap:12px}
-.exam-rows>div{display:grid;grid-template-columns:106px minmax(0,1fr);gap:12px;line-height:1.75}
+.exam-rows>div{display:grid;grid-template-columns:104px minmax(0,1fr);gap:12px;line-height:1.75}
 .exam-rows dt{font-size:13px;color:var(--muted)}
 .exam-rows dd{white-space:pre-wrap}
+.exam-assess-rows{gap:14px}
+.exam-assess-rows dt{font-size:12.5px;padding-top:1px}
+.exam-assess-rows dd{font-size:14px;color:var(--ink)}
 .exam-rows .unset,.notice-empty{color:var(--muted)}
 .reminder-row,.reminder-row span{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--sub)}
-.reminder-row{background:#f7f7f7;margin-top:20px;justify-content:space-between;border-radius:7px;padding:5px 5px 5px 12px}
+.reminder-row{background:#f7f7f7;margin-top:16px;justify-content:space-between;border-radius:8px;padding:5px 5px 5px 12px}
 .reminder-row svg{width:15px;height:15px;flex:none}
 .reminder-row .quiet-action{white-space:nowrap;font-weight:500;color:var(--ink)}
 #exam-panel-notices{padding-top:0}
+.teacher-tips-card{margin:16px 0 8px;padding:14px 16px;border-radius:10px;background:#fafafa;border:1px solid var(--line)}
+.teacher-tips-head{display:flex;align-items:center;gap:8px}
+.teacher-tips-head span{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--ink)}
+.teacher-tips-head svg{width:14px;height:14px;color:var(--sub)}
+.teacher-tips-list{margin:10px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:7px}
+.teacher-tips-list li{position:relative;padding-left:13px;font-size:13.5px;line-height:1.65;color:var(--ink);overflow-wrap:anywhere}
+.teacher-tips-list li::before{content:"";position:absolute;left:1px;top:9px;width:4px;height:4px;border-radius:50%;background:var(--sub)}
 .notice-empty{text-align:center;margin-top:76px}
 .teacher-post{padding:16px 0}
 .teacher-post+.teacher-post{border-top:1px solid var(--line)}

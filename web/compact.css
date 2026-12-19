@@ -95,15 +95,17 @@
   .exam-month-grid .day-exams .exam-meter{max-width:none;gap:10px}
   .exam-month-grid .day-more{position:relative;inset:auto;order:2;padding:8px}
   .exam-month-grid:not(:has(.day-exam)) .period-empty{display:block;text-align:center;padding:55px 0 0;color:var(--muted)}
-  #modal:has(.exam-info){height:min(510px,calc(100dvh - 24px))}
+  #modal:has(.exam-info){height:min(540px,calc(100dvh - 24px))}
   #modal:has(.exam-info) .modal-head{padding:14px 12px 0 18px}
   .exam-info{--gutter:18px}
   .exam-detail-bar{margin-top:6px}
-  .exam-detail-bar [role=tablist]{gap:15px}
-  .exam-rows>div{grid-template-columns:75px minmax(0,1fr);gap:9px}
-  .exam-when h3{font-size:18px}
-  .exam-when>div{column-gap:8px}
-  .exam-when span{padding-left:8px}
+  .exam-detail-bar [role=tablist]{gap:16px}
+  .exam-card{padding:13px 14px;border-radius:11px}
+  .exam-time-date{font-size:17px}
+  .exam-time-range{font-size:15px}
+  .exam-place-primary strong{font-size:15px}
+  .exam-rows>div{grid-template-columns:76px minmax(0,1fr);gap:9px}
+  .teacher-tips-card{margin:14px 0 6px;padding:12px 14px}
   .exam-bottom{height:51px}
   .desk-tools .note-kind{max-width:122px}
   .desk-tools .note-kind select{max-width:90px}
@@ -157,4 +159,8 @@
   .desk-nav .exam-switch [data-desk=info]{padding-inline:3px}
   .desk-body .mock-bottom .question-steps{gap:2px}
   .mock-bottom .quiet-action{padding-inline:6px}
+  .exam-detail-bar [role=tablist]{gap:12px}
+  .exam-detail-bar [role=tab]{font-size:13px}
+  .exam-time-hero{flex-direction:column;gap:3px}
+  .exam-card-grid.is-place-meta{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
