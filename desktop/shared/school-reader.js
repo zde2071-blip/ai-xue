@@ -762,34 +762,69 @@ function readSchool(job){
   }
   function plugin(raw,base){
     const url=site(raw,base);
-    if(!url||!/^\/pluginfile\.php(?:\/|$)/.test(url.pathname))return null;
-    const path=url.pathname==='/pluginfile.php'?url.searchParams.get('file'):url.pathname.slice('/pluginfile.php'.length);
-    if(!path||!/^\/\d+\/mod_(resource|folder)\/content\/.+$/.test(path))return null;
+    if(!url)return null;
+    if(!/^\/(?:(?:webservice\/)?pluginfile|tokenpluginfile)\.php(?:\/|$)/.test(url.pathname))return null;
+    const path=url.pathname.endsWith('.php')?url.searchParams.get('file'):url.pathname;
+    if(!path||!/\/(?:\d+\/)?mod_(?:resource|folder)\/content\/.+/.test(path))return null;
     for(const key of [...url.searchParams.keys()])
-      if(key!=='file'||url.pathname!=='/pluginfile.php')url.searchParams.delete(key);
+      if(key!=='file'||!url.pathname.endsWith('.php'))url.searchParams.delete(key);
     url.hash='';return url.href;
   }
-  function pluginFilename(raw){
+  function dispositionFilename(header){
+    if(!header)return '';
+    const utf8=/filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\r\n]+)/i.exec(header);
+    if(utf8){try{return decodeURIComponent(utf8[1].trim().replace(/^["']|["']$/g,''));}catch{}}
+    const plain=/filename\s*=\s*(?:"([^"]+)"|'([^']+)'|([^;\r\n]+))/i.exec(header);
+    return (plain?.[1]||plain?.[2]||plain?.[3]||'').trim();
+  }
+  function pluginFilename(raw,res){
+    const fromHeader=res?dispositionFilename(res.headers?.get?.('content-disposition')): '';
+    if(fromHeader)return fromHeader.split('/').pop();
     const url=new URL(raw);
-    return url.pathname==='/pluginfile.php'?url.searchParams.get('file').split('/').pop():
-      decodeURIComponent(url.pathname.split('/').pop());
+    const name=url.pathname.endsWith('.php')?(url.searchParams.get('file')||'').split('/').pop():
+      decodeURIComponent(url.pathname.split('/').pop()||'');
+    if(name&&/\.[a-z0-9]{2,5}$/i.test(name))return name;
+    const ct=(res?.headers?.get?.('content-type')||'').toLowerCase();
+    if(ct.includes('pdf'))return 'document.pdf';
+    if(ct.includes('presentationml')||ct.includes('powerpoint'))return 'slides.pptx';
+    if(ct.includes('wordprocessingml')||ct.includes('msword'))return 'document.docx';
+    return name;
   }
   async function material(){
     const url=site(job.url);
     if(!url||!/^\/mod\/(resource|folder)\/view\.php$/.test(url.pathname)||!number(url.searchParams.get('id')))throw Error();
-    const response=await get(url,{redirect:'follow'});
+    const isResource=url.pathname==='/mod/resource/view.php';
+    let response=await get(url,{redirect:'follow'});
     const max=15*1024*1024;
     const candidates=[],files=[];let used=0,partial=false,issue='NO_FILES';
-    if(/(?:text\/html|application\/xhtml\+xml)/i.test(response.headers.get('content-type')||'')){
-      if(!/^\/mod\/(resource|folder)\/view\.php$/.test(new URL(response.url).pathname))throw Error('FILE_ROUTE');
+    const isHtml=res=>/(?:text\/html|application\/xhtml\+xml)/i.test(res.headers.get('content-type')||'');
+    if(isHtml(response)){
       const doc=await dom(response);
       const seen=new Set();
       for(const node of all(doc,'a[href],iframe[src],object[data],embed[src]')){
-        const link=plugin(node.getAttribute('href')||node.getAttribute('src')||node.getAttribute('data'),pageURLs.get(doc));
+        const rawLink=node.getAttribute('href')||node.getAttribute('src')||node.getAttribute('data');
+        const link=plugin(rawLink,pageURLs.get(doc));
         if(link&&!seen.has(link)){
           seen.add(link);
           try{if(!mediaFile.test(pluginFilename(link)))candidates.push(link);}
           catch{partial=true;}
+        }
+      }
+      if(!candidates.length&&isResource){
+        const direct=new URL(url.href);
+        direct.searchParams.set('redirect','1');
+        const retry=await get(direct,{redirect:'follow'});
+        if(!isHtml(retry))candidates.push(retry);
+        else{
+          const retryDoc=await dom(retry);
+          for(const node of all(retryDoc,'a[href],iframe[src],object[data],embed[src]')){
+            const link=plugin(node.getAttribute('href')||node.getAttribute('src')||node.getAttribute('data'),pageURLs.get(retryDoc));
+            if(link&&!seen.has(link)){
+              seen.add(link);
+              try{if(!mediaFile.test(pluginFilename(link)))candidates.push(link);}
+              catch{partial=true;}
+            }
+          }
         }
       }
     }else candidates.push(response);
@@ -797,9 +832,9 @@ function readSchool(job){
       if(files.length>=100){partial=true;break;}
       try{
         const res=typeof entry==='string'?await get(entry,{redirect:'follow'}):entry;
-        const safe=plugin(res.url);
-        if(!safe||/html/i.test(res.headers.get('content-type')||''))throw Error('FILE_ROUTE');
-        const filename=pluginFilename(safe);
+        const safe=plugin(res.url)||(!isHtml(res)&&site(res.url)&&/^\/mod\/(resource|folder)\/view\.php$/.test(new URL(res.url).pathname)?res.url:null);
+        if(!safe||isHtml(res))throw Error('FILE_ROUTE');
+        const filename=pluginFilename(safe,res);
         if(mediaFile.test(filename))continue;
         if(!documentFile.test(filename))throw Error('FILE_TYPE');
         const data=await bytes(res,max-used);if(!data.length)throw Error('NO_FILES');
