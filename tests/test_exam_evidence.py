@@ -173,9 +173,10 @@ class ExaminationSources(unittest.TestCase):
                 app.route_post('/api/schools/handbook',packet(text))
         sample=school()
         sample['lm']['courses'][0]['handbooks'][0]['id']=999
-        with self.assertRaises(app.Problem):
-            self.import_data(sample)
-        self.assertEqual(self.store.view()['exams'],[])
+        saved=self.import_data(sample)
+        self.assertEqual(saved['school_report']['lm']['rejected'],1)
+        self.assertEqual(saved['school_report']['lm']['handbook'],0)
+        self.assertEqual(len(saved['exams']),1)
 
     def test_ambiguous_dates_and_mixed_announcements(self):
         self.assertNotIn('date',facts.fields_for('Final exam 12/04/2027'))

@@ -2,11 +2,18 @@
 (function(root){
   'use strict';
   const replies={preferences:'preferences',forget:'forgot',retain:'preferences',connect:'result',etd:'result',fetch:'asset',open:'opened'};
-  const limits={launch:5000,loading:30000,login:180000,assist:180000,reading:90000,preferences:4500,forget:18000,retain:4500,open:600000};
+  const limits={launch:5000,loading:30000,login:180000,reading:95000,preferences:4500,forget:18000,retain:4500,open:600000};
   const failure={
     network:'学校页面无法加载，请检查网络或校园网连接后重试。',
     timeout:'学校页面响应超时，请检查网络或重新登录后重试。',
-    reader:'未能读取学校页面，请重新登录并打开对应的资料页。',
+    reader:'未能读取学校页面，请重新登录后重试。',
+    session:'学校会话已失效，请重新登录。',
+    unavailable:'学校暂时无法提供此资料。',
+    loop:'学校页面重复跳转，读取已结束。',
+    'no-files':'未找到可下载的文档。',
+    'file-route':'学校返回的链接不是受支持的课件原件。',
+    'file-type':'学校返回的文档格式暂不支持。',
+    'file-size':'课件超过 15 MB 的读取上限。',
     blocked:'登录跳转未获允许，请核对学校入口或更换网络后重试。',
     window:'学校窗口暂时不可用，请关闭原窗口后重试。'
   };
@@ -61,7 +68,7 @@
       if(event.type==='progress'){
         if(!['connect','etd','fetch','open'].includes(job.type))return;
         const key=event.step,phase=event.phase||'loading';
-        if(!['ebridge','lm','etd','asset','open','window'].includes(key)||!['login','assist','reading','loading'].includes(phase))return;
+        if(!['ebridge','lm','etd','asset','open','window'].includes(key)||!['login','reading','loading'].includes(phase))return;
         // Repeated callbacks or a redirect loop must never extend the same deadline indefinitely.
         const stage=key+'/'+phase;
         if(!job.seen.has(stage)){
@@ -75,7 +82,7 @@
       else if(event.type===replies[job.type])finish(job,null,event);
       else finish(job,Error('学校窗口返回了无法识别的结果，请重试。'));
     }
-    return {available,invoke,receive,cancel,skip:()=>control('skip'),release:()=>{cancel();control('release');},busy:()=>!!pending};
+    return {available,invoke,receive,cancel,release:()=>{cancel();control('release');},busy:()=>!!pending};
   }
   if(typeof module!=='undefined'&&module.exports)module.exports={create,limits};
   else root.SchoolBridge={create};

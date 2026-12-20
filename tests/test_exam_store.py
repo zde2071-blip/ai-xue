@@ -8,7 +8,7 @@ import server as app
 from exam_store import Exams, reminders
 from preparation import Preparation
 from school_discovery import XJTLU, catalog, discover
-from school_sync import HEADERS, parse_ebridge, parse_etd, parse_lm
+from school_sync import HEADERS, parse_ebridge, parse_lm
 
 
 def snapshot(day='2027-01-12', room='Lecture Hall'):
@@ -257,19 +257,28 @@ class ExamCases(unittest.TestCase):
                                  'fields':{'date':str(today+timedelta(days=11))}})
         self.assertEqual(moved['exams'][0]['reminders'], [14])
 
-    def test_parse_reordered_headers_and_reject_unexpected_input(self):
+    def test_reordered_headers_and_bad_school_records_preserve_valid_siblings(self):
         sample = snapshot()
         table = sample['ebridge']
         table['headers'].reverse()
         table['rows'][0].reverse()
         result, = parse_ebridge(table)
         self.assertEqual((result['date'], result['start'], result['admission']), ('2027-01-12', '09:00', '08:30'))
-        for run in (lambda: parse_ebridge({**table, 'headers': table['headers'][:-1]}),
-                    lambda: parse_lm({'courses': [], 'unexpected': True}),
-                    lambda: parse_lm({'courses': [{'shortname': 'MAT101', 'id': 'bad'}]}),
-                    lambda: parse_etd({'papers': [{'route': 'https://other.invalid/'}]})):
-            with self.assertRaises(app.Problem):
-                run()
+        sample['ebridge']['rows'].append(['missing columns'])
+        sample['lm']['courses'].append({'id': 8, 'shortname': 'Academic writing seminar'})
+        course = sample['lm']['courses'][0]
+        course['notices'][0]['body'] += '\nReset your password before attending online.'
+        course['notices'].extend([{'id': 9, 'title': 'Credentials', 'body': 'Set-Cookie: fixture=value'},
+                                  {'id': 10, 'title': 51, 'body': 'Malformed notice'}])
+        course['materials'].append({'id': 'broken', 'kind': 'folder', 'title': 'Broken item'})
+        sample['etd']['papers'].append({'route': 'https://other.invalid/'})
+        check = self.preview(sample)
+        report = check['school_report']
+        self.assertEqual(report['ebridge'], {'exams': 1, 'partial': True, 'rejected': 1})
+        self.assertEqual((report['lm']['courses'], report['lm']['notice'], report['lm']['rejected']), (1, 1, 4))
+        self.assertEqual(report['etd'], {'papers': 1, 'partial': True, 'rejected': 1})
+        self.assertIn('password before attending', next(change['after']['body'] for change in check['changes'] if change['kind']=='notice'))
+        self.assertTrue(self.merge(check)['check_partial'])
 
     def test_directory_and_public_discovery(self):
         for alias in ('西浦', '西交利物浦大学', 'xjtlu', 'xjtlu.edu.cn'):
@@ -381,8 +390,8 @@ class ExamCases(unittest.TestCase):
         self.assertTrue(partial['check_partial'])
         self.assertEqual([r['year'] for r in partial['resources'] if r['kind']=='paper'], ['2025'])
         self.assertFalse(self.merge(self.preview(snapshot()))['check_partial'])
-        with self.assertRaises(app.Problem):
-            parse_etd({'papers':[], 'partial':'no'})
+        bad = self.preview({'etd': {'papers': [], 'partial': 'no'}})
+        self.assertEqual(bad['school_report']['etd'], {'papers': 0, 'partial': True, 'rejected': 1})
 
     def test_link_validation_only_discovers_public_official_pages(self):
         from school_discovery import safe_link

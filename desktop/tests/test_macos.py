@@ -38,11 +38,12 @@ SITES = [
              <li role="tab"><a href="#manual">MANUAL LOGIN</a></li></ul>
          <div id="sso" role="tabpanel"><input type="button" value="XJTLU Account" onclick="location.assign('/university-login')"></div>
          <div id="manual" role="tabpanel" hidden><input type="password"><input type="submit"></div></form>''',
-     '/university-login': '<form id="login">Mock single sign-in</form><script>setTimeout(()=>location.assign("/student"),1600)</script>',
+     '/university-login': '<form id="login"><input type="password" aria-label="Mock single sign-in"></form>'
+                          '<script>setTimeout(()=>location.assign("/student"),1600)</script>',
      '/student': '<button type="button" onclick="document.querySelector(\'div\').innerHTML=\'&lt;a href=/exams&gt;My Examination Timetable&lt;/a&gt;\'">Examinations</button><div></div>',
      '/exams': '<table><tr>' + ''.join('<th>'+s+'</th>' for s in HEADERS) + '</tr><tr>'
               + ''.join('<td>'+s+'</td>' for s in EXAM) + '</tr></table>'},
-    {'/': '<form id="login"></form><a hidden href="/auth/saml2/login.php?hidden=1">SSO</a>'
+    {'/my': '<form id="login"></form><a hidden href="/auth/saml2/login.php?hidden=1">SSO</a>'
           '<a href="/auth/saml2/login.php">XJTLU Account</a>',
      '/auth/saml2/login.php': '<script>window.M={cfg:{sesskey:crypto.randomUUID()}}</script>',
      '/course/view.php': """
@@ -127,8 +128,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(b'Wrong sign-in link', 'text/plain', 400)
         if path in ('/auth/saml2/login.php','/index.html') and 'simulated_session=active' not in self.headers.get('Cookie',''):
             return self.reply(b'<form id="login">Verification needed</form>', 'text/html')
+        if path == '/my' and 'simulated_session=active' in self.headers.get('Cookie',''):
+            html = self.server.pages['/auth/saml2/login.php']
         if path=='/mod/resource/view.php' and query.get('id')==['16']:
-            html='<a href="/pluginfile.php/16/mod_resource/content/1/Guide.md">File</a>'
+            self.send_response(303)
+            self.send_header('Location','/pluginfile.php/16/mod_resource/content/1/Guide.md')
+            self.send_header('Content-Length','0')
+            self.end_headers()
+            return
         if path == '/mod/forum/view.php' and query.get('page') == ['1']:
             html = '<a href="/mod/forum/discuss.php?d=15">Instructions</a><a href="/mod/forum/view.php?id=13&amp;page=0">Previous</a>'
         if path == '/mod/forum/discuss.php' and query.get('d') == ['15']:
@@ -170,6 +177,9 @@ def run():
         env['AI_XUE_DATA_HOME'] = str(temp)
         if os.environ.get('AI_XUE_TEST_CAPTURE') == '1':
             env['AI_XUE_TEST_CAPTURE'] = '1'
+        school_only = os.environ.get('AI_XUE_SCHOOL_ONLY') == '1'
+        if school_only:
+            env['AI_XUE_SCHOOL_ONLY'] = '1'
         # All CLI probes and AI calls stay offline. A system CLI must never pick them up.
         for name in ('codex', 'claude', 'copilot'):
             shim = temp/name
@@ -189,7 +199,7 @@ def run():
         assert servers[0].routes.count('/university-login') >= 2
         assert '/never-submit' not in servers[0].routes
         assert set(servers[1].pages) <= set(servers[1].routes)
-        assert servers[1].routes.count('/auth/saml2/login.php') >= 2
+        assert servers[1].routes.count('/auth/saml2/login.php') >= 1
         assert servers[1].routes.count('/lib/ajax/service.php') >= 2
         assert servers[1].routes.count('/mod/forum/discuss.php') >= 4
         assert set(servers[2].routes) == {'/index.html','/lm-only-lookup'}
@@ -202,6 +212,9 @@ def run():
         assert len(papers)==3 and {r['year'] for r in papers}=={'2023','2024','2025'}
         assert all(r['course']=='MAT101' and r['access']=='personal' for r in papers)
         assert not list(vault.rglob('讲义.md'))
+        if school_only:
+            print('PASS isolated school sites, activity redirects, original files and no remote bridge')
+            return
         workspace, = json.loads((vault/'备考.json').read_text())['workspaces'].values()
         assert len({a['id'] for a in workspace['attempts']}) == 4
         assert [a['round'] for a in workspace['attempts']] == [1, None, None, 2]

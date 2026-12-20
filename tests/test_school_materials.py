@@ -159,6 +159,6 @@ class SchoolMaterials(unittest.TestCase):
         incoming['lm']['partial'] = True
         data = self.sync(incoming)
         self.assertEqual([row['course'] for row in data['exams']], ['MAT101'])
-        self.assertEqual(data['school_report']['ebridge'], {'exams': 1, 'partial': True})
+        self.assertEqual(data['school_report']['ebridge'], {'exams': 1, 'partial': True, 'rejected': 1})
         self.assertEqual(data['school_report']['etd']['papers'], 1)
         self.assertTrue(data['school_report']['lm']['partial'])

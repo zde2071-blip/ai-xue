@@ -7,10 +7,10 @@ function readSchool(job){
   const authenticationHosts=job.authenticationHosts;
   const isAuthentication=url=>url.protocol==='https:'&&!url.port&&
     !url.username&&!url.password&&authenticationHosts.includes(url.hostname);
-  if(authenticationHosts&&isAuthentication(new URL(location.href))){
+  if(job.authenticationProbe||authenticationHosts&&isAuthentication(new URL(location.href))){
     // An identity provider may briefly render an auto-submit form with hidden inputs.
     const prompt=[...document.querySelectorAll('input')].some(input=>{
-      if(!['text','email','password','tel','number'].includes(input.type)||
+      if(input.disabled||!['text','email','password','tel','number'].includes(input.type)||
          !input.getClientRects().length||input.closest('[hidden],[aria-hidden=true]')||
          window.getComputedStyle(input).visibility!=='visible'||
          input.checkVisibility?.({opacityProperty:true,visibilityProperty:true})===false)return false;
@@ -52,6 +52,8 @@ function readSchool(job){
   const all=(el,selector)=>[...el.querySelectorAll(selector)];
   const clean=(value,n=400)=>String(value||'').replace(/\s+/g,' ').trim().slice(0,n);
   const label=node=>clean(node?.innerText||node?.textContent);
+  const visible=el=>el&&!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&
+    el.getClientRects().length&&!el.closest('[hidden],[aria-hidden=true]');
   const exact=value=>clean(value).replace(/\s+/g,'').toLowerCase();
   const number=value=>/^[1-9]\d{0,11}$/.test(String(value));
   const code=value=>clean(value).toUpperCase().match(/^([A-Z]{2,8}\s*\d{2,4}(?:TC|[A-Z])?)(?![A-Z0-9])/)?.[1].replace(/\s/g,'');
@@ -81,14 +83,20 @@ function readSchool(job){
     // On e-Bridge "SSO LOGIN" is a tab. The actual navigation control is a
     // separate, non-submit button in its pane. The manual form stays untouched.
     if(job.step==='ebridge'){
+      const reentry=all(document,'a[href]').find(el=>visible(el)&&
+        /^\/urd\/sits\.urd\/run\/siw_lgn$/i.test(site(el.getAttribute('href'))?.pathname||''));
+      if(/automatic logout/i.test(document.title||'')&&onceClick(reentry,'ebridge:reentry'))return {state:'wait'};
+      const openID=document.querySelector('#OpenIDButton');
+      if(visible(openID)&&!openID.closest('form')?.querySelector('input[type=password],input[type=email],input[type=text]')&&
+        onceClick(openID,'ebridge:sso'))return {state:'wait'};
       const tabs=all(document,'[role=tab]').filter(el=>/^sso login$/i.test(label(el)||el.title));
       const available=all(document,'[role=tabpanel] input[type=button]').filter(el=>{
         const pane=el.closest('[role=tabpanel]');
         return el.getAttribute('value')==='XJTLU Account'&&!el.disabled&&el.getClientRects().length&&
           !pane.querySelector('input[type=password],input[type=email],input[type=text],input[autocomplete=one-time-code]');
       });
-      if(tabs.length===1&&available.length===1&&!state.sso&&(job.redirects||0)<9){
-        state.sso=Date.now();available[0].click();return {state:'wait'};
+      if(tabs.length===1&&available.length===1&&onceClick(available[0],'ebridge:sso')){
+        state.sso=Date.now();return {state:'wait'};
       }
       if(tabs.length===1&&!state.tab&&!state.sso&&(job.redirects||0)<9){
         state.tab=Date.now();
@@ -114,48 +122,59 @@ function readSchool(job){
       !el.disabled&&el.getClientRects().length&&!el.closest('form')&&loginLabel.test(label(el)));
     const entry=links.find(el=>el.getClientRects().length&&site(el.getAttribute('href'))?.pathname==='/auth/saml2/login.php')||
       (links.length+buttons.length===1?(links[0]||buttons[0]):null);
-    if(entry&&!state.sso&&(job.redirects||0)<9){
+    if(entry&&!state.sso&&onceClick(entry,'sso',{auth:true})){
       state.sso=Date.now();
-      entry.click();
       return {state:'wait'};
     }
     if(state.sso&&Date.now()-state.sso<2200)return {state:'wait'};
     if(prompt||entry){
-      if(!authenticationHosts)return {state:'login'};
-      const result=waiting();
-      return result.state==='unavailable'?{...result,reason:'session'}:result;
+      return waiting('session');
     }
     return null;
   }
-  function onceClick(el,key='visit'){
-    if(!el||state[key]||(job.redirects||0)>12)return false;
-    const href=el.getAttribute('href');
-    if(href&&!href.startsWith('javascript:')){
-      const url=site(href);
-      if(!url||(!href.startsWith('#')&&url.href===location.href))return false;
+  function onceClick(el,key,{auth=false}={}){
+    if(!visible(el))return false;
+    const persistKey='ai-xue.click.'+job.step;
+    if(!state.clicks){
+      state.clicks=new Set();
+      try{
+        const previous=JSON.parse(sessionStorage.getItem(persistKey));
+        if(previous?.request===job.request)state.clicks=new Set(previous.keys);
+      }catch{}
     }
-    state[key]=true;el.click();return true;
+    if(state.clicks.has(key))return false;
+    const href=el.getAttribute('href');
+    const scripted=href&&(job.step==='ebridge'?/^javascript:/i.test(href):/^javascript:\s*(?:void\(0\))?;?$/i.test(href));
+    if(href&&!scripted){
+      let url;
+      try{url=new URL(href,el.ownerDocument?.URL||location.href);}catch{return false;}
+      if(!site(url)&&!(auth&&authenticationHosts&&isAuthentication(url)))return false;
+      if(href!=='#'&&url.href===(el.ownerDocument?.URL||location.href))return false;
+    }
+    state.clicks.add(key);
+    try{sessionStorage.setItem(persistKey,JSON.stringify({request:job.request,keys:[...state.clicks]}));}catch{}
+    el.click();return true;
   }
-  function waiting(){
-    if(!state.waiting)state.waiting=Date.now();
-    return {state:Date.now()-state.waiting>12000
-      ? (['ebridge','etd'].includes(job.step)?'assist':'unavailable') : 'wait'};
+  function waiting(reason='unavailable'){
+    state.waiting??=Date.now();
+    return Date.now()-state.waiting>=12000?{state:'unavailable',reason}:{state:'wait'};
   }
-  const programName=/^program(?:me)? and module(?:s)?$/i;
+  const programName=/^(?:academic\s*[-–—:]\s*)?program(?:me)? and modules?$/i;
   const handbookName=/^(?:module handbook(?:\s*[-:：]\s*[A-Z]{2,8}\s*\d{2,4}(?:TC|[A-Z])?)?|[A-Z]{2,8}\s*\d{2,4}(?:TC|[A-Z])?\s*[-:：]?\s*module handbook)$/i;
   function bridgeExtras(doc, result, pageTitle=''){
-    const visible=node=>!node.closest('[hidden],[aria-hidden=true]')&&
-      (doc!==document&&!doc.defaultView||node.getClientRects().length);
-    const headings=all(doc,'h1,h2,h3,h4,caption,[aria-current=page]').filter(visible).map(label);
+    const shown=node=>!node.closest('[hidden],[aria-hidden=true]')&&
+      (!doc.defaultView||node.getClientRects().length);
+    const headings=all(doc,'h1,h2,h3,h4,caption,[aria-current=page]').filter(shown).map(label);
     const named=pattern=>pattern.test(pageTitle)||headings.some(value=>pattern.test(value));
     if(named(programName)){
-      for(const table of all(doc,'table').filter(visible)){
+      for(const table of all(doc,'table').filter(shown)){
         const lines=[...table.rows];
-        const header=lines.findIndex(row=>[...row.cells].some(cell=>exact(label(cell))==='modulecode'));
-        if(header<0||[...lines[header].cells].some(cell=>exact(label(cell))==='seatno.'))continue;
-        const col=[...lines[header].cells].findIndex(cell=>exact(label(cell))==='modulecode');
+        const moduleColumn=cell=>/^(?:module(?:code)?|coursecode|课程代码)$/.test(exact(label(cell)));
+        const header=lines.findIndex(row=>[...row.cells].some(moduleColumn));
+        if(header<0||[...lines[header].cells].some(cell=>/^seat/.test(exact(label(cell)))))continue;
+        const col=[...lines[header].cells].findIndex(moduleColumn);
         for(const row of lines.slice(header+1)){
-          if(!visible(row)||!row.cells[col])continue;
+          if(!shown(row)||!row.cells[col])continue;
           const module=code(label(row.cells[col]));
           if(module&&result.modules.size<100)result.modules.add(module);
         }
@@ -163,47 +182,63 @@ function readSchool(job){
     }
     if(!named(handbookName))return;
     const area=doc.querySelector('main,[role=main],#content');
-    if(!area||!visible(area)||area.querySelector('input[type=password],input[autocomplete=one-time-code]'))return;
+    if(!area||!shown(area)||area.querySelector('input[type=password],input[autocomplete=one-time-code]'))return;
     const copy=area.cloneNode(true);
     all(copy,'script,style,form,iframe,nav,[hidden],[aria-hidden=true]').forEach(node=>node.remove());
     all(copy,'br,p,li,tr,h1,h2,h3,h4').forEach(node=>node.append('\n'));
     all(copy,'th,td').forEach(node=>node.append('  '));
-    const content=(area.innerText||copy.textContent).trim().slice(0,16000);
-    if(/\b(?:sesskey|password|cookie|access.token|authorization|bearer)\b\s*[:= ]/i.test(content))return;
+    const content=copy.textContent.trim().slice(0,16000);
     const module=code(content.match(/\bmodule code\s*[:：]?\s*([A-Z]{2,8}\s*\d{2,4}(?:TC|[A-Z])?)\b/i)?.[1]||
       [pageTitle,...headings].find(value=>handbookName.test(value)&&/\d/.test(value))?.replace(/^module handbook\s*[-:：]\s*/i,''));
     if(module&&result.handbooks.size<8)result.handbooks.set(module,{course:module,text:content});
   }
-  function bridgeResult(docs,table){
+  function bridgeResult(docs,table,reason){
     const extras=state.extras??={modules:new Set(),handbooks:new Map()};
     const finish=()=>({...table,...(extras.modules.size?{modules:[...extras.modules]}:{}),
       ...(extras.handbooks.size?{handbooks:[...extras.handbooks.values()]}:{})});
+    const collect=(doc,links)=>{
+      for(const link of all(doc,'a[href]')){
+        const title=clean(link.getAttribute('aria-label')||label(link));
+        const academic=/^academic$/i.test(title)&&!!link.closest('[role=menubar]');
+        if(!academic&&!programName.test(title)&&!handbookName.test(title))continue;
+        const href=link.getAttribute('href');
+        const base=pageURLs.get(doc)||doc.URL||location.href;
+        const url=site(href,base);
+        if(url&&href&&!href.startsWith('#')&&url.href!==base&&!url.hash&&
+          /^\/urd\/sits\.urd\/run\/siw_(?:portal\.url|[\w.-]*m(?:od|hb)[\w.-]*)$/i.test(url.pathname))
+          links.set(url.href,title);
+      }
+    };
     const links=new Map();
     for(const doc of docs){
       bridgeExtras(doc,extras);
-      for(const link of all(doc,'a[href]')){
-        const title=label(link);
-        if(!link.getClientRects().length||(!programName.test(title)&&!handbookName.test(title)))continue;
-        const href=link.getAttribute('href');
-        const url=site(href,doc.URL);
-        if(url&&href&&!href.startsWith('#')&&url.href!==doc.URL&&!url.hash&&
-          !/login|logout|signout|download|delete|submit|password|token|session|\bsid\b/i.test(url.pathname+url.search))
-          links.set(url.href,title);
-      }
+      collect(doc,links);
     }
-    if(links.size&&!state.bridgeLookup){
-      state.bridgeLookup=Promise.all([...links].slice(0,8).map(async ([url,title])=>{
-        try{bridgeExtras(await dom(await get(url,{redirect:'error'},4000)),extras,title);}catch{}
-      }));
+    if(!table&&!reason)return;
+    if(table)state.bridgeTable=table;
+    if(reason)state.learningError=reason;
+    if(!links.size){
+      if(!table&&!extras.modules.size&&!extras.handbooks.size)return {state:'unavailable',reason};
+      return {state:'done',data:finish(),...(reason?{reason}:{})};
     }
-    if(!table)return;
-    state.bridgeTable=table;
-    if(!state.bridgeLookup)return {state:'done',data:finish()};
     return start(async()=>{
-      let timer;
-      try{await Promise.race([state.bridgeLookup,new Promise(resolve=>{timer=setTimeout(resolve,4500);})]);}
-      finally{clearTimeout(timer);}
-      return finish();
+      const visited=new Set();
+      for(let depth=0;depth<3&&links.size&&visited.size<12;depth++){
+        const current=[...links].filter(([url])=>!visited.has(url)).slice(0,12-visited.size);
+        links.clear();
+        await Promise.all(current.map(async ([url,title])=>{
+          visited.add(url);
+          try{
+            const doc=await dom(await get(url,{redirect:'error'},2500));
+            bridgeExtras(doc,extras,title);
+            collect(doc,links);
+          }catch{
+            if(!state.learningError)state.learningError='bridge-extras';
+          }
+        }));
+      }
+      if(!table&&!extras.modules.size&&!extras.handbooks.size)throw Error('NO_EXAM');
+      return {...finish(),...(state.learningError?{partial:true}:{})};
     });
   }
   function exams(){
@@ -214,8 +249,8 @@ function readSchool(job){
       'date examdate examinationdate 日期 考试日期','day weekday 星期',
       'admission admissiontime examadmissiontime 入场 入场时间',
       'starttime examstarttime examinationstarttime 开始时间 考试开始时间 开考时间',
-      'duration examduration examinationduration 时长 考试时长',
-      'examroomcampus examinationroomcampus examroom examinationroom examvenue venue room 考场 考试地点',
+      'duration examduration examinationduration durationhours durationhrs durationminutes durationmins 时长 考试时长',
+      'examroomcampus examinationroomcampus examroom examinationroom examvenue examinationvenue venue room 考场 考试地点',
       'seatno seatnumber seat 座位号 座位编号','area examarea 区域 考试区域',
       'entrance entrancegate 入口 入场入口','endtime examendtime examinationendtime 结束时间 考试结束时间'
     ].map(value=>value.split(' '));
@@ -236,6 +271,8 @@ function readSchool(job){
       try{if(frame.contentDocument&&frame.contentWindow.location.origin===location.origin)docs.push(frame.contentDocument);}catch{}
     }
     let fallback;
+    const timetable={headers:fields,rows:[]};
+    let foundTable=false;
     for(const doc of docs){
       const headings=all(doc,'h1,h2,h3,h4,caption,[aria-current=page]').map(label);
       const examPage=headings.some(title=>/exam(?:ination)? timetable|考试时间表|考试安排/i.test(title));
@@ -253,7 +290,7 @@ function readSchool(job){
         const rows=[];
         let partial=false,explicitEmpty=false;
         for(const tr of lines.slice(index+1)){
-          if(!label(tr)||tr.closest('tfoot'))continue;
+          if(!visible(tr)||!label(tr)||tr.closest('tfoot'))continue;
           if(tr.cells.length===1&&empty(label(tr))){explicitEmpty=true;continue;}
           if(tr.cells.length===1&&/^(?:no (?:results|records|data)|暂无数据)[.!。]?$/i.test(label(tr))){
             explicitEmpty=true;continue;
@@ -263,6 +300,11 @@ function readSchool(job){
           if(aliases[0].includes(header(module)))continue;
           if(!code(module)){partial=true;continue;}
           const values=columns.slice(0,fields.length).map(col=>clean(label(tr.cells[col]),250));
+          if(/^\d+(?:\.\d+)?$/.test(values[6])){
+            const durationHeader=header(label(lines[index].cells[columns[6]]));
+            if(/hours|hrs/.test(durationHeader))values[6]+=' hours';
+            if(/minutes|mins/.test(durationHeader))values[6]+=' min';
+          }
           if(!values[6]){
             const start=minutes(values[5]),end=minutes(label(tr.cells[columns[11]]));
             if(start!==null&&end!==null&&end!==start)values[6]=((end-start+1440)%1440)+' min';
@@ -271,34 +313,56 @@ function readSchool(job){
         }
         if(!rows.length&&!explicitEmpty&&!empty(label(table)))continue;
         const data={headers:fields,rows,...(partial||columns[2]<0&&rows.length?{partial:true}:{})};
-        if(columns[2]>=0||examPage)return bridgeResult(docs,data);
-        fallback??=data;
+        if(examPage||columns[8]>=0||columns[7]>=0){
+          foundTable=true;
+          timetable.rows.push(...rows.slice(0,300-timetable.rows.length));
+          if(data.partial||timetable.rows.length>=300)timetable.partial=true;
+          continue;
+        }
+        if(!enrollment&&(columns[2]>=0||!rows.length))fallback??=data;
       }
-      if(!fallback&&(examPage||docs.length===1)&&all(doc,'p,[role=status],.alert,.message,h1,h2,h3,h4')
+      if(!fallback&&examPage&&all(doc,'p,[role=status],.alert,.message,h1,h2,h3,h4')
         .some(el=>el.getClientRects().length&&empty(label(el))))fallback={headers:fields,rows:[]};
     }
+    if(foundTable)return bridgeResult(docs,timetable);
     if(fallback&&!fallback.rows.length)return bridgeResult(docs,fallback);
-    const controls=docs.flatMap(doc=>all(doc,'a, button, [role=link], [role=button], [role=menuitem],.panel-title,.accordion-toggle,.nav-link'));
-    const simplified=el=>label(el).replace(/^[^\p{L}]+|[^\p{L}]+$/gu,'').replace(/\s+/g,' ').trim();
+    const controls=docs.flatMap(doc=>all(doc,'a, button, [role=link], [role=button], [role=menuitem],.panel-title,.accordion-toggle,.nav-link')).filter(visible);
+    const simplified=el=>clean(el.getAttribute('aria-label')||label(el)).replace(/^[^\p{L}]+|[^\p{L}]+$/gu,'');
     const item=controls.find(x=>/^(?:my )?(?:exam(?:ination)? timetable|考试时间表|我的考试安排)$/i.test(simplified(x)));
-    if(item){
+    if(item&&onceClick(item,'exam:timetable')){
       bridgeResult(docs);
-      onceClick(item);
-      return waiting();
+      return waiting('no-exam');
+    }
+    const menuTimetable=docs.flatMap(doc=>all(doc,'[role=menubar] a[role=menuitem][href]'))
+      .find(x=>visible(x)&&/^(?:timetables?|时间表|時間表)$/i.test(simplified(x)));
+    if(menuTimetable){
+      bridgeResult(docs);
+      const dest=site(menuTimetable.getAttribute('href'),menuTimetable.ownerDocument?.URL);
+      if(dest&&/^\/urd\/sits\.urd\/run\/siw_portal\.url$/i.test(dest.pathname)&&
+        onceClick(menuTimetable,'menubar:timetables'))return waiting('no-exam');
+    }
+    const expand=document.getElementById?.('sv-sidebar-expand');
+    if(expand&&expand.getAttribute('aria-expanded')==='false'){
+      bridgeResult(docs);
+      if(onceClick(expand,'sidebar:expand'))return waiting('no-exam');
     }
     if(fallback)return bridgeResult(docs,fallback);
     bridgeResult(docs);
     for(const pattern of [/^(?:exams?(?: and results)?|examinations?(?: and assessments?)?|assessments?|考试安排|考试)$/i,
+                         /^(?:timetables?|时间表|時間表)$/i,
                          /^(?:students?(?: home| portal| services)?|my (?:study|studies)|academic (?:services|records)|学生服务)$/i]){
       const parent=controls.find(el=>pattern.test(simplified(el))&&el.getAttribute('aria-expanded')!=='true');
       if(parent&&onceClick(parent,'parent:'+simplified(parent)))break;
     }
-    return waiting();
+    const wait=waiting('no-exam');
+    return wait.state==='unavailable'?bridgeResult(docs,undefined,wait.reason):wait;
   }
   const deadlines=new WeakMap();
   function readReason(error){
-    return error?.message==='SESSION_EXPIRED'?'session':
-      error?.message==='REQUEST_TIMEOUT'?'timeout':'unavailable';
+    return {
+      SESSION_EXPIRED:'session',REQUEST_TIMEOUT:'timeout',NO_EXAM:'no-exam',
+      NO_FILES:'no-files',FILE_ROUTE:'file-route',FILE_TYPE:'file-type',FILE_SIZE:'file-size'
+    }[error?.message]||'unavailable';
   }
   function learningFailure(error,row){
     row.partial=true;
@@ -312,11 +376,14 @@ function readSchool(job){
     const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),timeout);
     const deadline=Date.now()+timeout;
     try{
-      // File activities can redirect to the same-origin pluginfile download.
-      const redirect=job.step==='lm'?'manual':options.redirect||'follow';
+      // Moodle AJAX calls must not follow an SSO redirect. File activities may
+      // redirect inside Core from their activity page to pluginfile.php.
+      const redirect=options.redirect||(job.step==='lm'&&!options.method?'follow':'manual');
       const res=await fetch(url,{...options,redirect,credentials:'same-origin',mode:'same-origin',cache:'no-store',signal:ctl.signal});
-      if(res.type==='opaqueredirect'||res.status===401||res.status===403)throw Error('SESSION_EXPIRED');
-      if(!res.ok||!site(res.url||url.href))throw Error('PAGE_UNAVAILABLE');
+      const final=site(res.url||url.href);
+      if(res.type==='opaqueredirect'||res.status===401||res.status===403&&options.method==='POST'||
+        /^\/login(?:\/|$)/i.test(final?.pathname||''))throw Error('SESSION_EXPIRED');
+      if(!res.ok||!final)throw Error('PAGE_UNAVAILABLE');
       deadlines.set(res,deadline);
       return res;
     }catch(error){
@@ -326,7 +393,8 @@ function readSchool(job){
     }finally{clearTimeout(timer);}
   }
   async function bytes(res,max){
-    if(Number(res.headers.get('Content-Length'))>max||!res.body)throw Error();
+    if(Number(res.headers.get('Content-Length'))>max)throw Error('FILE_SIZE');
+    if(!res.body)throw Error('NO_FILES');
     const stream=res.body.getReader(),chunks=[];
     let total=0,expired=false;
     const timer=setTimeout(()=>{expired=true;stream.cancel().catch(()=>{});},Math.max(0,(deadlines.get(res)??Date.now()+8000)-Date.now()));
@@ -334,7 +402,7 @@ function readSchool(job){
       for(;;){
         const {value,done}=await stream.read();if(done)break;
         total+=value.length;
-        if(total>max){await stream.cancel();throw Error();}
+        if(total>max){await stream.cancel();throw Error('FILE_SIZE');}
         chunks.push(value);
       }
       if(expired)throw Error('REQUEST_TIMEOUT');
@@ -370,7 +438,7 @@ function readSchool(job){
       const link=plugin(node.getAttribute('href'),pageURLs.get(doc));
       if(!link)continue;
       try{
-        const name=decodeURIComponent(new URL(link).pathname.split('/').pop());
+        const name=pluginFilename(link);
         if(documentFile.test(name))files.add(name);
       }catch{}
     }
@@ -545,7 +613,7 @@ function readSchool(job){
       if(packet.data.nextoffset>packet.data.courses.length)snapshot.partial=true;
     }catch(error){
       learningFailure(error,snapshot);
-      const dashboard=await dom(await get('/my/courses.php'));
+      const dashboard=await dom(await get('/my/courses.php',{redirect:'follow'}));
       const area=dashboard.querySelector(courseRegion)||dashboard;
       for(const link of all(area,'a[href]')){
         const url=pageLink(dashboard,link);
@@ -573,11 +641,26 @@ function readSchool(job){
   function past(){
     const route=(location.hash.slice(1)||location.pathname).split('?')[0];
     if(!/^\/SearchDetail\/[\w-]+$/.test(route)){
-      const menu='a,button,[role=button],[role=menuitem],.el-menu-item,li';
-      const matches=el=>el.childElementCount<4&&/^(?:past exam(?:ination)? papers|历年试卷|往年真题)$/i.test(label(el));
-      const item=all(document,menu).find(matches)||all(document,'span,div').find(matches);
-      if(item)onceClick(item.closest(menu)||item);
-      return waiting();
+      const menu='a,button,[role=button],[role=menuitem],.el-menu-item,.el-card,li';
+      const loginBtn=all(document,'button,a,input[type=button],input[type=submit]').find(el=>{
+        if(!visible(el)||!/^(?:login|登录)$/i.test(label(el)||el.value||''))return false;
+        const form=el.closest('form');
+        if(form?.querySelector('input:not([type=hidden]):not([type=button]):not([type=submit])'))return false;
+        const href=el.getAttribute('href');
+        if(href&&authenticationHosts){
+          try{if(isAuthentication(new URL(href,location.href)))return true;}catch{}
+        }
+        for(let container=el.parentElement, i=0;container&&i<5;container=container.parentElement,i++){
+          const heading=container.querySelector('h1,h2,h3,h4,legend,.el-card__header,.panel-title');
+          if(/^(?:user login|用户登录)$/i.test(label(heading)))return !form||el.type==='button';
+        }
+        return false;
+      });
+      if(loginBtn&&onceClick(loginBtn,'etd:login',{auth:true}))return waiting('session');
+      const matches=el=>visible(el)&&/^(?:past exam(?:ination)? papers|历年(?:考试)?试卷|往年真题)(?:\s*[›»>])?$/i.test(label(el));
+      const item=all(document,menu).find(matches)||all(document,'span,div,h2,h3,h4').find(matches);
+      if(item)onceClick(item.closest(menu)||item,'etd:catalog');
+      return waiting(loginBtn?'session':'no-catalog');
     }
     // The catalogue can render cards without permalinks. Give those titles the
     // catalogue link, keeping the year/title in their identity on the server.
@@ -590,12 +673,14 @@ function readSchool(job){
     if(state.searchStarted&&now-state.searchStarted>=43000)
       return {state:'done',reason:'timeout',data:{catalog:route,papers:[...found.values()].slice(0,500),partial:true}};
     const courses=[...new Set([...aliases,...authoritative,...(job.courses||[])].map(code).filter(Boolean))];
-    if(!courses.length)return {state:'done',reason:'unavailable',data:{catalog:route,papers:[],partial:true}};
+    if(!courses.length)return {state:'done',reason:'no-courses',data:{catalog:route,papers:[],partial:true}};
     if(!state.started)state.started=now;
-    if(document.querySelector('form#login,input[type=password]'))return {state:'wait'};
-    if(state.queryAt&&now-state.queryAt<300)return {state:'wait'};
-    if(document.querySelector('[aria-busy=true],.el-loading-mask:not([style*="display: none"])')
-      &&now-(state.queryAt||state.started)<8000)return {state:'wait'};
+    if(all(document,'form#login,input[type=password]').some(visible))return waiting('session');
+    if(state.queryAt&&now-state.queryAt<650)return {state:'wait'};
+    if(all(document,'[aria-busy=true],.el-loading-mask').some(visible)){
+      if(now-(state.queryAt||state.started)<8000)return {state:'wait'};
+      return {state:'done',reason:'timeout',data:{catalog:route,papers:[...found.values()].slice(0,500),partial:true}};
+    }
     function collect(title,path){
       const matches=[...new Set([...title.matchAll(/\b[A-Z]{2,8}\s*\d{2,4}(?:TC|[A-Z])?\b/gi)].map(m=>code(m[0])))];
       const related=matches.filter(module=>state.query?module===state.query:courses.includes(module));
@@ -639,8 +724,8 @@ function readSchool(job){
       partial:!!partial||!!state.partial||found.size>=500||courses.length>12}});
     if(!search||!button||button.disabled||box.querySelector('input[type=password]')){
       if(button?.disabled&&state.query)return {state:'working'};
-      if(now-state.started>=12000&&found.size)return done(true);
-      return {state:now-state.started>=12000?'assist':'wait'};
+      if(now-state.started>=12000)return {...done(true),reason:'no-search'};
+      return {state:'wait'};
     }
     // A person may have edited the search in the school window. Leave their query alone.
     if(search.value.trim()&&search.value.trim()!==state.query)return done(true);
@@ -675,39 +760,56 @@ function readSchool(job){
   }
   function plugin(raw,base){
     const url=site(raw,base);
-    if(!url||!/^\/pluginfile\.php\/\d+\/mod_(resource|folder)\/content\/[^?#]+$/.test(url.pathname))return null;
-    url.search='';url.hash='';return url.href;
+    if(!url||!/^\/pluginfile\.php(?:\/|$)/.test(url.pathname))return null;
+    const path=url.pathname==='/pluginfile.php'?url.searchParams.get('file'):url.pathname.slice('/pluginfile.php'.length);
+    if(!path||!/^\/\d+\/mod_(resource|folder)\/content\/.+$/.test(path))return null;
+    for(const key of [...url.searchParams.keys()])
+      if(key!=='file'||url.pathname!=='/pluginfile.php')url.searchParams.delete(key);
+    url.hash='';return url.href;
+  }
+  function pluginFilename(raw){
+    const url=new URL(raw);
+    return url.pathname==='/pluginfile.php'?url.searchParams.get('file').split('/').pop():
+      decodeURIComponent(url.pathname.split('/').pop());
   }
   async function material(){
     const url=site(job.url);
     if(!url||!/^\/mod\/(resource|folder)\/view\.php$/.test(url.pathname)||!number(url.searchParams.get('id')))throw Error();
-    const response=await get(url);
+    const response=await get(url,{redirect:'follow'});
     const max=15*1024*1024;
-    const candidates=[],files=[];let used=0,partial=false;
-    if((response.headers.get('content-type')||'').includes('text/html')){
+    const candidates=[],files=[];let used=0,partial=false,issue='NO_FILES';
+    if(/(?:text\/html|application\/xhtml\+xml)/i.test(response.headers.get('content-type')||'')){
+      if(!/^\/mod\/(resource|folder)\/view\.php$/.test(new URL(response.url).pathname))throw Error('FILE_ROUTE');
       const doc=await dom(response);
       const seen=new Set();
       for(const node of all(doc,'a[href],iframe[src],object[data],embed[src]')){
         const link=plugin(node.getAttribute('href')||node.getAttribute('src')||node.getAttribute('data'),pageURLs.get(doc));
-        if(link&&!mediaFile.test(link)&&!seen.has(link)){seen.add(link);candidates.push(link);}
+        if(link&&!seen.has(link)){
+          seen.add(link);
+          try{if(!mediaFile.test(pluginFilename(link)))candidates.push(link);}
+          catch{partial=true;}
+        }
       }
     }else candidates.push(response);
     for(const entry of candidates){
       if(files.length>=100){partial=true;break;}
       try{
-        const res=typeof entry==='string'?await get(entry):entry;
+        const res=typeof entry==='string'?await get(entry,{redirect:'follow'}):entry;
         const safe=plugin(res.url);
-        if(!safe||/html/i.test(res.headers.get('content-type')||''))throw Error();
-        const filename=decodeURIComponent(new URL(safe).pathname.split('/').pop());
+        if(!safe||/html/i.test(res.headers.get('content-type')||''))throw Error('FILE_ROUTE');
+        const filename=pluginFilename(safe);
         if(mediaFile.test(filename))continue;
-        if(!documentFile.test(filename))throw Error();
-        const data=await bytes(res,max-used);if(!data.length)throw Error();
+        if(!documentFile.test(filename))throw Error('FILE_TYPE');
+        const data=await bytes(res,max-used);if(!data.length)throw Error('NO_FILES');
         used+=data.length;let binary='';
         for(let i=0;i<data.length;i+=16384)binary+=String.fromCharCode(...data.subarray(i,i+16384));
         files.push({filename,file:btoa(binary)});
-      }catch{partial=true;}
+      }catch(error){
+        partial=true;
+        if(issue==='NO_FILES'||readReason(error)==='session')issue=error.message;
+      }
     }
-    if(!files.length)throw Error();
+    if(!files.length)throw Error(issue);
     return {files,partial};
   }
   const learningReady=window.M?.cfg?.sesskey&&!document.querySelector('body.notloggedin,form#login,#page-login-index');
@@ -718,7 +820,7 @@ function readSchool(job){
   if(job.step==='ebridge')return checkpoint(exams());
   if(job.step==='etd')return checkpoint(past());
   if(job.step==='lm'||job.step==='asset'){
-    if(!learningReady)return waiting();
+    if(!learningReady)return waiting('session');
     return start(job.step==='lm'?learning:material);
   }
   return {state:'unavailable'};

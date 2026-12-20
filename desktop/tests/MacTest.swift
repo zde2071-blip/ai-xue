@@ -157,19 +157,22 @@ extension Desktop {
     }
     private func exercise() async throws {
         await waitFor("document.querySelector('.calendar-bar') && window.StudySchool","calendar")
-        await waitFor("document.querySelectorAll('.calendar-segments button').length===5 && document.querySelector('.desktop-status')?.offsetHeight===24","calendar and status")
-        for mode in ["day","week","year","month","four"] {
-            try await click(".calendar-segments summary")
-            try await click(".calendar-segments [data-mode=\(mode)]")
-            await waitFor("document.querySelector('.calendar-canvas')?.dataset.calendarMode==='\(mode)'","calendar mode")
-            await waitFor("Array.from(document.querySelectorAll('.calendar-period button'),b=>b.dataset.step||b.dataset.desk).join(',')==='-1,today,1'","single calendar control")
-            if mode=="four" || mode=="month" {
-                try await js("window.firstWeek=document.querySelector('.exam-month-grid').dataset.start;document.querySelector('.exam-month-grid').scrollBy(0,600)")
-                await waitFor("document.querySelector('.exam-month-grid').dataset.start>window.firstWeek","scroll forward")
-                try await js("document.querySelector('.exam-month-grid').scrollBy(0,-1200)")
-                await waitFor("document.querySelector('.exam-month-grid').dataset.start<window.firstWeek","scroll back")
-                try await click(".today-jump")
-                await waitFor("document.querySelector('.exam-month-grid').dataset.start===window.firstWeek && StudyDesktop.data.anchor===StudyDesktop.day()","return to today")
+        let schoolOnly = ProcessInfo.processInfo.environment["AI_XUE_SCHOOL_ONLY"] == "1"
+        if !schoolOnly {
+            await waitFor("document.querySelectorAll('.calendar-segments button').length===5 && document.querySelector('.desktop-status')?.offsetHeight===24","calendar and status")
+            for mode in ["day","week","year","month","four"] {
+                try await click(".calendar-segments summary")
+                try await click(".calendar-segments [data-mode=\(mode)]")
+                await waitFor("document.querySelector('.calendar-canvas')?.dataset.calendarMode==='\(mode)'","calendar mode")
+                await waitFor("Array.from(document.querySelectorAll('.calendar-period button'),b=>b.dataset.step||b.dataset.desk).join(',')==='-1,today,1'","single calendar control")
+                if mode=="four" || mode=="month" {
+                    try await js("window.firstWeek=document.querySelector('.exam-month-grid').dataset.start;document.querySelector('.exam-month-grid').scrollBy(0,600)")
+                    await waitFor("document.querySelector('.exam-month-grid').dataset.start>window.firstWeek","scroll forward")
+                    try await js("document.querySelector('.exam-month-grid').scrollBy(0,-1200)")
+                    await waitFor("document.querySelector('.exam-month-grid').dataset.start<window.firstWeek","scroll back")
+                    try await click(".today-jump")
+                    await waitFor("document.querySelector('.exam-month-grid').dataset.start===window.firstWeek && StudyDesktop.data.anchor===StudyDesktop.day()","return to today")
+                }
             }
         }
         try await click(".calendar-bar [data-desk=check]")
@@ -178,7 +181,7 @@ extension Desktop {
         try await js("let q = document.querySelector('#school-query');q.value='西浦';q.dispatchEvent(new Event('input',{bubbles:true}))")
         try await click("[data-school=select]")
         await waitFor("document.querySelector('#sync-step') && StudyDesktop.data.data.preferred_school","selection continues the requested sync")
-        try await click("#school-dialog [data-school=close]")
+        try await click("#school-dialog [data-school=cancel-sync]")
         await waitFor("!document.querySelector('#school-dialog').open && document.querySelector('[data-school=connect]')","cancel initial sync")
         try await click("[data-preference=back]")
         // Exercise the user's home button after reloading a real WKWebView.
@@ -206,26 +209,26 @@ extension Desktop {
               !first.view.configuration.websiteDataStore.isPersistent,
               first.view.configuration.websiteDataStore !== view.configuration.websiteDataStore else { bad("temporary isolation and visible window") }
         first.panel.performClose(nil)
-        await waitFor("document.querySelector('[data-school=retry]') && !document.querySelector('#sync-step') && document.querySelector('#school-dialog').innerText.includes('已关闭')","user close ends progress")
+        await waitFor("document.querySelector('[data-school=retry]') && !document.querySelector('#sync-step') && document.querySelector('#school-dialog').innerText.includes('已跳过')","user close ends progress",250)
         if school != nil || temporary != nil { bad("window close cleanup") }
         try await recordPreview("closed")
         try await click("[data-school=retry]")
         await waitFor("document.querySelector('#sync-step')?.innerText.includes('e-Bridge')","retry")
         await waitFor("document.querySelector('#sync-step')?.innerText.includes('等待登录')","recreated login")
         guard let second=school, second !== first, second.panel.isVisible else { bad("retry window") }
-        second.webView(second.view, didFailProvisionalNavigation:nil, withError:URLError(.notConnectedToInternet))
-        await waitFor("document.querySelector('[data-school=retry]') && !document.querySelector('#sync-step') && document.querySelector('#school-dialog').innerText.includes('检查网络')","failed navigation ends progress")
+        second.webViewWebContentProcessDidTerminate(second.view)
+        await waitFor("document.querySelector('[data-school=retry]') && !document.querySelector('#sync-step') && document.querySelector('#school-dialog').innerText.includes('读取窗口已中断')","failed navigation ends progress",250)
         try await recordPreview("network")
         try await click("[data-school=retry]")
-        await waitFor("document.querySelectorAll('input[name=change]').length===15 && document.querySelector('.school-dates .guide-conflict')","diff")
+        await waitFor("document.querySelector('.school-dates .guide-conflict') && document.querySelectorAll('[data-school-group]').length>=2 && !document.querySelector('input[name=change]')","collapsed diff")
+        await waitFor("document.querySelector('.school-group-exam input:checked:not(:indeterminate)')","exam selected by default")
         await waitFor("document.querySelectorAll('.school-dates input').length===3 && !document.querySelector('.school-dates input:checked') && document.querySelector('.school-dates').innerText.includes('2027-01-12') && document.querySelector('.school-dates').innerText.includes('2027-01-13')","no default for conflicting dates")
         await waitFor("StudyDesktop.data.data.exams.length===0 && !document.querySelector('.exam-rail')","preview must not save")
         await waitFor("document.querySelector('.school-check-report').textContent.includes('3 条') && !StudyDesktop.data.data.school_report","preview reports without committing")
         try await recordPreview("preview")
+        try await js("for(const details of document.querySelectorAll('[data-school-details]')) details.open=true")
         await waitFor("document.querySelectorAll('input[data-review-only]').length===3 && !document.querySelector('input[data-review-only]:checked')","unassigned notices require review")
-        try await click("[data-school=all]")
-        try await click("[data-school=all]")
-        await waitFor("!document.querySelector('.school-dates input:checked,input[data-review-only]:checked')","bulk select excludes conflicts and ambiguous notices")
+        await waitFor("!document.querySelector('.school-dates input:checked,input[data-review-only]:checked')","defaults leave conflicts and ambiguous notices for review")
         try await js("for (const field of document.querySelectorAll('input[data-review-only]')) field.click()")
         try await click(".school-dates > div:first-of-type label:nth-child(2) input")
         await waitFor("document.querySelectorAll('.school-dates input:checked').length===1","handbook date selected")
@@ -235,7 +238,7 @@ extension Desktop {
         await waitFor("S.resources.filter(r=>r.school_source).length===4 && !S.courses.length","originals")
         guard temporary == nil else { bad("temporary store retained") }
         try await click("[data-desk=school]")
-        await waitFor("document.querySelector('#school-settings .school-report') && StudyDesktop.data.data.school_report.lm.handbook===1 && StudyDesktop.data.data.school_report.etd.papers===3","last check coverage")
+        await waitFor("StudyDesktop.data.data.school_report?.lm.handbook===1 && StudyDesktop.data.data.school_report?.etd.papers===3","last check coverage")
         try await click("#remember-school")
         await waitFor("document.querySelector('#school-settings-message.success-message') && document.querySelector('#remember-school').checked","save preference")
         try await recordPreview("settings")
@@ -253,11 +256,13 @@ extension Desktop {
         await waitFor("document.querySelector('#school-settings-message.success-message') && !document.querySelector('#remember-school').checked","forget")
         try await click("[data-school=connect]")
         await waitFor("document.querySelector('#sync-step')","cancel start")
-        try await click("[data-school=skip]")
-        await waitFor("document.querySelector('#sync-step')?.innerText.includes('Learning Mall')","skip station")
-        try await click("[data-school=close]")
+        try await click("[data-school=cancel-sync]")
         try await Task.sleep(nanoseconds:450_000_000)
         if school != nil || temporary != nil || remember { bad("cancel cleanup") }
+        if schoolOnly {
+            print("PASS WebKit school login, background reads, partial reports, grouped preview and originals")
+            return
+        }
         try await click("[data-preference=back]")
         try await click("[data-desk=agenda]")
         try await click(".countdown-entry")

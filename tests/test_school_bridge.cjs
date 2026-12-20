@@ -41,9 +41,6 @@ test('one-click check posts connect immediately, handles progress and frees its 
     assert.equal(timer().ms,limits[phase]);
     assert.deepEqual(stages.at(-1),[step,phase]);
   }
-  bridge.skip();
-  assert.equal(sent.at(-1).type,'skip');
-  assert.equal(sent.at(-1).request,sent[0].request);
   const snapshot={lm:{courses:[]}};
   emit('result',{snapshot});
   assert.deepEqual((await call).snapshot,snapshot);
@@ -127,7 +124,7 @@ function schoolUI({school='',host='browser',online=true,api=()=>{throw Error('un
   if(host==='windows')window.chrome={webview:channel};
   const ctx=vm.createContext({window,document,navigator:{onLine:online},crypto,AbortController,
     setTimeout:(fn,ms)=>{timers.set(++key,{fn,ms});return key;},clearTimeout:id=>timers.delete(id),
-    icons(){},esc:String,icon:()=>'',$:id=>nodes[id]??={textContent:''},
+    icons(){},esc:String,icon:()=>'',$:id=>nodes[id]??={textContent:''},$$:()=>[],
     api,toast(){}});
   for(const name of ['school-bridge','school']){
     vm.runInContext(fs.readFileSync(require.resolve('../web/'+name+'.js'),'utf8'),ctx);
@@ -135,10 +132,11 @@ function schoolUI({school='',host='browser',online=true,api=()=>{throw Error('un
   window.ExamCalendar={postedAt:date=>date.slice(0,10),fields:{}};
   return {ui:window.StudySchool,dialog,opened,messages,listeners,timers,nodes,data:window.StudyDesktop.data.data};
 }
-test('legacy school IDs retain their date without claiming all sites succeeded',()=>{
+test('legacy school IDs without a report are pending synchronization',()=>{
   const {data,ui}=schoolUI({school:'xjtlu',host:'mac'});
   Object.assign(data,{school:'xjtlu',last_check:'2026-12-16T12:48:47+08:00'});
-  assert.equal(ui.status(),'西浦 · 历史记录 2026-12-16');
+  assert.equal(ui.status(),'西浦 · 待同步');
+  assert.equal(ui.status(true),'西浦 · 待同步');
   Object.assign(data,{preferred_school:'03zmrmn05',school_report:{},check_partial:true});
   assert.equal(ui.status(),'西浦 · 部分同步 2026-12-16');
   Object.assign(data,{preferred_school:'other',school_name:'Other University'});
@@ -205,6 +203,7 @@ test('closing progress keeps the native request alive and the bottom status open
   });
   const check=ui.open(true);
   assert.match(dialog.innerHTML,/后台同步/);
+  assert.doesNotMatch(dialog.innerHTML,/跳过此站/);
   const {request}=messages[0];
   click(listeners,'close');
   ui.leave();
@@ -219,6 +218,7 @@ test('closing progress keeps the native request alive and the bottom status open
   await check;
   assert.deepEqual(JSON.parse(JSON.stringify(calls)),[['/api/schools/preview',{snapshot}]]);
   assert.ok(!messages.some(message=>message.type==='cancel'));
+  assert.ok(!messages.some(message=>message.type==='release'));
   assert.equal(timers.size,0);
   assert.equal(dialog.open,false);
   assert.equal(ui.status(true),'西浦 · 有更新 · 待核对');
@@ -233,11 +233,31 @@ test('all-site failure stays in the status bar until opened for reasons and retr
   const check=ui.open(true);
   dialog.close();
   ui.receive({request:messages[0].request,type:'result',snapshot:{},
-    errors:{ebridge:'unavailable',lm:'session',etd:'cancelled'}});
+    errors:{ebridge:'no-exam',lm:'session',etd:'no-search'}});
   await check;
   assert.equal(dialog.open,false);
   assert.equal(ui.status(true),'西浦 · e-Bridge 未找到考试表');
   await ui.open();
-  assert.match(dialog.innerHTML,/e-Bridge 未找到考试表 · Learning Mall 需重新登录 · ETD 已跳过/);
+  assert.match(dialog.innerHTML,/e-Bridge 未找到考试表 · Learning Mall 需重新登录 · ETD 未找到真题检索控件/);
   assert.match(dialog.innerHTML,/data-school="retry"/);
+});
+
+test('381 updates render as four exams and eight collapsed course groups',async()=>{
+  const exams=Array.from({length:4},(_,i)=>({id:'exam-'+i,exam_id:'new-'+i,kind:'exam',course:'MAT10'+(i+1),
+    title:'期末',after:{module_title:'Calculus',date:'2027-01-12',start:'09:00',location:'Hall A',duration:'120 min'}}));
+  const resources=Array.from({length:377},(_,i)=>({id:'item-'+i,kind:i<282?'material':i<358?'notice':'paper',
+    course:'MAT10'+(i%8+1),title:'Detail '+i,after:{}}));
+  const {ui,dialog,messages}=schoolUI({school:'03zmrmn05',host:'mac',api:async()=>({
+    changes:[...exams,...resources],school_report:{lm:{courses:8,material:282,notice:76,partial:true}}
+  })});
+  const check=ui.open(true);
+  ui.receive({request:messages[0].request,type:'result',
+    snapshot:{lm:{courses:[]}},errors:{ebridge:'no-exam',etd:'no-search'}});
+  await check;
+  assert.equal([...dialog.innerHTML.matchAll(/data-school-group=/g)].length,12);
+  assert.equal([...dialog.innerHTML.matchAll(/data-school-details=/g)].length,12);
+  assert.doesNotMatch(dialog.innerHTML,/name="change"|Detail 282|<details[^>]*\bopen\b/);
+  assert.match(dialog.innerHTML,/Calculus.*2027-01-12 · 09:00 · Hall A · 120 min/s);
+  assert.match(dialog.innerHTML,/部分内容未完整读取/);
+  assert.match(dialog.innerHTML,/确认导入/);
 });

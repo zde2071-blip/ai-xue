@@ -35,6 +35,9 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
         set { UserDefaults.standard.set(newValue,forKey:"KeepSchoolProfile") }
     }
     #endif
+    // One named WebKit profile across windows and launches. WebKit and the
+    // university control cookie lifetimes, including session-only cookies.
+    private lazy var savedSchoolProfile = WKWebsiteDataStore(forIdentifier:storeID)
     private var document = 0
     private var schoolGeneration = 0
     private var ready = false
@@ -180,7 +183,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
         releaseSchool()
         clearing = true
         remember = false
-        let store = WKWebsiteDataStore(forIdentifier:storeID)
+        let store = savedSchoolProfile
         store.removeData(ofTypes:WKWebsiteDataStore.allWebsiteDataTypes(),modifiedSince:.distantPast) { [weak self] in
             self?.clearing = false
             completion()
@@ -193,9 +196,9 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
               let job = Command.decode(event.body) else { return }
         let index = document
         if job.type == "release" { releaseSchool(); return }
-        if ["cancel","skip"].contains(job.type) {
+        if job.type == "cancel" {
             guard school?.command.request == job.request else { return }
-            if job.type == "skip" { school?.skip() } else { releaseSchool() }
+            releaseSchool()
             return
         }
         guard school == nil, !clearing else { return send(job,"failed",index) }
@@ -223,7 +226,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
         let store: WKWebsiteDataStore
         if remember {
             temporary = nil
-            store = WKWebsiteDataStore(forIdentifier:storeID)
+            store = savedSchoolProfile
         } else {
             store = temporary ?? WKWebsiteDataStore.nonPersistent()
             temporary = store

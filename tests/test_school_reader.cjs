@@ -20,13 +20,14 @@ function page(links,region=false){
   const body=node('',{}, {'a[href]':links});
   const doc=node('',{},{
     'a[href]':links,
+    'a[href],iframe[src],object[data],embed[src]':links,
     '#region-main,.course-content,[data-region=course-content]':region?[body]:[],
   });
   doc.readyState='complete';
   return doc;
 }
 
-function fixture(origin,document,responses=new Map(),{schedule=setTimeout}={}){
+function fixture(origin,document,responses=new Map(),{schedule=setTimeout,storage=new Map()}={}){
   const routes=[];
   const window={};
   window.top=window;
@@ -34,20 +35,22 @@ function fixture(origin,document,responses=new Map(),{schedule=setTimeout}={}){
   let now=100000;
   const context=vm.createContext({
     window,location,document,URL,TextDecoder,TextEncoder,AbortController,Event,
-    setTimeout:schedule,clearTimeout,Date:{now:()=>now},
+    setTimeout:schedule,clearTimeout,Date:{now:()=>now},btoa,
+    sessionStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},
     async fetch(raw,options){
       const url=new URL(raw);
       assert.equal(url.origin,origin);
       assert.equal(options.credentials,'same-origin');
       routes.push(url.pathname+url.search);
       const value=responses.get(url.pathname+url.search)||responses.get(url.pathname);
-      if(origin===readers)assert.equal(options.redirect,'manual');
+      if(value?.redirect)assert.equal(options.redirect,value.redirect);
       if(value?.stall)return new Promise((resolve,reject)=>{
         options.signal.addEventListener('abort',()=>reject(Error('aborted')),{once:true});
       });
-      const response=new Response(value?.body||'',{status:value?.status??(value?200:404)});
+      const response=new Response(value?.body||'',{status:value?.status??(value?200:404),
+        headers:value?.headers});
       if(value?.type)Object.defineProperty(response,'type',{value:value.type});
-      Object.defineProperty(response,'url',{value:url.href});
+      Object.defineProperty(response,'url',{value:value?.final||url.href});
       return response;
     },
     DOMParser:class {
@@ -84,6 +87,50 @@ test('Learning Mall visits one visible SSO entry without reading credentials',()
   assert.deepEqual(routes,[]);
 });
 
+test('a SITS Timetables link with the same path and a new query is followed once across documents',()=>{
+  const origin='https://ebridge.xjtlu.edu.cn';
+  const path='/urd/sits.urd/run/siw_portal.url';
+  const storage=new Map();
+  let clicks=0;
+  const link=node('Timetables',{href:path+'?menu=timetables'});
+  link.click=()=>clicks++;
+  const makePage=()=>{
+    const doc=node('',{}, {'[role=menubar] a[role=menuitem][href]':[link]});
+    doc.readyState='complete';
+    const result=fixture(origin,doc,new Map(),{storage});
+    result.location.href=origin+path;
+    return result;
+  };
+  assert.equal(makePage().run('ebridge').state,'wait');
+  assert.equal(makePage().run('ebridge').state,'wait');
+  assert.equal(clicks,1);
+});
+
+test('Moodle downloads same-origin activity redirects and slash-arguments variants',async()=>{
+  const endpoints=new Map([
+    ['/mod/resource/view.php?id=11',{redirect:'follow',body:'guide',
+      final:readers+'/pluginfile.php/10/mod_resource/content/3/Module%20Handbook.pdf',
+      headers:{'Content-Type':'application/pdf'}}],
+    ['/mod/folder/view.php?id=12',{redirect:'follow',body:'folder',headers:{'Content-Type':'text/html'}}],
+    ['folder',{document:page([node('Slides',{href:'/pluginfile.php?file=%2F11%2Fmod_folder%2Fcontent%2F0%2FSlides.pptx&forcedownload=1'})])}],
+    ['/pluginfile.php?file=%2F11%2Fmod_folder%2Fcontent%2F0%2FSlides.pptx',{body:'slides',redirect:'follow'}],
+    ['/mod/resource/view.php?id=13',{redirect:'follow',body:'foreign',
+      final:'https://example.invalid/pluginfile.php/10/mod_resource/content/3/handbook.pdf'}],
+  ]);
+  for(const [kind,id,filename] of [['resource',11,'Module Handbook.pdf'],['folder',12,'Slides.pptx'],['resource',13,'']]){
+    const {run,window,routes,location}=fixture(readers,page([]),endpoints);
+    location.href=readers+'/my';
+    window.M={cfg:{sesskey:'fixture'}};
+    const result=await untilRead(step=>run(step,{url:readers+'/mod/'+kind+'/view.php?id='+id}),'asset');
+    assert.equal(routes[0],'/mod/'+kind+'/view.php?id='+id);
+    if(filename){
+      assert.equal(result.state,'done',JSON.stringify({kind,result,routes}));
+      assert.equal(result.data.files[0].filename,filename);
+    }
+    else assert.equal(result.state,'unavailable');
+  }
+});
+
 test('authentication probes require a visible credential input on an exact identity origin',()=>{
   const host='sso.xjtlu.edu.cn';
   const job={authenticationHosts:[host]};
@@ -106,14 +153,14 @@ test('authentication probes require a visible credential input on an exact ident
   assert.deepEqual(routes,[]);
 });
 
-test('a business page with a login form still waits for the manual menu fallback',()=>{
+test('a business login form quietly reports that the session is unavailable',()=>{
   const doc=node('',{}, {'form#login,input[type=password],input[autocomplete=one-time-code],body.notloggedin,#page-login-index':[node()]});
   doc.readyState='complete';
   const {run,advance}=fixture('https://ebridge.xjtlu.edu.cn',doc);
   const job={authenticationHosts:['sso.xjtlu.edu.cn']};
   assert.equal(run('ebridge',job).state,'wait');
   advance(12100);
-  assert.equal(run('ebridge',job).state,'assist');
+  assert.equal(run('ebridge',job).reason,'session');
 });
 
 test('reader skips an unexpected origin and does not follow a same-page sign-in link',()=>{
@@ -163,6 +210,30 @@ test('ETD keeps paging when a page contains no matching records and prefers reco
   assert.deepEqual(done.data.papers,[{title:'MAT101 Final Paper',course:'MAT101',year:'',route:'/PaperDetail/1/exams/1'}]);
 });
 
+test('ETD follows its User Login button once and the paper card after returning',()=>{
+  const origin='https://etd.xjtlu.edu.cn';
+  const storage=new Map(), attempted=[];
+  const login=Object.assign(node('Login'),{type:'button',parentElement:node('',{},{
+    'h1,h2,h3,h4,legend,.el-card__header,.panel-title':[node('User Login')],
+  })});
+  const unrelated=node('Login');
+  login.click=()=>attempted.push('login');
+  unrelated.click=()=>assert.fail('unrelated login control');
+  const card=node('Past Exam Papers',{href:'#/SearchDetail/past'});
+  card.click=()=>attempted.push('papers');
+  const makePage=loginControls=>{
+    const doc=node('',{}, {
+      'button,a,input[type=button],input[type=submit]':loginControls,
+      'a,button,[role=button],[role=menuitem],.el-menu-item,.el-card,li':[card],
+    });
+    doc.readyState='complete';
+    return fixture(origin,doc,new Map(),{storage});
+  };
+  makePage([unrelated,login]).run('etd');
+  makePage([unrelated]).run('etd');
+  assert.deepEqual(attempted,['login','papers']);
+});
+
 test('Moodle keeps every discovered section item and exposes a nested folder inventory for later download',async()=>{
   const anchor=(title,href)=>node(title,{href});
   const entries=Array.from({length:301},(_,index)=>anchor('Lecture '+(index+1),'/mod/resource/view.php?id='+(100+index)));
@@ -205,16 +276,16 @@ test('Moodle keeps every discovered section item and exposes a nested folder inv
 });
 
 
-test('school sites request manual navigation when their expected controls are missing',()=>{
+test('school sites report missing controls without asking for manual navigation',()=>{
   const bridge=fixture('https://ebridge.xjtlu.edu.cn',page([]));
   assert.equal(bridge.run('ebridge').state,'wait');
   bridge.advance(12100);
-  assert.equal(bridge.run('ebridge').state,'assist');
+  assert.equal(bridge.run('ebridge').reason,'no-exam');
   const etd=fixture('https://etd.xjtlu.edu.cn',page([]));
   etd.location.hash='#/SearchDetail/exams';
   assert.equal(etd.run('etd',{courses:['MAT101']}).state,'wait');
   etd.advance(12100);
-  assert.equal(etd.run('etd',{courses:['MAT101']}).state,'assist');
+  assert.equal(etd.run('etd',{courses:['MAT101']}).reason,'no-search');
 });
 
 
@@ -229,7 +300,7 @@ test('e-Bridge keeps a visible enrollment list and handbook with the timetable',
   const main=node('Module Code: MAT101\nFinal exam 60%\nFormerly MAT099');
   const doc=node('',{},{
     table:[enrollment,exams],
-    'h1,h2,h3,h4,caption,[aria-current=page]':[node('Program and Module'),node('Module Handbook')],
+    'h1,h2,h3,h4,caption,[aria-current=page]':[node('Programme and Module'),node('Module Handbook')],
     'main,[role=main],#content':[main],
   });
   doc.readyState='complete';
@@ -265,7 +336,8 @@ test('e-Bridge handles title-only rows and explicit empty schedules in either la
     [[headers,line('You currently have a total of 0 examinations')],[]],
     [[headers,line('暂无考试安排')],[]]
   ]){
-    const doc=node('',{}, {table:[Object.assign(node(),{rows})]});
+    const doc=node('',{}, {table:[Object.assign(node(),{rows})],
+      'h1,h2,h3,h4,caption,[aria-current=page]':[node('My Examination Timetable')]});
     doc.readyState='complete';
     const {run}=fixture('https://ebridge.xjtlu.edu.cn',doc);
     const {state,data}=JSON.parse(JSON.stringify(run('ebridge')));
