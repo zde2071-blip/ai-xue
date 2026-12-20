@@ -72,10 +72,43 @@ test('Learning Mall visits one visible SSO entry without reading credentials',()
   hidden.click=()=>attempted.push('hidden');
   visible.click=()=>attempted.push('visible');
   const {run,routes}=fixture(readers,page([hidden,visible]));
-  assert.equal(run('lm').state,'wait');
-  assert.equal(run('lm').state,'wait');
+  const job={authenticationHosts:['sso.xjtlu.edu.cn']};
+  assert.equal(run('lm',job).state,'wait');
+  assert.equal(run('lm',job).state,'wait');
   assert.deepEqual(attempted,['visible']);
   assert.deepEqual(routes,[]);
+});
+
+test('authentication probes require a visible credential input on an exact identity origin',()=>{
+  const host='sso.xjtlu.edu.cn';
+  const job={authenticationHosts:[host]};
+  const hidden=Object.assign(node('',{hidden:true}),{type:'password'});
+  const cssHidden=Object.assign(node(),{type:'password',visibility:'hidden'});
+  const probeInputs=[hidden,cssHidden];
+  const doc=node('',{}, {input:probeInputs});
+  doc.readyState='complete';
+  const {run,window,routes}=fixture('https://'+host,doc);
+  window.getComputedStyle=input=>({visibility:input.visibility||'visible'});
+  assert.equal(run(undefined,job).state,'wait');
+
+  const otp=Object.assign(node('',{autocomplete:'one-time-code'}),{type:'tel'});
+  Object.defineProperty(otp,'value',{get(){assert.fail('credential value was read');}});
+  probeInputs.push(otp);
+  assert.equal(run(undefined,job).state,'login');
+  for(const origin of [readers,'https://'+host+'.example.org','https://'+host+':8443']){
+    assert.equal(fixture(origin,doc).run(undefined,job).state,'wait');
+  }
+  assert.deepEqual(routes,[]);
+});
+
+test('a business page with a login form still waits for the manual menu fallback',()=>{
+  const doc=node('',{}, {'form#login,input[type=password],input[autocomplete=one-time-code],body.notloggedin,#page-login-index':[node()]});
+  doc.readyState='complete';
+  const {run,advance}=fixture('https://ebridge.xjtlu.edu.cn',doc);
+  const job={authenticationHosts:['sso.xjtlu.edu.cn']};
+  assert.equal(run('ebridge',job).state,'wait');
+  advance(12100);
+  assert.equal(run('ebridge',job).state,'assist');
 });
 
 test('ETD keeps paging when a page contains no matching records and prefers record links',()=>{

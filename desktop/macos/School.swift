@@ -10,6 +10,17 @@ enum Sites {
     static let origins = ["https://ebridge.xjtlu.edu.cn", core, etd]
     #endif
     static let steps = ["ebridge", "lm", "etd"]
+    static let authenticationHosts = [
+        "sso.xjtlu.edu.cn", "authcenter.xjtlu.edu.cn", "uim.xjtlu.edu.cn",
+        "trust.xjtlu.edu.cn", "portalapp.xjtlu.edu.cn",
+        "sso-xjtlu-edu-cn-s.xjtlu.edu.cn", "uim-xjtlu-edu-cn-s.xjtlu.edu.cn",
+        "authcenter-xjtlu-edu-cn-s.xjtlu.edu.cn", "portalapp-xjtlu-edu-cn-s.xjtlu.edu.cn",
+        "login.microsoftonline.com"
+    ]
+    static func authentication(_ url: URL?) -> Bool {
+        guard let url, let host = url.host?.lowercased() else { return false }
+        return authenticationHosts.contains(host) && same(url, "https://" + host)
+    }
     static func same(_ uri: URL?, _ origin: String) -> Bool {
         guard let url = uri, let base = URL(string: origin), url.user == nil, url.password == nil,
               url.scheme == base.scheme, url.host?.lowercased() == base.host else { return false }
@@ -22,7 +33,7 @@ enum Sites {
         #else
         guard url.scheme == "https", url.user == nil, url.password == nil, (url.port ?? 443) == 443,
               let host = url.host?.lowercased() else { return false }
-        return host.hasSuffix(".xjtlu.edu.cn") || host == "login.microsoftonline.com"
+        return host.hasSuffix(".xjtlu.edu.cn") || authentication(url)
         #endif
     }
     static func route(_ url: String, fetch: Bool) -> Bool {
@@ -70,7 +81,6 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     var deliver: ((String, [String: Any]) -> Void)?
     private let reader: String
     private let label = NSTextField(labelWithString:"")
-    private let nextButton = NSButton()
     private var timer: Timer?
     private var deadline: Date = .distantFuture
     private var phase = ""
@@ -79,7 +89,6 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     private var step = -1
     private var generation = 0
     private var redirects = 0
-    private var readySince = Date.distantFuture
     private var ready = false
     private var busy = false
     private var ended = false
@@ -98,37 +107,36 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         super.init()
         panel.isReleasedWhenClosed = false
         panel.delegate = self
-        panel.title = "学校连接"
+        panel.title = job.type == "open" ? "学校原文 · 仅供个人学习" : "学校账号登录"
         panel.minSize = NSSize(width:650, height:480)
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.center()
         view.navigationDelegate = self
         view.uiDelegate = self
         view.allowsBackForwardNavigationGestures = true
-        label.lineBreakMode = .byTruncatingTail
-        label.setContentCompressionResistancePriority(.defaultLow, for:.horizontal)
-        nextButton.title = "跳过此站"
-        nextButton.target = self
-        nextButton.action = #selector(skip)
-        nextButton.isHidden = job.type != "connect"
-        let close = NSButton(title:job.type == "open" ? "完成" : "取消",target:panel,action:#selector(NSWindow.performClose(_:)))
-        let bar = NSStackView(views:[label, nextButton, close])
-        bar.spacing = 12
-        let body = panel.contentView!
-        for item in [bar as NSView,view as NSView] {
-            item.translatesAutoresizingMaskIntoConstraints = false
-            body.addSubview(item)
+        if job.type == "connect" || job.type == "open" {
+            panel.contentView = view
+        } else {
+            label.lineBreakMode = .byTruncatingTail
+            label.setContentCompressionResistancePriority(.defaultLow, for:.horizontal)
+            let close = NSButton(title:"取消",target:panel,action:#selector(NSWindow.performClose(_:)))
+            let bar = NSStackView(views:[label, close])
+            bar.spacing = 12
+            let body = panel.contentView!
+            for item in [bar as NSView,view as NSView] {
+                item.translatesAutoresizingMaskIntoConstraints = false
+                body.addSubview(item)
+            }
+            NSLayoutConstraint.activate([
+                bar.leadingAnchor.constraint(equalTo:body.leadingAnchor,constant:16),
+                bar.trailingAnchor.constraint(equalTo:body.trailingAnchor,constant:-16),
+                bar.centerYAnchor.constraint(equalTo:body.topAnchor,constant:23),
+                view.topAnchor.constraint(equalTo:body.topAnchor,constant:46),
+                view.leadingAnchor.constraint(equalTo:body.leadingAnchor),
+                view.trailingAnchor.constraint(equalTo:body.trailingAnchor),
+                view.bottomAnchor.constraint(equalTo:body.bottomAnchor)
+            ])
         }
-        NSLayoutConstraint.activate([
-            bar.leadingAnchor.constraint(equalTo:body.leadingAnchor,constant:16),
-            bar.trailingAnchor.constraint(equalTo:body.trailingAnchor,constant:-16),
-            bar.centerYAnchor.constraint(equalTo:body.topAnchor,constant:23),
-            view.topAnchor.constraint(equalTo:body.topAnchor,constant:46),
-            view.leadingAnchor.constraint(equalTo:body.leadingAnchor),
-            view.trailingAnchor.constraint(equalTo:body.trailingAnchor),
-            view.bottomAnchor.constraint(equalTo:body.bottomAnchor)
-        ])
-        body.layoutSubtreeIfNeeded()
     }
     private func present() {
         guard !panel.isVisible, !ended else { return }
@@ -146,7 +154,6 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     func start() {
         if command.type == "open" {
             present()
-            label.stringValue = "学校原文 · 仅供个人学习"
             deliver?("progress", ["step":"open","phase":"loading"])
             view.load(URLRequest(url:URL(string:command.destination)!))
             return
@@ -183,6 +190,9 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     private func progress(_ state: String) {
         guard !ended, phase != state, command.type != "open", Sites.steps.indices.contains(step) else { return }
         phase = state
+        panel.title = state == "assist" && command.type == "connect"
+            ? (step == 0 ? "请打开考试时间表" : "请打开真题检索页")
+            : "学校账号登录"
         if state == "assist" { label.stringValue = "请打开对应的考试时间表或真题检索页，读取会自动继续。" }
         if state == "login" || state == "assist" { present() }
         else if panel.isVisible { panel.orderOut(nil) }
@@ -199,12 +209,11 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         }
         let origin = Sites.origins[step]
         guard !busy, ready else { return }
-        // A SAML hand-off can render briefly at a different origin. Do not run a
-        // reader there. Surface only an actual stop in the identity flow.
-        guard Sites.same(view.url,origin) else {
-            if Date().timeIntervalSince(readySince) >= 1.5 { progress("login") }
+        if let url = view.url, Sites.authentication(url), let host = url.host?.lowercased() {
+            if phase != "login" { checkAuthentication("https://" + host) }
             return
         }
+        guard Sites.same(view.url,origin) else { return }
         // Search this term's modules before older exams in the local calendar.
         var courses = Set<String>()
         if let table = snapshot["ebridge"] as? [String:Any],
@@ -222,7 +231,8 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         }
         let targets = courses.sorted() + command.courses.filter { !courses.contains($0) }
         let job: [String:Any] = ["origin":origin,"step":kind,"request":command.request,
-                                 "courses":targets,"ebridge":snapshot["ebridge"] ?? [:],"url":command.destination,"redirects":redirects]
+                                 "authenticationHosts":Sites.authenticationHosts,"courses":targets,
+                                 "ebridge":snapshot["ebridge"] ?? [:],"url":command.destination,"redirects":redirects]
         let current = generation
         busy = true
         view.callAsyncJavaScript("return (\(reader))(job)",arguments:["job":job],in:nil,in:.page) { [weak self] response in
@@ -234,7 +244,7 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
                 self.end("failed", ["reason":"reader"]); return
             }
             if state == "wait" { return }
-            if state == "login" || state == "assist" { self.progress(state); return }
+            if state == "assist" { self.progress(state); return }
             if state == "working" {
                 self.progress("reading")
                 if let completed = item["completed"] as? Int, let total = item["total"] as? Int,
@@ -250,6 +260,20 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
             if self.kind == "asset" { self.end("asset", ["data":data]); return }
             self.snapshot[self.kind] = data
             self.advance()
+        }
+    }
+
+    private func checkAuthentication(_ origin: String) {
+        let current = generation
+        let job: [String:Any] = ["origin":origin,"authenticationHosts":Sites.authenticationHosts]
+        busy = true
+        view.callAsyncJavaScript("return (\(reader))(job)",arguments:["job":job],in:nil,in:.page) { [weak self] response in
+            guard let self, !self.ended, current == self.generation else { return }
+            self.busy = false
+            guard self.ready, Sites.same(self.view.url,origin),
+                  case let .success(result) = response, let item = result as? [String:Any],
+                  item["state"] as? String == "login" else { return }
+            self.progress("login")
         }
     }
 
@@ -289,11 +313,14 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         busy = false
     }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        panel.title = "学校连接   ·   " + (webView.url?.host ?? "")
+        if phase == "login", !Sites.authentication(webView.url) {
+            progress("loading")
+        } else if phase == "assist", Sites.authentication(webView.url) {
+            progress("loading")
+        }
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         ready = true
-        readySince = Date()
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         navigationFailed(error)

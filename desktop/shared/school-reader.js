@@ -3,6 +3,25 @@ function readSchool(job){
   // Native code checks the top-level origin before every call and again before use.
   // No credential, raw response HTML, arbitrary link or browser state crosses the bridge.
   if(window.top!==window||location.origin!==job.origin||document.readyState==='loading')return {state:'wait'};
+  const authenticationHosts=job.authenticationHosts;
+  const isAuthentication=url=>url.protocol==='https:'&&!url.port&&
+    !url.username&&!url.password&&authenticationHosts.includes(url.hostname);
+  if(authenticationHosts&&isAuthentication(new URL(location.href))){
+    // An identity provider may briefly render an auto-submit form with hidden inputs.
+    const prompt=[...document.querySelectorAll('input')].some(input=>{
+      if(!['text','email','password','tel','number'].includes(input.type)||
+         !input.getClientRects().length||input.closest('[hidden],[aria-hidden=true]')||
+         window.getComputedStyle(input).visibility!=='visible'||
+         input.checkVisibility?.({opacityProperty:true,visibilityProperty:true})===false)return false;
+      if(input.type==='email'||input.type==='password')return true;
+      return ['autocomplete','name','id','placeholder','aria-label'].some(attr=>
+        /user(?:name|id)?|login|account|email|otp|code|captcha|verification|学号|工号|账号|用户名|邮箱|验证码/i
+          .test(input.getAttribute(attr)||''));
+    });
+    return {state:prompt?'login':'wait'};
+  }
+  // A native authentication probe that races a navigation must never run the business reader.
+  if(!job.step)return {state:'wait'};
   const key=Symbol.for('ai-xue.school.'+job.request+'.'+job.step);
   const state=window[key]??={visited:false,pending:false};
   if(state.result){const value=state.result;delete window[key];return value;}
@@ -64,8 +83,9 @@ function readSchool(job){
       if(!loginLabel.test(label(el)))return false;
       try{
         const link=new URL(href,location.href);
-        return !link.username&&!link.password&&(!!url||(link.protocol==='https:'&&
-          !link.port&&(/\.xjtlu\.edu\.cn$/.test(link.hostname)||link.hostname==='login.microsoftonline.com')));
+        const knownIdentity=authenticationHosts?isAuthentication(link):link.protocol==='https:'&&
+          !link.port&&(/\.xjtlu\.edu\.cn$/.test(link.hostname)||link.hostname==='login.microsoftonline.com');
+        return !link.username&&!link.password&&(!!url||knownIdentity);
       }catch{return false;}
     });
     const buttons=all(document,'button[type=button],[role=button]:not(a)').filter(el=>
@@ -78,7 +98,7 @@ function readSchool(job){
       return {state:'wait'};
     }
     if(state.sso&&Date.now()-state.sso<2200)return {state:'wait'};
-    if(prompt||entry)return {state:'login'};
+    if(prompt||entry)return authenticationHosts?waiting():{state:'login'};
     return null;
   }
   function onceClick(el,key='visit'){
