@@ -111,6 +111,15 @@ test('a business page with a login form still waits for the manual menu fallback
   assert.equal(run('ebridge',job).state,'assist');
 });
 
+test('reader skips an unexpected origin and does not follow a same-page sign-in link',()=>{
+  const entry=node('SSO',{href:'/'});
+  entry.click=()=>assert.fail('same-page sign-in reload');
+  const {run,location}=fixture(readers,page([entry]));
+  assert.equal(run('lm',{authenticationHosts:[]}).state,'wait');
+  location.origin='https://unexpected.xjtlu.edu.cn';
+  assert.equal(run('lm').state,'unavailable');
+});
+
 test('ETD keeps paging when a page contains no matching records and prefers record links',()=>{
   const input=node('');Object.assign(input,{value:'',type:'search',dispatchEvent(){}});
   const search=node('Search');const next=node('Next');next.matches=()=>true;
@@ -136,7 +145,12 @@ test('ETD keeps paging when a page contains no matching records and prefers reco
   location.hash='#/SearchDetail/exams';
   const read=()=>run('etd',{courses:['MAT101']});
   assert.equal(read().state,'wait');
-  for(let i=0;i<3;i++){advance(1500);assert.equal(read().state,'working');}
+  for(let i=0;i<2;i++){advance(1500);assert.equal(read().state,'working');}
+  advance(1500);
+  const checkpoint=read();
+  assert.equal(checkpoint.state,'working');
+  assert.equal(checkpoint.partial.partial,true);
+  assert.equal(checkpoint.partial.papers[0].course,'MAT101');
   advance(1500);
   const done=JSON.parse(JSON.stringify(read()));
   assert.equal(done.state,'done');

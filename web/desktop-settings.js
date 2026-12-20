@@ -4,12 +4,12 @@
   const tabs={ai:['square-terminal','AI 服务'],school:['graduation-cap','学校连接']};
   const AI_CACHE_KEY='ai-study-cloud-ai-v1';
   const CLOUD_AGENTS=[
-    {id:'codex',name:'Codex CLI'},
-    {id:'claude',name:'Claude Code'},
-    {id:'copilot',name:'GitHub Copilot CLI'}
+    {id:'codex',name:'Codex CLI',install:'npm install -g @openai/codex',login:'codex login'},
+    {id:'claude',name:'Claude Code',install:'npm install -g @anthropic-ai/claude-code',login:'claude auth login'},
+    {id:'copilot',name:'GitHub Copilot CLI',install:'npm install -g @github/copilot'}
   ];
   const page=()=>$('#desktop-settings');
-  let active='',previous=null,revision=0;
+  let active='',previous=null,revision=0,switching='',guide='';
   function sanitizeCloudAI(data){
     if(!data||typeof data!=='object')return null;
     const agents=Array.isArray(data.agents)?data.agents.filter(a=>a&&a.id!=='ollama'):[];
@@ -57,10 +57,10 @@
         connected:true,
         agents:CLOUD_AGENTS.map(a=>a.id===settings.agent
           ?{...a,installed:true,logged_in:a.id!=='copilot',verified:a.id==='copilot'}
-          :{...a,installed:false,logged_in:false})
+          :a)
       };
     }
-    return null;
+    return {agent:null,model:'',connected:false,agents:[]};
   }
   function cover(){
     for(const node of $$('.exam-shell > :not(.desktop-status),#drawer-root,#selection-tools,.pane-resize-handle'))node.inert=!!active;
@@ -128,7 +128,34 @@
     }
     const content=$('#settings-content');
     if(!content||active!=='ai')return;
-    content.innerHTML=`<div class="account-settings-content">${accountAIHome()}</div>`;
+    const {agent,connected,agents}=accountAI;
+    const name=agents.find(a=>a.id===agent)?.name||CLOUD_AGENTS.find(a=>a.id===agent)?.name;
+    const refresh='<button class="text-button" data-action="account-refresh">刷新检测</button>';
+    const choices=CLOUD_AGENTS.map(service=>{
+      const a=agents.find(row=>row.id===service.id)||service;
+      const chosen=connected&&agent===a.id;
+      const ready=a.installed&&(a.id==='copilot'||a.logged_in);
+      const status=chosen?'已连接':ready?'可用':a.installed?'待登录':a.installed===false?'未安装':'未检测';
+      const open=guide===a.id;
+      const command=a.installed?service.login:service.install;
+      const action=chosen?'<button class="text-button" disabled>已选</button>':ready
+        ?`<button class="outline-button" data-action="agent-connect" data-method="${a.id==='copilot'?'connect':'select'}" data-id="${a.id}">使用</button>`
+        :`<button class="text-button" data-preference="ai-guide" data-id="${a.id}" aria-expanded="${open}">${open?'收起':a.installed?'登录':'安装'}</button>`;
+      return `<div class="ai-choice"><div class="ai-service-row">${icon(a.id==='claude'?'asterisk':'square-terminal')}
+        <strong>${esc(a.name)}</strong><span class="ai-dot" data-ready="${Boolean(ready||chosen)}" role="img" aria-label="${status}" title="${status}"></span>${action}</div>
+        ${open&&!ready&&!chosen&&command?`<div class="ai-command"><code>${esc(command)}</code></div>`:''}</div>`;
+    }).join('');
+    content.innerHTML=`<div class="ai-settings">
+      <div class="ai-service-row ai-summary">
+        <span class="ai-dot" data-ready="${connected}" aria-hidden="true"></span>
+        <strong>${connected?`${esc(name||'AI 服务')} · 已连接`:'未连接'}</strong>
+        ${connected?`<button class="text-button" data-preference="ai-switch" aria-expanded="${switching===agent}">切换</button>`:''}
+        ${refresh}
+      </div>
+      ${!connected||switching===agent?`<div aria-label="云端 CLI">${choices}</div>
+        <details class="ai-key"><summary>使用 API Key…</summary><small>暂未开放</small></details>`:''}
+      <div id="modal-error" role="status" class="error-message"></div>
+    </div>`;
     icons();
   }
   function showTemplates(){
@@ -146,6 +173,7 @@
     if(active==='school')root.StudySchool.leave();
     if(!active)previous={title:document.title,trigger:document.activeElement,restore:options.restore};
     active=tab;
+    switching='';guide='';
     const n=++revision;
     const cachedAI=tab==='ai'&&!options.refresh?rememberedAI():null;
     page().hidden=false;
@@ -154,7 +182,7 @@
       <div class="settings-layout"><nav class="section-nav" aria-label="设置分类">
         ${Object.entries(tabs).map(([key,[glyph,label]])=>`<button data-preference="${key}" ${tab===key?'aria-current="page"':''}>${icon(glyph)}${label}</button>`).join('')}
       </nav><main id="settings-content" class="settings-content" aria-label="${tabs[tab][1]}">
-        ${cachedAI?'':`<p class="settings-loading" role="status">${tab==='ai'?'正在检测云端 AI 服务…':'正在读取设置…'}</p>`}
+        ${cachedAI?'':`<p class="settings-loading" role="status">${tab==='ai'?'检测中…':'加载中…'}</p>`}
       </main></div>`;
     cover();icons();
     $('.settings-layout [aria-current=page]')?.focus({preventScroll:true});
@@ -170,8 +198,8 @@
         const data=sanitizeCloudAI(await api('/api/ai'));
         if(n!==revision)return;
         accountAI=data;
-        writeCachedAI(data);
-        root.StudyDesktop.updateStatus();
+        const {agents,...settings}=data;
+        S.settings=settings;
         showAccount();
       }
     }catch(e){
@@ -184,7 +212,15 @@
     if(!btn)return;
     event.preventDefault();
     if(btn.dataset.preference==='back')hide();
-    else open(btn.dataset.preference,{refresh:btn.hasAttribute('data-reload')}).catch(e=>toast(e.message));
+    else if(btn.dataset.preference==='ai-switch'||btn.dataset.preference==='ai-guide'){
+      if(active!=='ai'||aiBusy)return;
+      if(btn.dataset.preference==='ai-switch'){
+        switching=switching===accountAI.agent?'':accountAI.agent;guide='';
+      }else guide=guide===btn.dataset.id?'':btn.dataset.id;
+      showAccount();
+      const id=btn.dataset.id;
+      $(`[data-preference="${btn.dataset.preference}"]${id?`[data-id="${id}"]`:''}`)?.focus();
+    }else open(btn.dataset.preference,{refresh:btn.hasAttribute('data-reload')}).catch(e=>toast(e.message));
   });
   root.DesktopSettings={open,hide,requireAI,allowLeave,cover,showAccount,showTemplates,tab:()=>active};
 })(window);

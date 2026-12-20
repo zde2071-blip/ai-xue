@@ -82,12 +82,13 @@
        <button class="outline-button" data-school="close">取消</button>
        <button class="primary" data-school="${retry}">${action}</button>`);
   }
-  function status(){
-    if(sample())return '示例资料 · 独立保存';
+  function status(compact=false){
+    if(sample())return compact?'示例资料':'示例资料 · 独立保存';
     const data=desk.data.data,name=schoolName();
     if(!selection())return '未连接学校';
     if(selection()!==xjtlu)return (name||'已选学校')+' · 手动导入';
     if(!data.last_check||canonical(data.school)!==xjtlu)return '西浦 · 待同步';
+    if(compact)return '西浦 · '+(!data.school_report?'已导入':data.check_partial?'部分同步':'已同步');
     const last=root.ExamCalendar.postedAt(data.last_check);
     if(!data.school_report)return '西浦 · 历史记录 '+last;
     return '西浦 · '+(data.check_partial?'部分同步 ':'上次同步 ')+last;
@@ -105,7 +106,6 @@
   function search(){
     invalidate();
     settingsBody(`<h2>学校连接</h2>
-      <p class="school-help">${checking?'检查更新前，请先选择学校。':'选择学校后，可查看支持的同步服务。'}输入校名、简称或域名，例如「西浦」。</p>
       <label class="school-input">${icon('search')}<input type="search" id="school-query" autocomplete="off"
         placeholder="搜索学校" aria-label="搜索学校" maxlength="150"></label>
       <div id="school-options"></div>${selection()?'<button class="text-button" data-school="current">取消更换</button>':''}`);
@@ -150,34 +150,27 @@
       return `<div class="school-site"><span>${text}</span>${item?`<div><a href="${esc(item.url)}" target="_blank" rel="noreferrer">${esc(item.label)} ${icon('arrow-up-right')}</a>
         <a class="school-ref" href="${esc(item.source)}" target="_blank" rel="noreferrer">官网出处</a></div>`:'<small>未找到公开入口</small>'}</div>`;
     }).join('');
-    const login=desktop?`<div class="school-session">
-        <label class="remember-school"><input type="checkbox" id="remember-school" ${remember?'checked':''}>在本机保持登录</label>
-        ${remember?'<button class="text-button" data-school="forget">清除登录态</button>':''}</div>`:
-      '<p class="notice">当前是浏览器预览。请打开 AI 学桌面客户端完成学校登录和同步，或手动添加考试。</p>';
-    const data=desk.data.data;
-    const report=canonical(data.school)===xjtlu&&data.school_report;
-    const action=report?(data.check_partial?'重新检查':'检查更新'):remember?'同步学校资料':'登录并同步';
-    settingsBody(`<h2>学校连接</h2>
-      <div class="school-brand">${icon('graduation-cap')}<strong>${esc(supported?'西交利物浦大学':selected.school.name)}</strong>
-      <button class="text-button" data-school="change">更换学校</button></div>
-      ${supported&&!desktop?`${login}<button class="outline-button" data-school="manual">添加考试</button>`:supported?`
-        <div class="school-sync-actions"><small>${esc(status().replace(/^西浦 · /,''))}</small>
-          <button class="primary" data-school="connect">${action}</button></div>
-        ${report?coverage(report):'<p class="school-help">统一登录后自动查找考试、课程资料和真题题录。确认后才保存。</p>'}
-        ${login}<details class="agent-guide"><summary>同步说明 ${icon('chevron-down')}</summary>
-          <p>从 e-Bridge 读取考试安排，和 Learning Mall 的课程手册逐项核对，并在 ETD 检索真题题录。校方要求补充验证时会打开登录窗口。仅建议在私人电脑上保持登录。</p></details>`:
-        `<p class="school-help">本校暂不支持自动同步。${selected.home?'<a href="'+esc(selected.home)+'" target="_blank" rel="noreferrer">学校官网 ↗</a>':''}</p>
-          ${selected.public_read===false?'<p class="school-caption">未能读取学校官网，可稍后重试。</p>':''}
-          <div class="school-sites">${links}</div><div class="school-links">${directoryLinks}
-          ${selected.home?'<button class="text-button" data-school="current">重新查找</button>':''}
-          <button class="outline-button" data-school="manual">添加考试</button></div>`}`,success);
+    const state=supported?(desktop?status(true).replace(/^西浦 · /,''):'需桌面端'):'手动导入';
+    settingsBody(`<div class="school-connection">
+      <div class="connection-row">${icon('graduation-cap')}
+        <strong>${esc(supported?'西交利物浦大学':selected.school.name)}</strong><small>${esc(state)}</small></div>
+      <div class="school-connection-actions">
+        ${supported&&desktop?`<button class="primary" data-school="connect">同步</button>
+          <button class="text-button" data-school="forget">清除登录</button>`:
+          '<button class="outline-button" data-school="manual">添加考试</button>'}
+        <button class="text-button" data-school="change">切换学校</button>
+      </div>
+      ${supported&&desktop&&!remember?'<label class="remember-school"><input type="checkbox" id="remember-school">保持登录</label>':''}
+      ${supported?'':`<div class="school-sites">${links}</div><div class="school-links">${directoryLinks}
+        ${selected.home?`<a href="${esc(selected.home)}" target="_blank" rel="noreferrer">学校官网 ↗</a>`:''}</div>`}
+    </div>`,success);
   }
   async function settings(check=false,id=selection(),save=false){
-    if(sample())return settingsBody('<h2>学校连接</h2><p class="school-help">体验版使用示例课程和考试，不连接真实学校。请在「AI 学」正式版中选择学校并同步。</p>');
+    if(sample())return settingsBody('<p class="school-help">示例资料</p>');
     checking=check;
     if(!id)return search();
     const n=invalidate();
-    settingsBody(`<h2>学校连接</h2><p class="school-help" role="status">正在查找学校服务…</p>
+    settingsBody(`<p class="school-help" role="status">加载中…</p>
       <button class="outline-button" data-school="change">取消</button>`);
     try{
       const found=await local('/api/schools/discover',{id},20000);
@@ -225,12 +218,20 @@
     if(!tasks.length)return [];
     working('核对课程手册','正在提取考试安排…');
     const failed=[];
+    const deadline=performance.now()+45000;
     for(const [i,{row,item}] of tasks.entries()){
       if(!live(n))break;
       const course=row.shortname.toUpperCase().match(/^[A-Z]{2,8}\s*\d{2,4}(?:TC|[A-Z])?/)?.[0]?.replace(/\s/g,'');
       if(!course||!['folder','resource'].includes(item.kind)||!/^[1-9]\d{0,11}$/.test(item.id))continue;
+      const remaining=deadline-performance.now();
+      if(remaining<=0){
+        row.partial=true;
+        failed.push(course+' 课程手册');
+        continue;
+      }
       const url=`https://core.xjtlu.edu.cn/mod/${item.kind}/view.php?id=${item.id}`;
       let missing=guide.test(item.title);
+      const timer=setTimeout(()=>bridge.cancel(),remaining);
       try{
         $('#sync-step').textContent=`${i+1} / ${tasks.length} · ${course}`;
         $('#sync-hint').textContent='正在本机读取手册中的考核原文，原件不会交给 AI。';
@@ -240,11 +241,14 @@
           if(!live(n))return failed;
           if(!guide.test(attachment.filename)&&!(files.length===1&&guide.test(item.title)))continue;
           if((row.handbooks?.length||0)>=12){missing=true;break;}
-          const result=await local('/api/schools/handbook',{course,attachment},30000);
+          const timeLeft=deadline-performance.now();
+          if(timeLeft<=0){missing=true;break;}
+          const result=await local('/api/schools/handbook',{course,attachment},Math.min(timeLeft,30000));
           (row.handbooks??=[]).push({id:item.id,...result});
           missing=false;
         }
-      }catch(e){if(e.cancelled||!live(n))return failed;missing=true;}
+      }catch(e){if(!live(n))return failed;missing=true;}
+      finally{clearTimeout(timer);}
       if(missing){failed.push(course+' 课程手册');row.partial=true;}
     }
     return failed;
@@ -261,7 +265,7 @@
       const result=await bridge.invoke('connect',{useSaved:true});
       if(!live(n)||!dialog().open)return;
       const snapshot=result.snapshot||{};
-      if(!Object.keys(snapshot).length)throw Error('没有读到可核对的学校资料，请重新登录并检查。');
+      if(!Object.keys(snapshot).length)throw Error('未读取到资料。请重试并在学校窗口手动打开资料页。');
       const guideIssues=await compareHandbooks(snapshot,n);
       if(!live(n)||!dialog().open)return;
       const oldCodes=[...new Set((snapshot.lm?.courses||[]).flatMap(row=>(row.handbooks||[])
@@ -435,12 +439,12 @@ ${esc(c.evidence)}</p></details>`:''}
     if(!keep&&!confirm('清除桌面客户端中保留的学校登录态？已导入的资料会保留。')){home();return;}
     const checkbox=$('#remember-school');
     if(checkbox)checkbox.disabled=true;
-    for(const button of $$('.school-session button,.school-sync-actions button'))button.disabled=true;
+    for(const button of $$('.school-connection-actions button'))button.disabled=true;
     try{
       const response=await bridge.invoke(keep?'retain':'forget');
       if(!live(n))return;
       remember=keep&&response.remember===true;
-      home(remember?'已启用记住登录态。':'已清除学校登录态。');
+      home(remember?'已保持登录':'已清除登录');
     }catch(e){if(live(n)){home();settingsError(e);}}
   }
   async function handle(btn){

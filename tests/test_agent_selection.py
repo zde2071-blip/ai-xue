@@ -21,6 +21,14 @@ class LocalChoice(unittest.TestCase):
         self.login=self.enterContext(patch.object(ai_services,'logged_in',side_effect=lambda k:k=='codex'))
         self.models=self.enterContext(patch.object(local_model,'models',return_value=['math:1b']))
 
+    def test_cloud_discovery_skips_the_local_provider(self):
+        self.path.write_text(json.dumps({'agent':'ollama','local_model':'math:1b'}))
+        state=app.ai_state(cloud_only=True)
+        self.assertEqual({row['id'] for row in state['agents']},{'codex','claude','copilot'})
+        self.assertFalse(state['connected'])
+        self.assertNotIn('ollama',[call.args[0] for call in ai_services.executable.call_args_list])
+        self.models.assert_not_called()
+
     def test_detect_select_disconnect_without_test_prompts(self):
         with patch.object(ai_services,'chat_messages') as send:
             state=app.ai_state()

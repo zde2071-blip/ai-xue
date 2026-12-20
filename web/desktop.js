@@ -38,17 +38,13 @@
   }
   function agentLabel(){
     const settings=S.settings||{};
-    if(settings.agent==='ollama')return 'AI 服务未连接';
-    const agents=typeof accountAI!=='undefined'&&Array.isArray(accountAI?.agents)?accountAI.agents.filter(a=>a.id!=='ollama'):[];
-    const choice=agents.find(row=>row.id===settings.agent);
-    if(choice&&!choice.installed)return choice.name+' · 未检测到';
-    if(choice&&!choice.logged_in&&!choice.verified)return choice.name+' · 请登录';
-    if(!settings.agent&&agents.some(a=>a.logged_in))return '选择 AI 服务';
-    return settings.connected?(settings.model||'AI 服务')+' 已连接':'AI 服务未连接';
+    if(!settings.connected||settings.agent==='ollama')return 'AI 未连接';
+    const name=({codex:'Codex',claude:'Claude',copilot:'Copilot'})[settings.agent]||settings.model||'AI';
+    return name+' 已连接';
   }
   function status(){
     const locked=root.ExamRoom?.active()?'disabled':'';
-    const school=root.StudySchool?.status()||'未连接学校';
+    const school=root.StudySchool?.status(true)||'未连接学校';
     return `<footer class="desktop-status" aria-label="工作区状态">
       <button data-desk="school" ${locked} title="学校连接与同步">${icon('graduation-cap')}<span>${esc(school)}</span></button>
       <button data-desk="ai" ${locked} title="AI 服务">${icon('square-terminal')}<span>${esc(agentLabel())}</span></button>

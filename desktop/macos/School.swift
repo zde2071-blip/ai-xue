@@ -82,13 +82,16 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     private let reader: String
     private let label = NSTextField(labelWithString:"")
     private var timer: Timer?
-    private var deadline: Date = .distantFuture
     private var phase = ""
+    private var phaseStarted: TimeInterval = 0
+    private var phaseSpent: [String:TimeInterval] = [:]
     private var courseCount = -1
-    private var absoluteDeadline: Date = .distantFuture
     private var step = -1
     private var generation = 0
     private var redirects = 0
+    private var visits: [URL:Int] = [:]
+    private var navigation: WKNavigation?
+    private var partial: [String:Any]?
     private var ready = false
     private var busy = false
     private var ended = false
@@ -158,9 +161,11 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
             view.load(URLRequest(url:URL(string:command.destination)!))
             return
         }
-        timer = Timer.scheduledTimer(withTimeInterval:0.6, repeats:true) { [weak self] _ in
+        let poll = Timer(timeInterval:0.25, repeats:true) { [weak self] _ in
             MainActor.assumeIsolated { self?.check() }
         }
+        timer = poll
+        RunLoop.main.add(poll, forMode:.common)
         advance()
     }
     @objc func skip() {
@@ -168,6 +173,8 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     }
     private func advance() {
         guard !ended else { return }
+        if let partial, command.type != "fetch" { snapshot[kind] = partial }
+        partial = nil
         if command.type == "fetch" {
             if step != -1 { end("failed"); return }
             step = 1
@@ -178,33 +185,49 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         ready = false
         busy = false
         phase = ""
+        phaseSpent.removeAll()
         courseCount = -1
-        absoluteDeadline = Date().addingTimeInterval(215)
         redirects = 0
+        visits.removeAll()
         label.stringValue = "请在学校页面完成验证。成功后将自动继续同步。"
         progress("loading")
         view.stopLoading()
         let url = URL(string:Sites.origins[step] + (step == 2 ? "/index.html#/Search" : "/"))!
-        view.load(URLRequest(url:url))
+        navigation = view.load(URLRequest(url:url))
+    }
+    private func elapsed(_ state: String, at now: TimeInterval) -> TimeInterval {
+        (phaseSpent[state] ?? 0) + (phase == state ? now - phaseStarted : 0)
+    }
+    private func remaining() -> TimeInterval {
+        let now = ProcessInfo.processInfo.systemUptime
+        if phase == "login" || phase == "assist" {
+            return 120 - elapsed("login", at:now) - elapsed("assist", at:now)
+        }
+        let loading = elapsed("loading", at:now), reading = elapsed("reading", at:now)
+        return min(60 - loading - reading, phase == "reading" ? 45 - reading : 18 - loading)
+    }
+    private func skipOrFail(_ reason: String) {
+        if ["connect","etd"].contains(command.type) { advance() }
+        else { end("failed", ["reason":reason]) }
     }
     private func progress(_ state: String) {
         guard !ended, phase != state, command.type != "open", Sites.steps.indices.contains(step) else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if !phase.isEmpty { phaseSpent[phase, default:0] += now - phaseStarted }
         phase = state
+        phaseStarted = now
         panel.title = state == "assist" && command.type == "connect"
             ? (step == 0 ? "请打开考试时间表" : "请打开真题检索页")
             : "学校账号登录"
         if state == "assist" { label.stringValue = "请打开对应的考试时间表或真题检索页，读取会自动继续。" }
         if state == "login" || state == "assist" { present() }
         else if panel.isVisible { panel.orderOut(nil) }
-        let seconds: TimeInterval = ["login","assist"].contains(state) ? 175 : state == "reading" ? 85 : 25
-        deadline = min(absoluteDeadline,Date().addingTimeInterval(seconds))
         deliver?("progress", ["step":kind,"phase":phase])
     }
     private func check() {
         guard !ended else { return }
-        if Date() > deadline {
-            if ["connect","etd"].contains(command.type), phase != "login" || !snapshot.isEmpty { advance() }
-            else { end("failed", ["reason":"timeout"]) }
+        if remaining() <= 0 {
+            skipOrFail("timeout")
             return
         }
         let origin = Sites.origins[step]
@@ -241,7 +264,10 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
             guard self.ready, Sites.same(self.view.url,origin) else { return }
             guard case let .success(result) = response, let item = result as? [String:Any],
                   let state = item["state"] as? String else {
-                self.end("failed", ["reason":"reader"]); return
+                self.skipOrFail("reader"); return
+            }
+            if let data = item["partial"] as? [String:Any], JSONSerialization.isValidJSONObject(data) {
+                self.partial = data
             }
             if state == "wait" { return }
             if state == "assist" { self.progress(state); return }
@@ -254,10 +280,11 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
                 }
                 return
             }
-            if state == "unavailable" { self.advance(); return }
+            if state == "unavailable" { self.skipOrFail("reader"); return }
             guard state == "done", let data = item["data"] as? [String:Any],
                   JSONSerialization.isValidJSONObject(data) else { return }
             if self.kind == "asset" { self.end("asset", ["data":data]); return }
+            self.partial = nil
             self.snapshot[self.kind] = data
             self.advance()
         }
@@ -294,12 +321,30 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard let url = action.request.url, Sites.school(url), !action.shouldPerformDownload else {
+        let topLevel = action.targetFrame?.isMainFrame ?? action.sourceFrame.isMainFrame
+        let syncing = command.type != "open" && Sites.steps.indices.contains(step)
+        func reject() {
             decisionHandler(.cancel)
-            if action.targetFrame?.isMainFrame == true, action.request.url?.scheme != "about" {
-                end("failed", ["reason":"blocked"])
+            guard topLevel, action.request.url?.scheme != "about" else { return }
+            let current = generation
+            Task { @MainActor [weak self] in
+                guard let self, !self.ended, self.generation == current else { return }
+                self.skipOrFail("blocked")
             }
-            return
+        }
+        guard let url = action.request.url, Sites.school(url), !action.shouldPerformDownload else {
+            reject(); return
+        }
+        if syncing && topLevel {
+            guard Sites.same(url, Sites.origins[step]) || Sites.authentication(url) else { reject(); return }
+            if phase != "login" && phase != "assist" {
+                var address = URLComponents(url:url,resolvingAgainstBaseURL:false)
+                address?.query = nil
+                address?.fragment = nil
+                let route = address?.url ?? url
+                visits[route, default:0] += 1
+                guard visits[route, default:0] <= 5, visits.values.reduce(0,+) <= 15 else { reject(); return }
+            }
         }
         if action.targetFrame == nil {
             decisionHandler(.cancel)
@@ -307,12 +352,19 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         } else { decisionHandler(.allow) }
     }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        self.navigation = navigation
         generation += 1
         redirects += 1
         ready = false
         busy = false
+        if phase == "reading" { progress("loading") }
     }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard navigation === self.navigation else { return }
+        if command.type != "open", !Sites.same(webView.url,Sites.origins[step]), !Sites.authentication(webView.url) {
+            skipOrFail("blocked")
+            return
+        }
         if phase == "login", !Sites.authentication(webView.url) {
             progress("loading")
         } else if phase == "assist", Sites.authentication(webView.url) {
@@ -320,18 +372,18 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         }
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard navigation === self.navigation else { return }
         ready = true
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        navigationFailed(error)
+        if navigation === self.navigation { navigationFailed(error) }
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        navigationFailed(error)
+        if navigation === self.navigation { navigationFailed(error) }
     }
     private func navigationFailed(_ error: Error) {
         if (error as NSError).code == NSURLErrorCancelled { return }
-        if command.type == "connect", !snapshot.isEmpty { advance() }
-        else { end("failed", ["reason":"network"]) }
+        skipOrFail("network")
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         end("failed", ["reason":"window"])

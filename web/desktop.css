@@ -60,6 +60,21 @@
 .desktop-status button span{overflow:hidden;text-overflow:ellipsis}
 .desktop-status button:last-child{margin-left:auto;flex:none}
 .desktop-status svg{width:14px;height:14px;stroke-width:1.7}
+.desktop-status{gap:8px}
+.ai-settings,.school-connection{max-width:620px}
+.ai-service-row,.connection-row{min-height:42px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ai-service-row strong,.connection-row strong{font-size:14px;font-weight:600}
+.ai-service-row strong{margin-right:auto}
+.ai-service-row>svg,.connection-row>svg{width:16px;height:16px;flex:none}
+.ai-dot{flex:none;width:7px;height:7px;border-radius:50%;background:#888}
+.ai-dot[data-ready=true]{background:#38805e}
+.ai-choice{border-top:1px solid var(--line)}
+.ai-command{display:flex;align-items:center;gap:8px;padding:0 0 8px 24px}
+.ai-command code{min-width:0;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.ai-key{margin-top:14px;font-size:13px}
+.ai-key small,.connection-row small{color:var(--sub)}
+.school-connection-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px}
+.school-connection>.remember-school{margin-top:12px}
 #desktop-settings{position:fixed;inset:0 0 24px;z-index:125;display:grid;grid-template-rows:var(--bar) minmax(0,1fr);background:white}
 .settings-top{display:flex;align-items:center;gap:16px;padding:0 20px;border-bottom:1px solid var(--line)}
 .settings-top>span{color:#bdbdbd}

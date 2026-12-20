@@ -7,7 +7,7 @@ import local_model
 import original_inputs
 
 
-def active_ai(app, scope='learning'):
+def active_ai(app, scope='learning', *, cloud_only=False):
     with app.LOCK:
         try:
             stored = app.read_json(app.CONFIG.with_name('agent.json'))
@@ -15,6 +15,8 @@ def active_ai(app, scope='learning'):
         except (OSError, ValueError, AttributeError):
             agent = None
         if not isinstance(agent,str) or agent not in ai_services.AGENTS:
+            agent = None
+        if cloud_only and agent == 'ollama':
             agent = None
         extra = {}
         if agent == 'ollama':
@@ -43,11 +45,12 @@ def detect(agent):
     return row
 
 
-def ai_state(app):
+def ai_state(app, cloud_only=False):
     # No prompts or credentials during discovery. Probe slow CLIs outside the vault lock.
+    candidates = [agent for agent in ai_services.AGENTS if not cloud_only or agent != 'ollama']
     with ThreadPoolExecutor(max_workers=3) as pool:
-        rows = list(pool.map(detect, ai_services.AGENTS))
-    cfg = app.active_ai()
+        rows = list(pool.map(detect, candidates))
+    cfg = app.active_ai(cloud_only=cloud_only)
     for row in rows:
         if row['id']==cfg['agent']:
             if row['id']=='copilot':
@@ -91,7 +94,7 @@ def ai_route(app, path, data):
             raise app.Problem('AI 设置已更改，请重新操作。',409)
         app.write_json(app.CONFIG.with_name('agent.json'), record)
         app.AI_REVISION += 1
-    return app.ai_state()
+    return app.ai_state(cloud_only=record['agent'] != 'ollama')
 
 
 def ask(app, messages, json_mode=False, scope='learning', max_tokens=6500, originals=None):

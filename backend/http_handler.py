@@ -200,7 +200,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(campus.extension(app.ROOT),content_type='application/zip',
                                     filename='ai-xue-campus.zip',attachment=True)
             if path == '/api/ai':
-                return self.respond(app.ai_state())
+                return self.respond(app.ai_state(cloud_only=True))
             if path == '/api/study':
                 courses = sorted(app.course_records(), key=lambda c: c.get('updated_at', ''), reverse=True)
                 store = app.unit_store()

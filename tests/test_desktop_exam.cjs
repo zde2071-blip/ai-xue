@@ -646,7 +646,8 @@ test('desktop settings excludes profile and templates, remembers connected cloud
   const win={addEventListener(){},
     StudySchool:{settings:async()=>{},leave(){}},ExamRoom:{active:()=>false},
     StudyDesktop:{data:{pending:false},updateStatus(){}}};
-  const doc={title:'AI 学',activeElement:{isConnected:false,focus(){}},addEventListener(){},
+  let click;
+  const doc={title:'AI 学',activeElement:{isConnected:false,focus(){}},addEventListener(_event,handler){click=handler;},
     querySelector:s=>s==='#desktop-settings'?page:s==='#settings-content'?content:s==='#school-dialog'?{open:false}:null,
     querySelectorAll:()=>[]};
   const S={busy:false,threadBusy:false,settings:{connected:true,agent:'codex',model:'Codex CLI'}};
@@ -678,7 +679,8 @@ test('desktop settings excludes profile and templates, remembers connected cloud
   assert.equal(aiCalls,0);
   assert.doesNotMatch(page.innerHTML,/个人资料|data-preference="profile"|讲法与笔记模板|data-preference="templates"|正在检测/);
   assert.match(page.innerHTML,/data-preference="ai"[\s\S]*data-preference="school"/);
-  assert.match(content.innerHTML,/codex/);
+  assert.match(content.innerHTML,/Codex CLI · 已连接/);
+  assert.doesNotMatch(content.innerHTML,/Claude Code|使用 API Key/);
   assert.doesNotMatch(content.innerHTML,/ollama/);
 
   // Explicit refresh calls /api/ai, filters out ollama, and caches the cloud-only list
@@ -687,12 +689,28 @@ test('desktop settings excludes profile and templates, remembers connected cloud
   assert.doesNotMatch(content.innerHTML,/ollama/);
   assert.equal(ctx.accountAI.agents.some(a=>a.id==='ollama'),false);
 
+  const press=(preference,id)=>click({target:{closest:()=>({dataset:{preference,id}})},preventDefault(){}});
+  press('ai-switch');
+  assert.match(content.innerHTML,/Claude Code/);
+  assert.match(content.innerHTML,/使用 API Key…/);
+  assert.doesNotMatch(content.innerHTML,/npm install/);
+  press('ai-guide','claude');
+  assert.match(content.innerHTML,/npm install -g @anthropic-ai\/claude-code/);
+  assert.equal(aiCalls,1);
+
   // Reopening AI settings uses cached cloud AI and does not re-detect
   win.DesktopSettings.hide(true);
   assert.equal(win.DesktopSettings.tab(),'');
   await win.DesktopSettings.open('ai');
   assert.equal(aiCalls,1);
   assert.doesNotMatch(content.innerHTML,/ollama/);
+
+  win.DesktopSettings.hide(true);
+  S.settings={agent:null,connected:false};
+  await win.DesktopSettings.open('ai');
+  assert.match(content.innerHTML,/未连接/);
+  assert.match(content.innerHTML,/GitHub Copilot CLI/);
+  assert.equal(aiCalls,1);
 });
 
 test('malformed location hash falls back to calendar instead of aborting boot',async()=>{
