@@ -771,3 +771,74 @@ test('StudyTemplates.openModal opens templates in modal and refreshes StudyDesk 
   listeners.close();
   assert.equal(pickerRefreshed,2);
 });
+
+test('desktop AI lists six cloud CLIs and connects with an editable API model preset',async()=>{
+  const events={};
+  const cache={};
+  const page={hidden:true,innerHTML:''};
+  const content={innerHTML:''};
+  const agents=[
+    {id:'gemini',name:'Gemini CLI',installed:true},
+    {id:'qwen',name:'Qwen Code',installed:false},
+    {id:'kimi',name:'Kimi CLI',installed:false},
+    {id:'ollama',name:'Ollama',installed:true}
+  ];
+  const S={settings:{}};
+  const doc={
+    querySelector:s=>({'#desktop-settings':page,'#settings-content':content,'#school-dialog':{open:false}})[s]||null,
+    addEventListener:(name,fn)=>{events[name]=fn;}
+  };
+  const win={ExamRoom:{active:()=>false},StudyDesktop:{data:{},updateStatus(){}}};
+  const ctx=vm.createContext({
+    window:win,document:doc,S,modal:{open:false,dataset:{}},aiBusy:false,accountAI:null,
+    $:doc.querySelector,$$:()=>[],icon:n=>n,esc:String,icons(){},
+    localStorage:{setItem:(k,v)=>{cache[k]=v;},getItem:()=>null},
+    aiOperation:async(_label,callback)=>callback(),
+    updateAIState:async result=>{ctx.accountAI=result;S.settings=result;},
+    api:async(path,data)=>{
+      if(path==='/api/ai')return {agent:null,connected:false,agents};
+      assert.equal(path,'/api/ai/connect');
+      assert.deepEqual(JSON.parse(JSON.stringify(data)),{
+        agent:'api',preset:'deepseek',base_url:'https://api.deepseek.com/v1',
+        model:'deepseek-chat',api_key:'test-only-credential'
+      });
+      return {agent:'api',preset:'deepseek',model:'deepseek-chat',connected:true,has_key:true,agents};
+    }
+  });
+  vm.runInContext(file('desktop-settings.js'),ctx);
+  await win.DesktopSettings.open('ai',{refresh:true});
+  for(const name of ['Codex CLI','Claude Code','GitHub Copilot CLI','Gemini CLI','Qwen Code','Kimi CLI']){
+    assert.ok(content.innerHTML.includes(name));
+  }
+  for(const name of ['DeepSeek','豆包','通义千问','Kimi','智谱 GLM','自定义']){
+    assert.ok(content.innerHTML.includes('>'+name+'</option>'));
+  }
+  assert.doesNotMatch(content.innerHTML,/Ollama|暂未开放|npm install|uv tool install/);
+  assert.match(content.innerHTML,/data-method="connect" data-id="gemini">验证并使用/);
+  events.click({target:{closest:()=>({dataset:{preference:'ai-guide',id:'kimi'}})},preventDefault(){}});
+  assert.equal((content.innerHTML.match(/class="ai-command"/g)||[]).length,1);
+  assert.match(content.innerHTML,/uv tool install --python 3.13 kimi-cli/);
+
+  const key={value:''};
+  const form={id:'ai-key-form',elements:{base_url:{},model:{},'ai-key-input':key}};
+  const select={form,name:'preset',value:'glm'};
+  form.elements.preset=select;
+  events.change({target:select});
+  assert.equal(form.elements.base_url.value,'https://open.bigmodel.cn/api/paas/v4');
+  assert.equal(form.elements.model.value,'glm-4-flash');
+  assert.equal(form.elements.base_url.readOnly,true);
+  select.value='custom';
+  events.change({target:select});
+  assert.equal(form.elements.base_url.value,'');
+  assert.equal(form.elements.base_url.readOnly,false);
+  assert.equal(form.elements.model.value,'');
+  select.value='deepseek';
+  events.change({target:select});
+  key.value='test-only-credential';
+  await events.submit({target:form,preventDefault(){}});
+  assert.equal(key.value,'');
+  assert.match(content.innerHTML,/DeepSeek · 已连接/);
+  assert.match(content.innerHTML,/data-action="agent-disconnect">断开/);
+  assert.doesNotMatch(content.innerHTML,/test-only-credential|使用 API Key/);
+  assert.doesNotMatch(JSON.stringify(cache),/test-only-credential|deepseek-chat/);
+});

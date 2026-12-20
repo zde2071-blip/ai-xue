@@ -22,7 +22,7 @@ def attach(cfg,messages,originals,fail):
             parts.append({'type':'text','text':heading+'\n'+text});continue
         mime=MIMES.get(suffix)
         if not mime:raise fail('当前尚不支持直传这种原件格式，请使用 PDF、PPTX、DOCX、图片或文字文件。')
-        if cfg.get('agent') in ('claude', 'copilot') or (cfg.get('agent')=='ollama' and not cfg.get('vision')):
+        if cfg.get('agent') in ('claude', 'copilot', 'gemini', 'qwen', 'kimi', 'api') or (cfg.get('agent')=='ollama' and not cfg.get('vision')):
             if mime.startswith('image/'):
                 raise fail('当前 AI 仅支持文字，请换用支持图片的模型。')
             import re

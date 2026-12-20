@@ -10,7 +10,9 @@ import tempfile
 import threading
 from contextlib import contextmanager
 
-AGENTS = {'codex': 'Codex CLI', 'claude': 'Claude Code', 'copilot':'GitHub Copilot CLI', 'ollama':'Ollama'}
+AGENTS = {'codex': 'Codex CLI', 'claude': 'Claude Code', 'copilot': 'GitHub Copilot CLI',
+          'gemini': 'Gemini CLI', 'qwen': 'Qwen Code', 'kimi': 'Kimi CLI', 'ollama': 'Ollama'}
+VERIFY_ON_CONNECT = ('copilot', 'gemini', 'qwen', 'kimi')
 _SLOTS = threading.BoundedSemaphore(2)
 
 
@@ -83,6 +85,7 @@ def executable(agent):
 
 
 def logged_in(agent):
+    # Other CLIs have no passive login probe. Verify by an explicit chat instead.
     if agent not in ('codex', 'claude'):
         return False
     binary = executable(agent)
@@ -156,6 +159,25 @@ def command(agent, binary, folder, prompt, images):
             raise AIServiceError('Claude Code 当前仅支持文字。请在 AI 服务中切换到 Codex CLI 后重试。')
         return [binary,'-p','--no-session-persistence','--tools','','--strict-mcp-config',
                 '--disable-slash-commands','--output-format','json'], prompt
+    if agent in ('gemini', 'qwen', 'kimi'):
+        if images:
+            raise AIServiceError('当前 CLI 接入仅支持文字，请切换到支持图片的模型。')
+        if agent == 'gemini':
+            (folder / 'gemini-settings.json').write_text(json.dumps({
+                'hooksConfig': {'enabled': False}, 'general': {'enableAutoUpdate': False},
+            }), encoding='utf-8')
+            return [binary, '--approval-mode', 'plan', '--extensions', 'none',
+                    '--allowed-mcp-server-names', 'ai-xue-disabled', '--output-format', 'json'], prompt
+        if agent == 'qwen':
+            return [binary, '--safe-mode', '--approval-mode', 'plan', '--output-format', 'text'], prompt
+        (folder / 'system.md').write_text('你是 AI 学的课程助手。只回复用户问题。', encoding='utf-8')
+        (folder / 'agent.yaml').write_text(
+            'version: 1\nagent:\n  name: ai-xue\n  system_prompt_path: system.md\n  tools: []\n',
+            encoding='utf-8')
+        (folder / 'skills').mkdir()
+        return [binary, '--print', '--input-format', 'text', '--final-message-only',
+                '--agent-file', str(folder / 'agent.yaml'), '--skills-dir', str(folder / 'skills'),
+                '--mcp-config', '{"mcpServers":{}}'], prompt
     if agent != 'codex':
         raise AIServiceError('未支持的本机命令。')
     args = [binary,'exec','--ephemeral','--ignore-user-config','--skip-git-repo-check',
@@ -181,6 +203,9 @@ def run(args, body, folder):
         'HOME','USER','LANG','LC_ALL','TMPDIR','SystemRoot','TEMP','TMP','USERPROFILE',
         'SYSTEMROOT','COMSPEC','PATHEXT','APPDATA','LOCALAPPDATA','CODEX_HOME','HTTPS_PROXY','HTTP_PROXY','NO_PROXY')}
     env['PATH'] = search_path()
+    gemini_settings = folder / 'gemini-settings.json'
+    if gemini_settings.is_file():
+        env['GEMINI_CLI_SYSTEM_SETTINGS_PATH'] = str(gemini_settings)
     with subprocess.Popen(args, cwd=folder, env=env, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           start_new_session=os.name=='posix', creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)) as proc, tracked(proc):
@@ -203,12 +228,15 @@ def run(args, body, folder):
 
 def chat_messages(cfg, messages, max_tokens=6500, json_mode=False):
     agent = cfg['agent']
-    binary = executable(agent)
-    if not binary:
+    binary = executable(agent) if agent != 'api' else None
+    if agent != 'api' and not binary:
         raise AIServiceError('未找到所选 Agent，请先安装并登录 CLI。')
     if not _SLOTS.acquire(blocking=False):
         raise AIServiceError('Agent 正在处理其他任务，请稍后重试。')
     try:
+        if agent == 'api':
+            import compatible_api
+            return compatible_api.answer(cfg, messages, max_tokens, json_mode)
         if agent=='ollama':
             import local_model
             return local_model.answer(cfg.get('local_model'), messages, max_tokens, json_mode)
@@ -218,8 +246,10 @@ def chat_messages(cfg, messages, max_tokens=6500, json_mode=False):
             output = run(args, body, folder)
             if agent == 'codex':
                 answer = (folder/'answer.txt').read_text(encoding='utf-8')
-            elif agent == 'copilot':
+            elif agent in ('copilot', 'qwen', 'kimi'):
                 answer = output.decode('utf-8')
+            elif agent == 'gemini':
+                answer = json.loads(output).get('response')
             else:
                 result = json.loads(output)
                 if result.get('type')!='result' or result.get('is_error'):

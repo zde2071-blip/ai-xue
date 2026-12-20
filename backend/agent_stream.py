@@ -310,7 +310,7 @@ def command_stream(agent, binary, messages, folder, emit):
 def answer(cfg, messages):
     path, emit = current()
     agent = cfg['agent']
-    if agent in ('copilot','ollama'):
+    if agent not in ('codex', 'claude'):
         emit('agent', {'transport':agent,'resumed':False})
         answer = agents.chat_messages(cfg, messages)
         emit('delta', {'text':answer})
