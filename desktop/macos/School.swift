@@ -96,6 +96,7 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     private var busy = false
     private var ended = false
     private var snapshot: [String:Any] = [:]
+    private var errors: [String:String] = [:]
     private var kind: String { command.type == "fetch" ? "asset" : Sites.steps[step] }
 
     init(_ job: Command, reader: String, store: WKWebsiteDataStore) {
@@ -169,7 +170,7 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         advance()
     }
     @objc func skip() {
-        if ["connect","etd"].contains(command.type) { advance() }
+        if ["connect","etd"].contains(command.type) { skipOrFail("cancelled") }
     }
     private func advance() {
         guard !ended else { return }
@@ -180,7 +181,12 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
             step = 1
         } else if command.type == "etd" && step == -1 { step = 2 }
         else { step += 1 }
-        if step >= Sites.steps.count { end("result", ["snapshot":snapshot]); return }
+        if step >= Sites.steps.count {
+            var result: [String:Any] = ["snapshot":snapshot]
+            if !errors.isEmpty { result["errors"] = errors }
+            end("result", result)
+            return
+        }
         generation += 1
         ready = false
         busy = false
@@ -207,8 +213,15 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         return min(60 - loading - reading, phase == "reading" ? 45 - reading : 18 - loading)
     }
     private func skipOrFail(_ reason: String) {
-        if ["connect","etd"].contains(command.type) { advance() }
-        else { end("failed", ["reason":reason]) }
+        if ["connect","etd"].contains(command.type), Sites.steps.indices.contains(step) {
+            record(reason)
+            advance()
+        } else {
+            end("failed", ["reason":reason == "session" || reason == "unavailable" ? "reader" : reason])
+        }
+    }
+    private func record(_ reason: String) {
+        errors[kind] = ["timeout","session","cancelled"].contains(reason) ? reason : "unavailable"
     }
     private func progress(_ state: String) {
         guard !ended, phase != state, command.type != "open", Sites.steps.indices.contains(step) else { return }
@@ -227,7 +240,7 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     private func check() {
         guard !ended else { return }
         if remaining() <= 0 {
-            skipOrFail("timeout")
+            skipOrFail(phase == "login" ? "session" : "timeout")
             return
         }
         let origin = Sites.origins[step]
@@ -280,11 +293,15 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
                 }
                 return
             }
-            if state == "unavailable" { self.skipOrFail("reader"); return }
+            if state == "unavailable" {
+                self.skipOrFail(item["reason"] as? String ?? "unavailable")
+                return
+            }
             guard state == "done", let data = item["data"] as? [String:Any],
                   JSONSerialization.isValidJSONObject(data) else { return }
             if self.kind == "asset" { self.end("asset", ["data":data]); return }
             self.partial = nil
+            if let reason = item["reason"] as? String { self.record(reason) }
             self.snapshot[self.kind] = data
             self.advance()
         }
@@ -316,8 +333,17 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         deliver = nil
     }
     func windowWillClose(_ notification: Notification) {
-        panel.delegate = nil
-        end(command.type == "open" ? "opened" : "cancelled")
+        if ["connect","etd"].contains(command.type) {
+            // Advance after AppKit finishes closing so the same window can present another login.
+            let current = generation
+            Task { @MainActor [weak self] in
+                guard let self, !self.ended, current == self.generation else { return }
+                self.skipOrFail("cancelled")
+            }
+        } else {
+            panel.delegate = nil
+            end(command.type == "open" ? "opened" : "cancelled")
+        }
     }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
@@ -383,9 +409,9 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     }
     private func navigationFailed(_ error: Error) {
         if (error as NSError).code == NSURLErrorCancelled { return }
-        skipOrFail("network")
+        skipOrFail((error as NSError).code == NSURLErrorTimedOut ? "timeout" : "network")
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        end("failed", ["reason":"window"])
+        skipOrFail("window")
     }
 }

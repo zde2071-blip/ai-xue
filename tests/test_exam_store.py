@@ -42,6 +42,20 @@ class ExamCases(unittest.TestCase):
     def merge(self, data):
         return app.route_post('/api/schools/merge', data)
 
+    def test_sparse_ebridge_rows_keep_undated_exams_and_localized_dates(self):
+        sample = {'ebridge': {'headers': list(HEADERS), 'rows': [
+            ['MAT101', 'Vectors', '', '', '', '', '', '', '', '', ''],
+            ['BIO102', '', '2027年1月12日', '', '', '下午 2：30', '', '', '', '', ''],
+        ]}}
+        first = self.preview(sample)
+        self.assertTrue(first['school_report']['ebridge']['partial'])
+        saved = self.merge(first)
+        by_course = {row['course']: row for row in saved['exams']}
+        self.assertFalse(by_course['MAT101']['date'])
+        self.assertEqual(by_course['BIO102']['date'], '2027-01-12')
+        self.assertEqual(by_course['BIO102']['start'], '14:30')
+        self.assertFalse(self.preview(sample)['changes'])
+
     def test_old_xjtlu_slug_is_read_without_fabricating_a_verified_sync(self):
         import json
         self.store.path.parent.mkdir(parents=True, exist_ok=True)

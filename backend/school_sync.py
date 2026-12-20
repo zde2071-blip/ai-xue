@@ -59,6 +59,7 @@ def number(value):
 
 def date_value(raw):
     value = re.sub(r'\s+', ' ', raw.replace(',', ' ').strip())
+    value = re.sub(r'^(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日?$', r'\1-\2-\3', value)
     for fmt in ('%Y-%m-%d', '%d/%m/%Y', '%Y/%m/%d', '%d-%m-%Y', '%d %b %Y',
                 '%d %B %Y', '%d-%b-%Y', '%d/%b/%Y', '%d-%b-%y', '%b %d %Y', '%B %d %Y'):
         try:
@@ -69,10 +70,12 @@ def date_value(raw):
 
 
 def clock_value(raw):
-    value = re.sub(r'\s+', '', raw).upper().replace('.', ':')
-    if value in ('', '-', 'TBC', 'N/A'):
+    value = re.sub(r'\s+', '', raw).upper().replace('.', ':').replace('：', ':')
+    if value.startswith(('上午', '下午')):
+        value = value[2:] + ('AM' if value.startswith('上午') else 'PM')
+    if value in ('', '-', 'TBC', 'TBA', 'N/A', '待定', '待公布'):
         return ''
-    for fmt in ('%H:%M', '%H:%M:%S', '%I:%M%p', '%H%M'):
+    for fmt in ('%H:%M', '%H:%M:%S', '%I:%M%p', '%I:%M:%S%p', '%H%M'):
         try:
             return datetime.strptime(value, fmt).strftime('%H:%M')
         except ValueError:
@@ -99,10 +102,12 @@ def _ebridge_rows(table):
             text(raw[i], 250) for i in indexes)
         course = code(module)
         try:
-            day, start, admission = date_value(day), clock_value(start), clock_value(admission)
+            day, start, admission = date_value(day) if day else '', clock_value(start), clock_value(admission)
         except Problem:
             partial = True
             continue
+        if not day:
+            partial = True
         values = clean_fields({'course': course, 'module_title': name, 'title': '期末',
                                'date': day, 'start': start,
                                'admission': admission, 'duration': duration,
@@ -299,7 +304,7 @@ def match_exam(records, imported, taken):
     same = [r for r in candidates if r.get('date') == imported['date']
             and (not r.get('start') or r['start'] == imported['start'])]
     finals = [r for r in candidates if re.search(r'期末|final|examination', r.get('title', ''), re.I)
-              and (not r.get('date') or season(r['date']) == season(imported['date']))]
+              and (not r.get('date') or imported['date'] and season(r['date']) == season(imported['date']))]
     if len(same) == 1:
         return same[0]
     if len(finals) == 1:
@@ -379,7 +384,7 @@ def plan(records, resources, snapshot):
             offer(row, values, 'e-Bridge')
         timetable[row['id']] = values['date']
         taken.add(row['id'])
-        if values['course'] in covered and not exams_partial:
+        if values['date'] and values['course'] in covered and not exams_partial:
             verified.add(row['id'])
 
     seen = {}

@@ -114,12 +114,12 @@ test('cancel, close, unexpected replies and release all settle and clean up corr
   }
 });
 
-function schoolUI({school='',host='browser',online=true}={}){
+function schoolUI({school='',host='browser',online=true,api=()=>{throw Error('unexpected local request');}}={}){
   const opened=[],messages=[],timers=new Map(),listeners={},nodes={};
   let key=0;
   const dialog={open:false,innerHTML:'',showModal(){this.open=true;},replaceChildren(){this.innerHTML='';},
     close(){this.open=false;listeners.close?.();},addEventListener(name,fn){listeners[name]=fn;}};
-  const document={getElementById:id=>id==='school-dialog'?dialog:null,addEventListener(){}};
+  const document={getElementById:id=>id==='school-dialog'?dialog:null,addEventListener(name,fn){listeners[name]=fn;}};
   const channel={postMessage:raw=>messages.push(JSON.parse(raw)),addEventListener(name,fn){listeners[name]=fn;}};
   const window={StudyDesktop:{data:{data:{exams:[],preferred_school:school}}},DesktopSettings:{open:(...args)=>opened.push(args)},
     addEventListener:(type,fn)=>{listeners[type]=fn;}};
@@ -128,11 +128,11 @@ function schoolUI({school='',host='browser',online=true}={}){
   const ctx=vm.createContext({window,document,navigator:{onLine:online},crypto,AbortController,
     setTimeout:(fn,ms)=>{timers.set(++key,{fn,ms});return key;},clearTimeout:id=>timers.delete(id),
     icons(){},esc:String,icon:()=>'',$:id=>nodes[id]??={textContent:''},
-    api:()=>{throw Error('quick launch must not await a local request');}});
+    api,toast(){}});
   for(const name of ['school-bridge','school']){
     vm.runInContext(fs.readFileSync(require.resolve('../web/'+name+'.js'),'utf8'),ctx);
   }
-  window.ExamCalendar={postedAt:date=>date.slice(0,10)};
+  window.ExamCalendar={postedAt:date=>date.slice(0,10),fields:{}};
   return {ui:window.StudySchool,dialog,opened,messages,listeners,timers,nodes,data:window.StudyDesktop.data.data};
 }
 test('legacy school IDs retain their date without claiming all sites succeeded',()=>{
@@ -180,7 +180,64 @@ test('both desktop message transports replace progress with actionable errors in
     timers.values().next().value.fn();await retry;
     assert.match(dialog.innerHTML,/没有打开学校窗口/);assert.doesNotMatch(dialog.innerHTML,/sync-step/);
     dialog.close();
-    const cancel=ui.open(true);dialog.close();await cancel;
+    const cancel=ui.open(true);
+    click(listeners,'cancel-sync');
+    await cancel;
+    assert.ok(messages.some(message=>message.type==='cancel'));
     assert.equal(dialog.open,false);assert.equal(dialog.innerHTML,'');assert.equal(timers.size,0);
   }
+});
+
+function click(listeners,action){
+  const button={dataset:{school:action}};
+  listeners.click({target:{closest:()=>button},preventDefault(){}});
+}
+
+test('closing progress keeps the native request alive and the bottom status opens the completed preview',async()=>{
+  const snapshot={lm:{courses:[]}};
+  const calls=[];
+  const {ui,dialog,messages,listeners,timers}=schoolUI({
+    school:'03zmrmn05',host:'mac',api:async(path,data)=>{
+      calls.push([path,data]);
+      return {changes:[{id:'material',kind:'material',course:'MAT101',title:'Lecture',
+        source:'Learning Mall',after:{module:'MAT101'}}]};
+    }
+  });
+  const check=ui.open(true);
+  assert.match(dialog.innerHTML,/后台同步/);
+  const {request}=messages[0];
+  click(listeners,'close');
+  ui.leave();
+  ui.receive({request,type:'progress',step:'lm',phase:'reading',completed:1,total:2});
+  assert.equal(ui.status(true),'西浦 · 读取课程…');
+  assert.deepEqual(messages.map(message=>message.type),['connect']);
+  assert.equal(dialog.open,false);
+  await ui.open();
+  assert.match(dialog.innerHTML,/已读完 1 \/ 2 门课/);
+  dialog.close();
+  ui.receive({request,type:'result',snapshot,errors:{ebridge:'unavailable',etd:'timeout'}});
+  await check;
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)),[['/api/schools/preview',{snapshot}]]);
+  assert.ok(!messages.some(message=>message.type==='cancel'));
+  assert.equal(timers.size,0);
+  assert.equal(dialog.open,false);
+  assert.equal(ui.status(true),'西浦 · 有更新 · 待核对');
+  await ui.open();
+  assert.match(dialog.innerHTML,/核对学校资料/);
+  assert.match(dialog.innerHTML,/e-Bridge 未找到考试表/);
+  assert.match(dialog.innerHTML,/ETD 读取超时/);
+});
+
+test('all-site failure stays in the status bar until opened for reasons and retry',async()=>{
+  const {ui,dialog,messages}=schoolUI({school:'03zmrmn05',host:'mac'});
+  const check=ui.open(true);
+  dialog.close();
+  ui.receive({request:messages[0].request,type:'result',snapshot:{},
+    errors:{ebridge:'unavailable',lm:'session',etd:'cancelled'}});
+  await check;
+  assert.equal(dialog.open,false);
+  assert.equal(ui.status(true),'西浦 · e-Bridge 未找到考试表');
+  await ui.open();
+  assert.match(dialog.innerHTML,/e-Bridge 未找到考试表 · Learning Mall 需重新登录 · ETD 已跳过/);
+  assert.match(dialog.innerHTML,/data-school="retry"/);
 });

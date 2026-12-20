@@ -3,12 +3,19 @@
   const desk=root.StudyDesktop;
   const sites={exams:'考试查询',courses:'教学平台',papers:'往年真题'};
   const steps={ebridge:'e-Bridge · 考试时间表',lm:'Learning Mall · 课件与老师通知',etd:'ETD · Past Exam Papers',asset:'Learning Mall · 课件原件'};
+  const siteNames={ebridge:'e-Bridge',lm:'Learning Mall',etd:'ETD'};
+  const statuses={ebridge:'读取考试',lm:'读取课程',etd:'查询真题',asset:'读取课程手册'};
+  const siteIssue=(step,reason)=>siteNames[step]+' '+({
+    session:'需重新登录',timeout:'读取超时',cancelled:'已跳过',
+    unavailable:step==='ebridge'?'未找到考试表':'资料页不可用'
+  }[reason]||'资料页不可用');
   const labels={handbook:'课程手册',exam:'新增考试',field:'考试信息',notice:'老师通知',material:'课件',quiz:'在线练习',paper:'往年真题',catalog:'真题库入口'};
   const dialog=()=>document.getElementById('school-dialog');
   const panel=()=>document.getElementById('school-settings');
   const xjtlu='03zmrmn05';
   const canonical=id=>id==='xjtlu'?xjtlu:id;
   let selected=null,remember=true,preview=null,revision=0,searchTimer,request,checking=false;
+  let syncView=null,syncResult=null;
   const sample=()=>root.navigator?.userAgent?.includes('AiXueSample/');
   const native=()=>root.webkit?.messageHandlers?.studySchool||root.chrome?.webview;
   const selection=()=>{
@@ -27,17 +34,16 @@
     transport:native,
     courses:()=>[...new Set([...localAliases(),...desk.data.data.exams.flatMap(e=>aliases(root.ExamPreparation.code(e.course)))])].slice(0,60),
     progress:(step,phase,event)=>{
-      const title=$('#sync-step'),hint=$('#sync-hint');
-      if(!title||!hint)return;
       const names={loading:'正在加载',login:'等待登录',assist:'等待打开资料页',reading:'正在读取'};
-      title.textContent=names[phase]+' · '+(steps[step]||'学校窗口');
-      hint.textContent=phase==='login'?'请在学校窗口完成身份验证，成功后会自动继续。':
+      const stage=names[phase]+' · '+(steps[step]||'学校窗口');
+      let hint=phase==='login'?'请在学校窗口完成身份验证，成功后会自动继续。':
         phase==='assist'?'请在学校窗口打开考试时间表或真题检索页，资料出现后会自动继续。':
         phase==='reading'?'正在核对学校资料。确认差异后才会合入。':'正在沿用学校会话，无需手动跳转。';
       if(step==='lm'&&phase==='reading'&&Number.isInteger(event?.completed)&&Number.isInteger(event?.total))
-        hint.textContent=`已读完 ${event.completed} / ${event.total} 门课，正在汇总课件与通知。`;
-      const skip=$('[data-school=skip]');
-      if(skip)skip.disabled=!steps[step];
+        hint=`已读完 ${event.completed} / ${event.total} 门课，正在汇总课件与通知。`;
+      const short=phase==='login'?'等待登录':phase==='assist'?'等待打开资料页':statuses[step]||'连接学校';
+      if(syncView)updateSync(stage,hint,short+'…',!!steps[step]);
+      else updateWorking(stage,hint,!!steps[step]);
     }
   });
   root.chrome?.webview?.addEventListener?.('message',event=>bridge.receive(event.data));
@@ -65,11 +71,33 @@
     if(!el.open)el.showModal();
     icons();
   }
+  function updateWorking(stage,hint,canSkip){
+    if(!dialog().open)return;
+    const title=$('#sync-step'),node=$('#sync-hint'),skip=$('[data-school=skip]');
+    if(title)title.textContent=stage;
+    if(node)node.textContent=hint;
+    if(skip)skip.disabled=!canSkip;
+  }
+  function updateSync(stage,hint,short,canSkip=false){
+    Object.assign(syncView,{stage,hint,canSkip,short});
+    updateWorking(stage,hint,canSkip);
+    desk.updateStatus?.();
+  }
   function working(title,stage,skip=false){
+    if(syncView){
+      Object.assign(syncView,{title,skip});
+      updateSync(stage,'正在检查学校会话。学校要求验证时会打开登录窗口。',stage);
+      if(dialog().open)showWorking();
+      return;
+    }
+    showWorking({title,stage,skip,hint:'正在检查学校会话。学校要求验证时会打开登录窗口。'});
+  }
+  function showWorking({title,stage,skip,hint,canSkip}=syncView){
     display(title,`<div class="school-working" role="status" aria-live="polite">${icon('loader-circle')}<strong id="sync-step">${esc(stage)}</strong></div>
-      <p class="school-help" id="sync-hint">正在检查学校会话。学校要求验证时会打开登录窗口。</p>`,
-      '<button class="outline-button" data-school="close">取消</button>'+
-      (skip?'<button class="outline-button" data-school="skip" disabled>跳过此站</button>':''));
+      <p class="school-help" id="sync-hint">${esc(hint)}</p>`,
+      (syncView?'<button class="outline-button" data-school="cancel-sync">取消同步</button><button class="primary" data-school="close">后台同步</button>':
+        '<button class="outline-button" data-school="close">取消</button>')+
+      (skip?`<button class="outline-button" data-school="skip" ${canSkip?'':'disabled'}>跳过此站</button>`:''));
   }
   function browserHelp(){
     display('从学校同步','<p class="school-help">学校登录需要 AI 学桌面客户端。普通浏览器可以手动添加考试。</p>',
@@ -87,6 +115,8 @@
     const data=desk.data.data,name=schoolName();
     if(!selection())return '未连接学校';
     if(selection()!==xjtlu)return (name||'已选学校')+' · 手动导入';
+    if(syncView)return '西浦 · '+syncView.short;
+    if(syncResult)return '西浦 · '+syncResult.short;
     if(!data.last_check||canonical(data.school)!==xjtlu)return '西浦 · 待同步';
     if(compact)return '西浦 · '+(!data.school_report?'已导入':data.check_partial?'部分同步':'已同步');
     const last=root.ExamCalendar.postedAt(data.last_check);
@@ -167,6 +197,7 @@
   }
   async function settings(check=false,id=selection(),save=false){
     if(sample())return settingsBody('<p class="school-help">示例资料</p>');
+    if(syncView)return settingsBody('<p class="school-help">西浦正在同步。点击底栏可查看进度。</p>');
     checking=check;
     if(!id)return search();
     const n=invalidate();
@@ -178,6 +209,7 @@
       if(save){
         const state=await local('/api/schools/select',{id,etag:desk.data.data.etag});
         if(!live(n)||!panel())return;
+        if(canonical(state.preferred_school)!==selection()){syncResult=null;preview=null;}
         desk.data.data=state;
         try{localStorage.removeItem('desk-school');}catch{}
         desk.updateStatus();
@@ -199,12 +231,18 @@
   }
   function occupied(){
     if(dialog().open)return true;
-    if(!bridge.busy())return false;
+    if(!syncView&&!bridge.busy())return false;
     settingsError(Error('学校窗口正在处理。请先关闭已打开的学校窗口，或等当前操作完成。'));
     return true;
   }
   async function open(check=false){
     if(sample()&&check){toast('体验版使用示例资料，请在「AI 学」正式版中同步学校。');return;}
+    if(dialog().open)return;
+    if(syncView)return showWorking();
+    if(!check&&syncResult){
+      if(syncResult.error)return failure(syncResult.error);
+      return drawChanges();
+    }
     if(occupied())return;
     if(check&&!bridge.available())return browserHelp();
     if(!check||!selection()||selection()!==xjtlu)return root.DesktopSettings.open('school',{check});
@@ -233,8 +271,8 @@
       let missing=guide.test(item.title);
       const timer=setTimeout(()=>bridge.cancel(),remaining);
       try{
-        $('#sync-step').textContent=`${i+1} / ${tasks.length} · ${course}`;
-        $('#sync-hint').textContent='正在本机读取手册中的考核原文，原件不会交给 AI。';
+        updateSync(`${i+1} / ${tasks.length} · ${course}`,
+          '正在本机读取手册中的考核原文，原件不会交给 AI。','读取课程手册…');
         const response=await bridge.invoke('fetch',{url});
         const files=response.data?.files||[];
         for(const attachment of files){
@@ -258,23 +296,40 @@
     if(selection()!==xjtlu)return root.DesktopSettings.open('school',{check:true});
     if(!bridge.available())return browserHelp();
     if(navigator.onLine===false)return failure('当前处于离线状态。请连接网络后重新检查。');
-    const n=invalidate();preview=null;
+    const n=invalidate();
+    preview=null;syncResult=null;syncView={};
     working('正在连接西浦','正在检查学校会话…',true);
+    showWorking();
     try{
       // Quick checks use the host's saved preference. No network lookup or preference round trip blocks the window.
       const result=await bridge.invoke('connect',{useSaved:true});
-      if(!live(n)||!dialog().open)return;
+      if(!live(n))return;
       const snapshot=result.snapshot||{};
-      if(!Object.keys(snapshot).length)throw Error('未读取到资料。请重试并在学校窗口手动打开资料页。');
+      const errors={...result.errors};
+      const sites=Object.keys(siteNames);
+      const issues=sites.filter(k=>errors[k]||!snapshot[k]).map(k=>siteIssue(k,errors[k]));
+      const {ebridge,lm,etd}=snapshot;
+      const hasData={
+        ebridge:[ebridge?.rows,ebridge?.modules,ebridge?.handbooks].some(rows=>rows?.length),
+        lm:lm?.courses?.some(row=>!row.partial||row.materials?.length||row.notices?.length),
+        etd:etd?.papers?.length
+      };
+      if(!sites.some(k=>snapshot[k]&&(!errors[k]||hasData[k]))){
+        const message=issues.join(' · ')||'学校资料页不可用，请重试。';
+        finishSync({short:issues[0]||'同步失败',error:message});
+        return;
+      }
       const guideIssues=await compareHandbooks(snapshot,n);
-      if(!live(n)||!dialog().open)return;
+      if(!live(n))return;
       const oldCodes=[...new Set((snapshot.lm?.courses||[]).flatMap(row=>(row.handbooks||[])
         .flatMap(guide=>aliases(guide.previous_codes))))].slice(0,12);
       if(oldCodes.length){
         working('正在查询曾用课程代码','ETD · Past Exam Papers',true);
         try{
-          const previous=(await bridge.invoke('etd',{courses:oldCodes,useSaved:true})).snapshot?.etd;
-          if(!live(n)||!dialog().open)return;
+          const extra=await bridge.invoke('etd',{courses:oldCodes,useSaved:true});
+          const previous=extra.snapshot?.etd;
+          if(extra.errors?.etd)guideIssues.push(siteIssue('etd',extra.errors.etd));
+          if(!live(n))return;
           if(previous){
             const initial=snapshot.etd;
             const found=new Map([...(initial?.papers||[]),...previous.papers].map(row=>
@@ -282,22 +337,30 @@
             snapshot.etd={...previous,papers:[...found.values()].slice(0,500),
               partial:!!(initial?.partial||previous.partial||found.size>500)};
           }else guideIssues.push('ETD 曾用课程代码');
-        }catch(e){if(e.cancelled||!live(n))return;guideIssues.push('ETD 曾用课程代码');}
+        }catch(e){if(!live(n))return;guideIssues.push('ETD 曾用课程代码');}
       }
       working('核对考试与课程','正在比对本机资料…');
-      $('#sync-hint').textContent='稍后可以选择要合入的内容。';
+      updateSync('正在比对本机资料…','稍后可以选择要合入的内容。','核对资料…');
       const changes=await local('/api/schools/preview',{snapshot});
-      if(!live(n)||!dialog().open)return;
-      const partial=['ebridge','lm','etd'].filter(k=>!snapshot[k]).map(k=>steps[k]);
-      if(snapshot.etd?.partial)partial.push(steps.etd);
-      if(snapshot.ebridge?.partial)partial.push(steps.ebridge);
+      if(!live(n))return;
+      const partial=[...issues];
+      if(snapshot.lm?.partial&&!errors.lm)partial.push(steps.lm);
+      if(snapshot.etd?.partial&&!errors.etd)partial.push(steps.etd);
+      if(snapshot.ebridge?.partial&&!errors.ebridge)partial.push(steps.ebridge);
       for(const row of snapshot.lm?.courses||[])if(row.partial)partial.push(row.shortname);
       preview={...changes,snapshot,partial:[...new Set([...guideIssues,...partial])]};
-      drawChanges();
+      finishSync({short:changes.changes.length?'有更新 · 待核对':partial.length?'部分读取 · 待核对':'读取完成 · 待核对'});
     }catch(e){
-      if(!live(n)||!dialog().open)return;
-      bridge.release();failure(e.message);
+      if(!live(n))return;
+      finishSync({short:'同步失败',error:e.message});
     }
+  }
+  function finishSync(result){
+    syncView=null;syncResult=result;
+    bridge.release();
+    desk.updateStatus?.();
+    if(!dialog().open)return;
+    if(result.error)failure(result.error);else drawChanges();
   }
   function changeTitle(change){
     const field=root.ExamCalendar.fields[change.field];
@@ -378,7 +441,11 @@ ${esc(c.evidence)}</p></details>`:''}
     const {snapshot,etag,revision:version}=preview;
     const action=$('[data-school=merge]');
     if(action)action.textContent='正在合入…';
-    const saved=await local('/api/schools/merge',{snapshot,etag,revision:version,selected:choice},30000);
+    const result=syncResult;
+    syncResult=null;
+    let saved;
+    try{saved=await local('/api/schools/merge',{snapshot,etag,revision:version,selected:choice},30000);}
+    catch(error){if(live(n))syncResult=result;throw error;}
     if(!live(n))return;
     desk.data.data=saved;render();
     let count=0,skipped=0;
@@ -450,6 +517,12 @@ ${esc(c.evidence)}</p></details>`:''}
   async function handle(btn){
     const action=btn.dataset.school;
     if(action==='close'){dialog().close();return;}
+    if(action==='cancel-sync'&&syncView){
+      syncView=null;syncResult=null;
+      invalidate();bridge.release();desk.updateStatus?.();
+      dialog().close();return;
+    }
+    if(syncView&&!['skip','connect'].includes(action))return;
     if(action==='manual'){
       if(dialog().open)dialog().close();
       if(root.DesktopSettings?.tab())root.DesktopSettings.hide();
@@ -457,6 +530,7 @@ ${esc(c.evidence)}</p></details>`:''}
     }
     if(action==='skip'){bridge.skip();return;}
     if(action==='manage'||action==='retry'){
+      syncResult=null;desk.updateStatus?.();
       dialog().addEventListener('close',()=>open(action==='retry').catch(e=>toast(e.message)),{once:true});
       dialog().close();return;
     }
@@ -500,7 +574,7 @@ ${esc(c.evidence)}</p></details>`:''}
     }
   });
   document.addEventListener('input',event=>{
-    if(event.target.id!=='school-query')return;
+    if(event.target.id!=='school-query'||syncView)return;
     const query=event.target.value.trim(),n=invalidate();
     $('#school-options').innerHTML=query.length>=2?'<p class="school-help">正在查找…</p>':'';
     $('#school-settings-message').textContent='';
@@ -519,12 +593,10 @@ ${esc(c.evidence)}</p></details>`:''}
     }).finally(()=>{btn.disabled=false;});
   });
   dialog().addEventListener('close',()=>{
-    invalidate();preview=null;dialog().replaceChildren();bridge.release();
+    if(dialog().open)return;
+    dialog().replaceChildren();
+    if(syncView||syncResult)return;
+    invalidate();preview=null;bridge.release();
   });
-  root.addEventListener('offline',()=>{
-    if(bridge.busy()&&dialog().open){
-      invalidate();bridge.release();failure('网络已断开。连接网络后可重新检查。');
-    }
-  });
-  root.StudySchool={open,settings,status,leave:invalidate,receive:bridge.receive};
+  root.StudySchool={open,settings,status,leave:()=>{if(!syncView)invalidate();},receive:bridge.receive};
 })(window);

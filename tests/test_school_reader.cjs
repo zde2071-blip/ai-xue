@@ -26,7 +26,7 @@ function page(links,region=false){
   return doc;
 }
 
-function fixture(origin,document,responses=new Map()){
+function fixture(origin,document,responses=new Map(),{schedule=setTimeout}={}){
   const routes=[];
   const window={};
   window.top=window;
@@ -34,14 +34,19 @@ function fixture(origin,document,responses=new Map()){
   let now=100000;
   const context=vm.createContext({
     window,location,document,URL,TextDecoder,TextEncoder,AbortController,Event,
-    setTimeout,clearTimeout,Date:{now:()=>now},
+    setTimeout:schedule,clearTimeout,Date:{now:()=>now},
     async fetch(raw,options){
       const url=new URL(raw);
       assert.equal(url.origin,origin);
       assert.equal(options.credentials,'same-origin');
       routes.push(url.pathname+url.search);
       const value=responses.get(url.pathname+url.search)||responses.get(url.pathname);
-      const response=new Response(value?.body||'',{status:value?200:404});
+      if(origin===readers)assert.equal(options.redirect,'manual');
+      if(value?.stall)return new Promise((resolve,reject)=>{
+        options.signal.addEventListener('abort',()=>reject(Error('aborted')),{once:true});
+      });
+      const response=new Response(value?.body||'',{status:value?.status??(value?200:404)});
+      if(value?.type)Object.defineProperty(response,'type',{value:value.type});
       Object.defineProperty(response,'url',{value:url.href});
       return response;
     },
@@ -234,4 +239,60 @@ test('e-Bridge keeps a visible enrollment list and handbook with the timetable',
   assert.deepEqual(result.data.modules,['MAT101','BIO102']);
   assert.equal(result.data.rows[0][8],'12');
   assert.match(result.data.handbooks[0].text,/Formerly MAT099/);
+});
+
+
+test('e-Bridge maps reordered Chinese and English aliases and extra columns to the legacy schema',()=>{
+  const line=(...values)=>Object.assign(node(values.join(' ')),{cells:values.map(value=>node(value))});
+  const table=Object.assign(node(),{rows:[
+    line('座位号','COURSE CODE','ignore','考试日期','Exam Start-Time （ GMT+8 ）','结束时间 (UTC+08:00)','课程名称','Venue'),
+    line('12','MAT101','unused','2027年1月12日','上午 9:00','上午 11:00','Vectors','Hall')
+  ]});
+  const doc=node('',{}, {table:[table]});
+  doc.readyState='complete';
+  const {run}=fixture('https://ebridge.xjtlu.edu.cn',doc);
+  const {state,data}=JSON.parse(JSON.stringify(run('ebridge')));
+  assert.equal(state,'done');
+  assert.equal(data.headers.length,11);
+  assert.deepEqual(data.rows,[['MAT101','Vectors','2027年1月12日','','','上午 9:00','120 min','Hall','12','','']]);
+});
+
+test('e-Bridge handles title-only rows and explicit empty schedules in either language',()=>{
+  const line=(...values)=>Object.assign(node(values.join(' ')),{cells:values.map(value=>node(value))});
+  const headers=line('Module Name','Module Code');
+  for(const [rows,expected] of [
+    [[headers,line('Vectors','MAT101')],[['MAT101','Vectors','','','','','','','','','']]],
+    [[headers,line('You currently have a total of 0 examinations')],[]],
+    [[headers,line('暂无考试安排')],[]]
+  ]){
+    const doc=node('',{}, {table:[Object.assign(node(),{rows})]});
+    doc.readyState='complete';
+    const {run}=fixture('https://ebridge.xjtlu.edu.cn',doc);
+    const {state,data}=JSON.parse(JSON.stringify(run('ebridge')));
+    assert.equal(state,'done');
+    assert.deepEqual(data.rows,expected);
+    if(expected.length)assert.equal(data.partial,true);
+  }
+});
+
+test('Learning Mall distinguishes authentication, request timeout and other page errors',async()=>{
+  for(const [response,reason] of [
+    [{type:'opaqueredirect'},'session'],[{status:401},'session'],[{status:403},'session'],
+    [{body:JSON.stringify([{error:true,exception:{errorcode:'invalidsesskey'}}])},'session'],
+    [{status:500},'unavailable'],[{stall:true},'timeout']
+  ]){
+    const responses=new Map([['/lib/ajax/service.php',response],['/my/courses.php',response]]);
+    const {run,window,routes}=fixture(readers,page([]),responses,{schedule:(fn,ms)=>{
+      assert.ok(ms<=8000);
+      return response.stall?setTimeout(fn,0):setTimeout(fn,ms);
+    }});
+    window.M={cfg:{sesskey:'synthetic'}};
+    const result=run('lm');
+    assert.equal(result.state,'working');
+    if(response.stall)await new Promise(resolve=>setTimeout(resolve,40));
+    const finished=await untilRead(run,'lm');
+    assert.equal(finished.state,'unavailable');
+    assert.equal(finished.reason,reason);
+    if(reason==='session')assert.equal(routes.length,1);
+  }
 });
