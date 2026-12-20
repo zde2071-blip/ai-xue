@@ -203,6 +203,37 @@ test('teacher tips highlight structured tips first and fall back to local extrac
   assert.doesNotMatch(noticeTipsCard,/Focus on Lecture 3 to 6/);
 });
 
+test('learning toolbar places source and progress at opposite ends and groups secondary actions',()=>{
+  const {render,window,S,desk,ctx,document}=fixture();
+  Object.assign(S,{course:{id:'lecture/5',title:'Lecture 5',learning_kind:'custom'}});
+  const choices=[{value:'concepts',textContent:'知识点总结'},{value:'custom',textContent:'标准 & 讲法'}];
+  document.createElement=()=>({options:choices,selectedOptions:[choices[1]]});
+  window.StudyTemplates={options:kind=>{
+    assert.equal(kind,'custom');
+    return '<option value="concepts">知识点总结</option><option value="custom" selected>标准 &amp; 讲法</option>';
+  }};
+  window.AgentChat={mount(){},resumeQuestion(){}};
+  Object.assign(window.StudyUnits,{sourceKey:()=>S.course.id,mountSource(){}});
+  const select=ctx.$;
+  ctx.$=selector=>selector==='.content-scroll'?{}:select(selector);
+  Object.assign(ctx,{learn:()=>'',composer:()=>'',statusPanel:()=>'',mountEditor(){},applyMarks(){},syncReadingTools(){}});
+  const header=html=>html.match(/<div class="desk-tools study-toolbar">([\s\S]*?)<\/header>/)[1];
+  const bar=header(render('learn'));
+  assert.match(bar,/^<button[^>]*data-desk="source-pane" aria-label="展开原课件" title="展开原课件" aria-expanded="false"><i data-lucide="panel-left"><\/i><\/button>/);
+  assert.match(bar,/<strong[^>]*>Lecture 5<\/strong><a[^>]*href="\/api\/courses\/lecture%2F5\/source" target="_blank" rel="noopener" aria-label="打开原文件"[^>]*><i data-lucide="arrow-up-right"/);
+  assert.match(bar,/<details class="desk-menu note-kind-menu"><summary><span>标准 &amp; 讲法<\/span><i data-lucide="chevron-down"/);
+  assert.match(bar,/value="custom" aria-current="true"[^>]*>.*标准 &amp; 讲法.*data-lucide="check"/);
+  assert.match(bar,/data-study="templates"[^>]*>.*管理讲法模板…<\/button><\/div><\/details>/);
+  assert.match(bar,/<details class="desk-menu study-more">[\s\S]*data-action="unit-tags"[\s\S]*href="\/api\/courses\/lecture%2F5\/study-pack"[\s\S]*<\/details><button[^>]*data-desk="progress" aria-label="收起学习进度" title="收起学习进度" aria-expanded="true"><i data-lucide="panel-right"><\/i><\/button><\/div>\s*<\/div>\s*$/);
+  assert.doesNotMatch(bar,/<select|note-kind-manage/);
+  desk.data.showSource=true;
+  desk.data.hideProgress=true;
+  const opened=header(render('overview'));
+  assert.match(opened,/aria-label="收起原课件" title="收起原课件" aria-expanded="true"/);
+  assert.match(opened,/aria-label="展开学习进度" title="展开学习进度" aria-expanded="false"/);
+  assert.doesNotMatch(file('unit-workspace.js').split('root.StudyUnits.mountSource=function')[1].split('slot.replaceWith(aside)')[0],/<header|打开原文件/);
+});
+
 test('course library groups by week without redundant filters, exposes template settings, and omits rails in an original',()=>{
   const {entry,S,render,desk,window}=fixture();
   const record={id:'asset-1',kind:'originals',course_id:'',available:true,filename:'Lecture.pdf',

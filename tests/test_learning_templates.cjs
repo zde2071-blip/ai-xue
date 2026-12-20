@@ -1,4 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const vm=require('node:vm');
 const {draftOf,changed,promptMarkup,choicesMarkup,historyFor,navigationMarkup,pageNavigationMarkup,actionMenuMarkup,defaultTypeFor,suggestDefault}=require('../web/learning-templates.js');
 const sample={id:'concepts',name:'知识点总结',prompt:'自由写下我的要求\n不要分字段。'};
 test('old prompts open in two independent drafts and only the active prompt is shown',()=>{
@@ -18,6 +19,39 @@ test('exam-first desktop has no schedule or settings destination in its rail',()
 
 test('addition method menus name the target and separate manual entry from AI recognition',()=>{const html=actionMenuMarkup('添加',{label:'手动添加',icon:'plus',attributes:'data-settings-action="add"'},{label:'用 AI 识别',icon:'sparkles',attributes:'data-settings-action="add-ai"'},{ariaLabel:'添加课程类型'});assert.match(html,/aria-label="添加课程类型"/);assert.match(html,/<summary/);assert.match(html,/手动添加/);assert.match(html,/用 AI 识别/);assert.equal((html.match(/<button/g)||[]).length,2);});
 test('import selects the configured template and preserves an explicit manual choice',()=>{const form={elements:{class_type:{value:' Tutorial '},learning_kind:{value:'',dataset:{}}}};suggestDefault(form,{Tutorial:'solutions',Studio:'tpl_custom'});assert.equal(form.elements.learning_kind.value,'solutions');form.elements.class_type.value='Studio';suggestDefault(form,{Studio:'tpl_custom'});assert.equal(form.elements.learning_kind.value,'tpl_custom');form.elements.learning_kind.value='concepts';form.elements.learning_kind.dataset.userEdited='true';suggestDefault(form,{Studio:'tpl_custom'});assert.equal(form.elements.learning_kind.value,'concepts');});
+
+test('learning menu changes the template with the current version and rejects a stale selection',async()=>{
+ const calls=[],messages=[],listeners={};
+ const data={pending:false};
+ let savedKind='concepts',refreshes=0;
+ const menu={querySelector:()=>({focus(){}})};
+ const document={body:{},addEventListener(name,fn){listeners[name]=fn;}};
+ const window={StudyDesktop:{data,async studyData(){refreshes++;}},ExamFiles:{}};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../web/study-desk.js'),'utf8'),{
+  window,document,S:{view:'learn',course:{id:'lecture',learning_kind:'concepts'}},
+  render(){},toast:message=>messages.push(message),
+  api:async (url,body)=>{
+   calls.push([url,body&&JSON.stringify(body)]);
+   return {etag:'version-1',note_kind:savedKind};
+  }
+ });
+ const choose=async ()=>{
+  const button={dataset:{study:'kind'},value:'solutions',closest:()=>menu,querySelector:()=>({textContent:'题目讲解'})};
+  listeners.click({target:{closest:()=>button},preventDefault(){}});
+  await new Promise(resolve=>setImmediate(resolve));
+ };
+ await choose();
+ const url='/api/library/source-lecture/details';
+ assert.deepEqual(calls,[[url,undefined],[url,JSON.stringify({etag:'version-1',note_kind:'solutions',confirm_fields:['note_kind']})]]);
+ assert.match(messages[0],/题目讲解/);
+ savedKind='custom';
+ calls.length=0;
+ await choose();
+ assert.deepEqual(calls,[[url,undefined]]);
+ assert.match(messages[1],/讲法已被修改/);
+ assert.equal(refreshes,2);
+ assert.equal(data.pending,false);
+});
 
 test('calendar categories control separate timetable, school and exam sidebars',()=>{
  const categories=navigationMarkup('rules');

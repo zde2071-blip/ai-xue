@@ -201,28 +201,42 @@
   function kindPicker(){
     const row=kindSource();
     if(!row||!root.StudyTemplates)return '';
+    if(['overview','learn'].includes(S.view)){
+      const select=document.createElement('select');
+      select.innerHTML=root.StudyTemplates.options(row.note_kind);
+      const disabled=S.busy||S.threadBusy?'disabled':'';
+      const items=Array.from(select.options,option=>{
+        const selected=option.value===row.note_kind;
+        return `<button type="button" data-study="kind" value="${esc(option.value)}" ${selected?'aria-current="true"':''} ${disabled}><span>${esc(option.textContent)}</span>${selected?icon('check'):''}</button>`;
+      });
+      return `<details class="desk-menu note-kind-menu"><summary><span>${esc(select.selectedOptions[0]?.textContent||'')}</span>${icon('chevron-down')}</summary>
+        <div>${items.join('')}<button type="button" data-study="templates" ${disabled}>${icon('sliders-horizontal')}管理讲法模板…</button></div></details>`;
+    }
     return `<div class="note-kind-group"><label class="note-kind" title="应用于后续讲解、追问和笔记">讲法
       <select data-note-kind aria-label="笔记类型与讲法" ${S.busy||S.threadBusy?'disabled':''}>
         ${root.StudyTemplates.options(row.note_kind)}</select></label><button type="button" class="icon-button note-kind-manage" data-study="templates" aria-label="管理讲法与笔记模板" title="讲法与笔记模板" ${S.busy||S.threadBusy?'disabled':''}>${icon('sliders-horizontal')}</button></div>`;
   }
   function updateKindPicker(){
-    for(const node of document.querySelectorAll('.desk-bar .note-kind-group,.lesson-focus .note-kind-group,.desk-bar .note-kind,.lesson-focus .note-kind')){
+    for(const node of document.querySelectorAll('.desk-bar .note-kind-menu,.desk-bar .note-kind-group,.lesson-focus .note-kind-group,.desk-bar .note-kind,.lesson-focus .note-kind')){
       if(node.matches('.note-kind')&&node.closest('.note-kind-group'))continue;
       node.outerHTML=kindPicker();
     }
     icons();
   }
-  async function changeKind(select){
-    const row=kindSource(),kind=select.value;
+  async function changeKind(control,label){
+    const row=kindSource(),kind=control.value;
     if(!row||!kind||row.note_kind===kind)return;
-    if(S.busy||S.threadBusy||desk.data.pending){select.value=row.note_kind;toast('请等当前操作完成。');return;}
-    select.disabled=true;desk.data.pending=true;
+    if(S.busy||S.threadBusy||desk.data.pending){
+      if(control.matches('select'))control.value=row.note_kind;
+      toast('请等当前操作完成。');return;
+    }
+    control.disabled=true;desk.data.pending=true;
     const url='/api/library/'+encodeURIComponent(row.id)+'/details';
     try{
       const before=await api(url);
       if(before.note_kind!==row.note_kind)throw new Error('讲法已被修改，请确认最新选择。');
       await api(url,{etag:before.etag,note_kind:kind,confirm_fields:['note_kind']});
-      toast('后续讲解、追问和笔记将使用「'+select.selectedOptions[0].textContent+'」。');
+      toast('后续讲解、追问和笔记将使用「'+label+'」。');
     }finally{
       try{await desk.studyData();}
       finally{desk.data.pending=false;render();}
@@ -333,6 +347,13 @@
     }
     if(action==='scope')return scopeDialog();
     if(action==='existing')return existing();
+    if(action==='kind'){
+      const summary=btn.closest('details').querySelector('summary');
+      summary.focus();
+      try{await changeKind(btn,btn.querySelector('span').textContent);}
+      finally{if(document.activeElement===document.body)$('.note-kind-menu>summary')?.focus();}
+      return;
+    }
     if(action==='templates'){
       btn.closest('details')?.removeAttribute('open');
       return root.StudyTemplates?.openModal?.();
@@ -361,7 +382,7 @@
     refreshTree();refreshList();
   });
   document.addEventListener('change',e=>{
-    if(e.target.matches('[data-note-kind]'))changeKind(e.target).catch(error=>toast(error.message));
+    if(e.target.matches('[data-note-kind]'))changeKind(e.target,e.target.selectedOptions[0].textContent).catch(error=>toast(error.message));
   });
   for(const name of ['dragover','dragleave','drop'])document.addEventListener(name,event=>{
     const target=event.target.closest('[data-study-drop]');if(!target||!event.dataTransfer?.types.includes('Files'))return;

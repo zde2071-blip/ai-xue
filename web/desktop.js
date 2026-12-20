@@ -62,7 +62,7 @@
   function top(){
     if(!current())return '';
     let context='',back='';
-    let actions='';
+    let actions='',sourceLink='';
     if(S.view==='materials')actions=root.StudyDesk.top();
     else if(S.view==='original'){
       const file=root.StudyDesk.original();
@@ -77,9 +77,14 @@
         node.innerHTML=header();
         actions=node.content.querySelector('.review-header-actions')?.outerHTML||'';
       }else if(!S.importPending&&!S.importError){
-        actions=`${root.StudyDesk.kindPicker()}<button class="quiet-action" data-desk="source-pane" aria-expanded="${!!D.showSource}">${icon('panel-left')}原课件</button>${control('progress','学习进度','panel-right',`aria-expanded="${!D.hideProgress}"`)}
-          <button class="icon-button" data-action="unit-tags" aria-label="标签与详细信息">${icon('tag')}</button>
-          <a class="icon-button" download href="/api/courses/${encodeURIComponent(S.course.id)}/study-pack" aria-label="导出课程学习包">${icon('download')}</a>`;
+        const courseUrl='/api/courses/'+encodeURIComponent(S.course.id);
+        back=control('source-pane',D.showSource?'收起原课件':'展开原课件','panel-left',`aria-expanded="${!!D.showSource}"`);
+        sourceLink=`<a class="icon-button study-source-link" href="${courseUrl}/source" target="_blank" rel="noopener" aria-label="打开原文件" title="打开原文件">${icon('arrow-up-right')}</a>`;
+        actions=`${root.StudyDesk.kindPicker()}
+          <details class="desk-menu study-more"><summary class="icon-button" aria-label="更多操作" title="更多操作">${icon('ellipsis')}</summary>
+            <div><button type="button" data-action="unit-tags">${icon('tag')}标签与详细信息</button>
+              <a download href="${courseUrl}/study-pack">${icon('download')}导出课程学习包</a></div>
+          </details>${control('progress',D.hideProgress?'展开学习进度':'收起学习进度','panel-right',`aria-expanded="${!D.hideProgress}"`)}`;
       }
     }else if(['notebook','memo'].includes(S.view)){
       actions=root.ExamNotebook.top().actions;
@@ -92,9 +97,10 @@
     }
     const expanded=studying()||['original','retry','review'].includes(S.view)||(S.view==='mock'&&root.ExamRoom.R.draft?.paper.sheet);
     const tools=`<div class="desk-actions">${actions}</div>`;
+    const title=`<strong title="${esc(context)}">${esc(context)}</strong>`;
     return `<header class="desk-bar desk-workspace">
       <div class="desk-nav">${navigation()}${expanded?'':tools}</div>
-      ${expanded?`<div class="desk-tools">${back}<strong title="${esc(context)}">${esc(context)}</strong>${tools}</div>`:''}
+      ${expanded?`<div class="desk-tools${studying()?' study-toolbar':''}">${back}${studying()?`<div class="study-title">${title}${sourceLink}</div>`:title}${tools}</div>`:''}
       </header>`;
   }
   function content(){
@@ -390,7 +396,7 @@
       const body=$('.desk-body.drawer-open');
       if(body&&(event.target===body||event.target.closest('.lesson-open,[data-book=read],[data-room=selectPaper]')))drawer(false);
       for(const menu of document.querySelectorAll('details.desk-menu[open]')){
-        if(!menu.contains(event.target)||event.target.closest('button'))menu.open=false;
+        if(!menu.contains(event.target)||event.target.closest('button,.study-more a[download]'))menu.open=false;
       }
       const button=event.target.closest('[data-desk]');
       if(!button||button.disabled)return;

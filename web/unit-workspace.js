@@ -109,9 +109,7 @@
    const preview=`<iframe title="原始材料预览" src="${esc(url)}"></iframe>`;
    const fallback=`<div class="source-loading" role="status">${icon('file-text')}正在打开课件…</div>`;
    const content=pending?(['png','jpg','jpeg','webp'].includes(ext)?`<img alt="${esc(name)}" src="${esc(url)}">`:fallback):showText?fallback:preview;
-   aside.innerHTML=`<header>${icon('file-text')}<span title="${esc(name)}">${esc(name)}</span>
-    ${pending?'':`<a class="icon-button" href="${source}" target="_blank" rel="noopener" aria-label="打开原文件">${icon('arrow-up-right')}</a>`}
-   </header><div class="source-document">${content}</div>`;
+   aside.innerHTML=`<div class="source-document">${content}</div>`;
    slot.replaceWith(aside);
    if(showText){
     const file=S.resources.find(r=>r.id==='source-'+c.id)||S.resources.find(r=>r.id===c.origin_material_id);
@@ -134,7 +132,7 @@
    else if(action==='unit-thread'){if(modal.open)modal.close();await openThread(button.dataset.id);}
    else if(action==='unit-ask'){S.selectedNoteBlock=null;openDiscussion();}
    else if(action==='unit-new-question'){S.selectedNoteBlock=null;openDiscussion();}
-   else if(action==='unit-tags')await showTags();
+   else if(action==='unit-tags'){button.closest('details.study-more')?.removeAttribute('open');await showTags();}
    else if(action==='unit-catalog')await showCatalog();
    else if(action==='unit-filter'){U.filter=button.dataset.id;render();}
    else if(action==='unit-from-material'){if(!S.settings.connected){await showSettings();return;}await importLearning({material_id:button.dataset.id});}
