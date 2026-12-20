@@ -28,7 +28,9 @@
   }
   function navigation(){
     const label=esc(pathLabel(current()));
-    return `<div class="exam-switch">${control('calendar','返回考试日历','calendar-days')}
+    const treeOpen=reading()&&root.StudyDesk.isOpen();
+    const tree=reading()?control('tree',treeOpen?'收起目录':'展开目录','panel-left',`aria-expanded="${treeOpen}"`):'';
+    return `<div class="exam-switch">${tree}${control('calendar','返回考试日历','calendar-days')}
       <button data-desk="info" title="考试信息 · ${label}" aria-label="${label} 考试信息"><strong>${label}</strong>${icon('info')}</button></div>
       ${control('directory',({materials:'课件目录',papers:'试卷目录',notebook:'笔记目录'})[area()]||'目录','panel-left','aria-expanded="false"')}
       <nav class="desk-tabs" aria-label="考试导航">${sections.map(([key,name])=>
@@ -73,7 +75,7 @@
       if(reading()){
         const node=document.createElement('template');
         node.innerHTML=header();
-        actions=(root.StudyDesk?.receiptButton?.()||'')+(node.content.querySelector('.review-header-actions')?.outerHTML||'');
+        actions=node.content.querySelector('.review-header-actions')?.outerHTML||'';
       }else if(!S.importPending&&!S.importError){
         actions=`${root.StudyDesk.kindPicker()}<button class="quiet-action" data-desk="source-pane" aria-expanded="${!!D.showSource}">${icon('panel-left')}原课件</button>${control('progress','学习进度','panel-right',`aria-expanded="${!D.hideProgress}"`)}
           <button class="icon-button" data-action="unit-tags" aria-label="标签与详细信息">${icon('tag')}</button>
@@ -88,9 +90,8 @@
         `<button class="quiet-action review-back" data-desk="${esc(parent.route)}" aria-label="返回${esc(parent.name)}">${icon('chevron-left')}<span>${esc(parent.name)}</span></button>`:
         control(parent.route,'返回'+parent.name,'chevron-left');
     }
-    const tree=reading()?control('tree',root.StudyDesk.isOpen()?'收起目录':'展开目录','panel-left',`aria-expanded="${root.StudyDesk.isOpen()}"`):'';
     const expanded=studying()||['original','retry','review'].includes(S.view)||(S.view==='mock'&&root.ExamRoom.R.draft?.paper.sheet);
-    const tools=`<div class="desk-actions">${tree}${actions}</div>`;
+    const tools=`<div class="desk-actions">${actions}</div>`;
     return `<header class="desk-bar desk-workspace">
       <div class="desk-nav">${navigation()}${expanded?'':tools}</div>
       ${expanded?`<div class="desk-tools">${back}<strong title="${esc(context)}">${esc(context)}</strong>${tools}</div>`:''}

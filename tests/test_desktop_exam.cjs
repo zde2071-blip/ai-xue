@@ -26,7 +26,7 @@ function fixture(storage={}){
     S.view=view;desk.render();
     return root.innerHTML;
   }
-  return {window,S,desk,cal,room,entry,render};
+  return {window,S,desk,cal,room,entry,render,ctx,document};
 }
 
 test('notices present Moodle and ISO dates consistently in the school time zone',()=>{
@@ -227,6 +227,25 @@ test('course library groups by week without redundant filters, exposes template 
   assert.doesNotMatch(opened,/class="review-file-tree/);
   window.StudyDesk.expand();
   assert.doesNotMatch(render('original'),/class="review-file-tree|exam-rail|data-desk="tree"/);
+});
+
+test('note directory toggle lives with left navigation and reports open and closed states',()=>{
+  const {render,window,S,ctx,document}=fixture();
+  const headerActions='<div class="review-header-actions">note tools</div>';
+  document.createElement=()=>({content:{querySelector:selector=>selector==='.review-header-actions'?{outerHTML:headerActions}:null}});
+  const select=ctx.$;
+  ctx.$=selector=>selector==='.content-scroll'?{}:select(selector);
+  Object.assign(ctx,{header:()=>headerActions,readingToolbar:()=>'',notePage:()=>'',mountEditor(){},applyMarks(){},syncReadingTools(){}});
+  Object.assign(window,{ExamNotebook:{directory:()=>'<aside>note directory</aside>'},AgentChat:{mount(){}}});
+  Object.assign(S,{course:{id:'a'},note:{id:'b'}});
+  const closed=render('note');
+  assert.match(closed,/<div class="exam-switch">[^]*?data-desk="tree" aria-label="展开目录"[^>]*aria-expanded="false"[^]*?<\/div>/);
+  assert.match(closed,/<div class="desk-actions"><div class="review-header-actions">note tools/);
+  assert.doesNotMatch(closed,/note directory/);
+  window.StudyDesk.expand();
+  const open=render('note');
+  assert.match(open,/data-desk="tree" aria-label="收起目录"[^>]*aria-expanded="true"/);
+  assert.match(open,/note directory/);
 });
 
 test('practice clock rounds upward and never becomes negative',()=>{
@@ -500,7 +519,7 @@ test('agenda has a single combined meter per exam, including repeat assessments 
   assert.match(sidebar,/MAT101 Quiz 2/);
 });
 test('a note becomes the default destination of a finished lecture and a receipt can be undone',()=>{
-  const {render,entry,S}=fixture();
+  const {render,entry,S,window}=fixture();
   S.resources=[{kind:'originals',id:'source-a',unit_id:'a',title:'Lecture',tags:{course:entry.course,weeks:[1]},available:true}];
   entry.progress={weeks:[1],knowledge:{done:1,total:1,percent:100},lessons:[
     {id:'a',unit_id:'a',source:'source-a',weeks:[1],learned:true,reviewed:true,type:'Lecture',title:'Continuity',notes:[{id:'note-a-b'}],note:'note-a-b'}]};
@@ -511,6 +530,10 @@ test('a note becomes the default destination of a finished lecture and a receipt
   assert.match(html,/查看原课件/);
   assert.match(html,/Lecture · 已学过/);
   assert.doesNotMatch(html,/data-filter="course"/);
+  Object.assign(S,{view:'note',course:{id:'a'},note:{id:'b'}});
+  const menu=window.StudyDesk.reviewMenuItems();
+  assert.match(menu,/role="menuitem" data-study="source" data-id="source-a"[^>]*>.*查看原课件/);
+  assert.match(menu,/role="menuitem" data-study="receipt" data-note="note-a-b"[^>]*>.*标为未复习/);
 });
 test('untimed practice shows question tools and handwritten answers count',()=>{
   const {room,render}=fixture();

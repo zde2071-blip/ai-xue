@@ -1,21 +1,26 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 function installed(){const listeners=[];const ctx=vm.createContext({document:{querySelector:()=>({addEventListener(){}}),addEventListener:(n,f)=>listeners.push([n,f])},window:{addEventListener:(n,f)=>listeners.push(['window:'+n,f])},localStorage:{getItem:()=>null,setItem(){}},clearTimeout(){},marked:{parse:s=>s},DOMPurify:{sanitize:s=>s}});for(const n of ['unit-workspace.js','classified-navigation.js','review-focus.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../web',n),'utf8').replace(/\ninit\(\);\s*$/,''),ctx);vm.runInContext(`S.user={id:'test'};S.view='note';S.course={id:'c',title:'课件',notes:[{id:'n'}],blocks:[],highlights:[{id:'m',target:'n',style:'comment',quote:'原文',comment:'我的批注'}],tags:{}};S.resources=[{id:'source-c'}];S.note={id:'n',title:'测试笔记',content:'# 正文',discussions:[{id:'q',title:'我的追问'}]};render=()=>{};stopPronunciation=()=>{};`,ctx);return {ctx,listeners};}
 test('review shows only the current mode outside the menu',()=>{const {ctx}=installed();const html=vm.runInContext('header()',ctx);assert.match(vm.runInContext('readingToolbar()',ctx),/reading-toolbar/);assert.doesNotMatch(html,/aria-label="编辑"/);assert.equal((html.match(/data-action="review-mode"/g)||[]).length,1);assert.match(html,/aria-label="阅读"/);assert.match(html,/data-lucide="book-open"/);assert.doesNotMatch(html,/data-command="edit"|data-command="tools"/);assert(html.indexOf('aria-label="AI 对话"')<html.indexOf('data-action="review-mode"'));});
-test('desktop notes use explicit edit and export and show mark tools only on selection',()=>{
+test('desktop notes share the mode toggle and keep secondary tools in the menu',()=>{
  const {ctx}=installed();
  const run=code=>vm.runInContext(code,ctx);
- run('window.StudyDesktop={}');
+ run(`window.StudyDesktop={};window.StudyDesk={reviewMenuItems:()=>'<button role="menuitem" data-study="receipt">标为已复习</button>'}`);
  const markup=run('header()');
- assert.match(markup,/data-mode="edit" aria-label="编辑"/);
- assert.equal((markup.match(/data-command="export"/g)||[]).length,1);
- assert.ok(markup.indexOf('data-mode="edit"')<markup.indexOf('data-command="export"'));
- assert.match(markup,/square-pen/);
+ const [primary,menu]=markup.split('<details class="review-menu">');
+ assert.deepEqual([...primary.matchAll(/data-action="(review-[^"]+)"/g)].map(m=>m[1]),['review-panel','review-ai','review-mode']);
+ assert.match(primary,/data-mode="edit" aria-label="阅读"[^>]*>.*data-lucide="book-open"/);
+ assert.doesNotMatch(primary,/data-command|data-study|download/);
+ assert.match(menu,/aria-label="更多工具"/);
+ assert.deepEqual([...menu.matchAll(/data-command="([^"]+)"/g)].map(m=>m[1]),['find','tags','export']);
+ assert.match(menu,/data-command="export"[^>]*>.*导出…/);
+ assert.match(menu,/study-pack.*导出课程学习包/);
+ assert.match(menu,/data-study="receipt"/);
  assert.equal(run('readingToolbar()'),'');
  assert.equal(run('window.StudyReview.toolsVisible()'),false);
  assert.match(run('selectionToolbar()'),/data-review-tool="highlight"/);
  assert.match(run('selectionToolbar()'),/data-action="translate"/);
  run('S.editing=true');
- assert.match(run('header()'),/data-mode="read" aria-label="保存并返回阅读"/);
+ assert.match(run('header()'),/data-mode="read" aria-label="编辑"[^>]*>.*data-lucide="square-pen"/);
 });
 test('mode switching hides tools and preserves failed-save drafts',async()=>{
  const {ctx,listeners}=installed();vm.runInContext('header();beginEditing=()=>{S.editing=true};saveEditingNote=async()=>false;',ctx);ctx.document.querySelector=()=>null;ctx.window.getSelection=()=>null;

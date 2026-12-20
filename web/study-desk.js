@@ -124,10 +124,11 @@
   function receiptControl(row){
     return `<button class="lesson-receipt ${row.reviewed?'is-read':''}" data-study="receipt" data-note="${esc(row.note)}" aria-pressed="${row.reviewed}" title="${row.reviewed?'标为未复习':'标为已复习'}">${icon(row.reviewed?'circle-check':'circle')}${row.reviewed?'已复习':'待复习'}</button>`;
   }
-  function receiptButton(){
+  function reviewMenuItems(){
     const row=receipt();
     if(!row||S.editing)return '';
-    return `${row.source?`<button class="icon-button" data-study="source" data-id="${esc(row.source)}" title="查看原课件" aria-label="查看原课件">${icon('file-text')}</button>`:''}${receiptControl(row)}`;
+    return `${row.source?`<button type="button" role="menuitem" data-study="source" data-id="${esc(row.source)}">${icon('file-text')}查看原课件</button>`:''}
+      <button type="button" role="menuitem" data-study="receipt" data-note="${esc(row.note)}">${icon(row.reviewed?'circle-check':'circle')}${row.reviewed?'标为未复习':'标为已复习'}</button>`;
   }
   async function saveReceipt(notes,reviewed,redraw=true){
     const id=desk.current().id,view=S.view,note=S.note,prior=desk.data.data;
@@ -372,6 +373,6 @@
       ingest(files[0]).catch(e=>toast(e.message));
     }
   });
-  root.StudyDesk={tree,top,library,refreshTree,choose,ingest,scoped,receiptButton,markOpened,readImported,kindPicker,updateKindPicker,belongs,original,visit,reset:()=>{state=blank();},
+  root.StudyDesk={tree,top,library,refreshTree,choose,ingest,scoped,reviewMenuItems,markOpened,readImported,kindPicker,updateKindPicker,belongs,original,visit,reset:()=>{state=blank();},
     isOpen:()=>state.open,expand:()=>{state.open=true;},collapse:()=>{state.open=false;},toggle:()=>{state.open=!state.open;}};
 })(window);
