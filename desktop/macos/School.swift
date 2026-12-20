@@ -13,7 +13,7 @@ enum Sites {
     #if AIXUE_TEST && !AIXUE_SAMPLE
     static let entries = ["/", "/my", "/index.html"]
     #else
-    static let entries = ["/urd/sits.urd/run/siw_portal.url", "/my", "/index.html"]
+    static let entries = ["/urd/sits.urd/run/siw_portal.url", "/my/", "/index.html"]
     #endif
     static let authenticationHosts = [
         "sso.xjtlu.edu.cn", "authcenter.xjtlu.edu.cn", "uim.xjtlu.edu.cn",
@@ -368,7 +368,20 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         }
         guard let url = action.request.url else { reject(); return }
         if !topLevel && url.scheme == "about" { decisionHandler(.allow); return }
+        #if !AIXUE_TEST
+        if topLevel && url.scheme == "http", let host = url.host?.lowercased(), host.hasSuffix(".xjtlu.edu.cn"),
+           var upgraded = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            upgraded.scheme = "https"
+            if upgraded.port == 80 { upgraded.port = nil }
+            if let httpsURL = upgraded.url {
+                decisionHandler(.cancel)
+                navigation = webView.load(URLRequest(url: httpsURL))
+                return
+            }
+        }
+        #endif
         guard Sites.school(url), !action.shouldPerformDownload else {
+            trace("blocked:\(url.scheme ?? "-")://\(url.host ?? "-")\(url.path)")
             reject(); return
         }
         if syncing && topLevel {
