@@ -52,6 +52,22 @@ enum Sites {
         return !fetch && (matches(#"^https://core\.xjtlu\.edu\.cn/mod/quiz/view\.php\?id=[1-9][0-9]{0,11}$"#) || matches(#"^https://core\.xjtlu\.edu\.cn/mod/forum/discuss\.php\?d=[1-9][0-9]{0,11}$"#) ||
             matches(#"^https://etd\.xjtlu\.edu\.cn/index\.html#/(SearchDetail/[\w-]+|(New)?PaperDetail/[\w-]+/[\w-]+/[\w-]+)$"#))
     }
+    @MainActor static func persistSessionCookies(in store: WKWebsiteDataStore) {
+        guard store.isPersistent else { return }
+        let expiry = Date().addingTimeInterval(7 * 24 * 3600)
+        store.httpCookieStore.getAllCookies { cookies in
+            for cookie in cookies where cookie.isSessionOnly {
+                let domain = cookie.domain.lowercased()
+                guard domain.hasSuffix(".xjtlu.edu.cn") || domain == "xjtlu.edu.cn" else { continue }
+                guard var props = cookie.properties else { continue }
+                props.removeValue(forKey: .discard)
+                props[.expires] = expiry
+                if let persisted = HTTPCookie(properties: props) {
+                    store.httpCookieStore.setCookie(persisted)
+                }
+            }
+        }
+    }
 }
 
 struct Command: Decodable {
@@ -345,6 +361,7 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     func end(_ type: String? = nil, _ data: [String:Any] = [:]) {
         guard !ended else { return }
         ended = true
+        Sites.persistSessionCookies(in: view.configuration.websiteDataStore)
         timer?.invalidate()
         view.stopLoading()
         view.navigationDelegate = nil
@@ -436,6 +453,9 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         guard navigation === self.navigation else { return }
         trace("didFinish")
         ready = true
+        if let url = webView.url, !Sites.authentication(url) {
+            Sites.persistSessionCookies(in: webView.configuration.websiteDataStore)
+        }
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         if navigation === self.navigation { navigationFailed(error) }
