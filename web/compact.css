@@ -61,8 +61,7 @@
   .desktop-status{padding-inline:5px;gap:3px}
   .desktop-status button{font-size:11px;gap:4px}
   .desktop-status button:not(:last-child){max-width:40vw}
-  .paper-stage>article,.mock-question:has(.active-paper-name) :is(.mock-inner,.mock-bottom),.mock-inner,.mock-bottom{padding-inline:24px}
-  .mock-question:has(.active-paper-name) .mock-bottom:before,.mock-bottom:before{inset-inline:24px}
+  .paper-stage>article{padding-inline:24px}
   .paper-stage article>header,.active-paper-name{padding-bottom:16px}
   .mock-bottom{padding-block:10px 14px}
   .paper-stage article>footer{padding-top:10px}
@@ -131,20 +130,13 @@
   .view-mock:has(>.paper-original),.view-retry:has(>.paper-original){flex-direction:column}
   .desk-body>.paper-original{flex-basis:42%;border:0;border-bottom:1px solid var(--line)}
   .mock-question .mock-inner{padding-bottom:16px}
-  .paper-stage article>header h1,.active-paper-name strong{font-size:17px}
-  .paper-stage article>header>div{gap:4px}
-  .practice-range summary.primary{font-size:13px;padding-inline:9px;white-space:nowrap}
+  .paper-stage article>header h1{font-size:17px}
   .paper-stage article>header .quiet-action{padding-inline:5px}
   .paper-rounds button{gap:10px;flex-wrap:wrap}
-  .paper-rounds small{order:5;width:100%;text-align:left;padding-left:26px}
   .paper-rounds button>svg:last-child{margin-left:auto}
-  .paper-stage>article,.mock-question:has(.active-paper-name) :is(.mock-inner,.mock-bottom),.mock-inner,.mock-bottom{padding-inline:18px}
-  .mock-question:has(.active-paper-name) .mock-bottom:before,.mock-bottom:before{inset-inline:18px}
+  .paper-stage>article{padding-inline:18px}
   .answer-option .markdown,.review-options .markdown{font-size:14px}
-  .paper-list-inner .toggle-group{flex-wrap:wrap}
-  .mock-bottom .primary{min-width:auto}
   .paper-list-inner,.review-paper-inner,.lesson-focus{padding:22px 18px 40px}
-  .desk-nav #save-label{font-size:11px}
   .desk-nav .goal-meter .exam-meter [role=progressbar]{display:none}
   .desk-nav .goal-meter{gap:8px}
   .desk-nav .primary{padding-inline:12px}

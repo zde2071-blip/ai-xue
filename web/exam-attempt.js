@@ -28,23 +28,31 @@
     stop();revision=0;persisted=0;failed='';conflict=false;closing=false;expired=false;checkedExpiry=false;pending=null;
   }
   function top(){
-    const title=draft().paper.title;
-    const parts=retry()?[{name:'错题复练',route:'mistakes'},{name:`${title} · 单题重做`}]:
-      [{name:`${title} ${draft().mode==='subset'?'选题练习':draft().deadline_ms?'模拟考':'整套练习'}`}];
-    const status=retry()?`<span class="retry-mode">${draft().hinted?'已查看提示':'独立作答'}</span>`:
-      !draft().deadline_ms?'<span class="retry-mode visually-hidden">不限时</span>':`<span class="mock-timer" role="timer">${icon('timer')}<time id="mock-time">${clock()}</time></span>`;
-    const actions=`<span id="save-label" role="status"></span>${status}${button('turnin',retry()?'提交重做':'交卷','','primary')}`;
-    return {parts,actions};
+    const parts=retry()?[{name:'试卷',route:'papers'},{name:draft().paper.title}]:[{name:draft().paper.title}];
+    return {parts,actions:''};
+  }
+  function toolbar(){
+    const d=draft(),q=current();
+    const progress=retry()?`<strong>第 ${q.original_number||1} 题</strong>`:
+      button('card',`${d.index+1} / ${questions().length}`,'list','quiet-action',
+        `aria-label="答题卡，第 ${d.index+1} 题，共 ${questions().length} 题" aria-controls="mock-card" aria-expanded="${!!R.showCard}"`);
+    const timing=!retry()&&d.deadline_ms?`<span class="mock-timer" role="timer">${icon('timer')}<time id="mock-time">${clock()}</time></span>`:
+      `<span class="retry-mode">${retry()?(d.hinted?'已查看提示':'独立作答'):'不限时'}</span>`;
+    const flagged=!!marks(q.id).starred;
+    return `<header class="mock-toolbar"><div class="mock-controls">
+      ${progress}${timing}<span id="save-label" role="status"></span>
+      <button type="button" class="doubt-switch" data-room="star" role="switch" aria-checked="${flagged}">存疑<i aria-hidden="true"></i></button>
+      ${button('turnin',retry()?'提交重做':'交卷','','primary')}</div></header>`;
   }
   function choice(q,index,value){
     const chosen=(value||[]).includes(index);
     return `<label class="answer-option ${chosen?'is-chosen':''}"><input type="${q.type==='single'?'radio':'checkbox'}"
         name="choice" value="${index}" ${chosen?'checked':''} aria-label="${letter(index)}">
-      <span class="answer-letter">${letter(index)}</span>${draft().paper.sheet?'':`<span class="markdown" data-part="${index}">${md(q.options[index])}</span>`}</label>`;
+      <span class="answer-letter">${letter(index)}</span>${draft().paper.sheet||q.source_material_id?'':`<span class="markdown" data-part="${index}">${md(q.options[index])}</span>`}</label>`;
   }
   function card(){
     const marked=questions().filter(q=>doubt(q.id)).length;
-    return `<header><h2>答题卡</h2><span class="muted">${answered()?'已答 '+answered()+' / '+questions().length:''}</span></header>
+    return `<header><h2>答题卡</h2><span class="muted">已答 ${answered()} / ${questions().length}</span></header>
       <div class="mock-numbers">${visible().map(i=>{
         const id=questions()[i].id,filled=prep.questionState(draft().answers[id])||!!marks(id).images?.length,star=doubt(id);
         return `<button type="button" data-room="jump" data-index="${i}" aria-label="${prep.questionLabel((questions()[i].original_number||i+1)-1,filled,star).replace('已标星','已存疑')}"
@@ -59,14 +67,14 @@
     const hint=R.hint?`<section class="hint-box"><h3>${esc(R.hint.source||'已查看提示')}</h3>
       <div class="markdown">${md(R.hint.explanation||(R.hint.answer?.length?answer(q,R.hint.answer):'原卷没有提供标准答案。'))}</div></section>`:'';
     const named=!d.paper.sheet&&!retry();
-    const heading=named?`<header class="active-paper-name" aria-label="${esc(top().parts[0].name)}">
+    const heading=named?`<header class="active-paper-name">
       <strong>${esc(root.PaperDirectory?.title(d.paper)||d.paper.title)}</strong>${d.mode==='subset'?'<small>选题练习</small>':''}</header>`:'';
-    return `<div class="mock-inner">${heading}
+    return `${toolbar()}<div class="mock-inner">${heading}
       <div class="question-heading"><h1>${retry()?'单题重做':`第 ${q.original_number||d.index+1} 题`}</h1><span>${esc([q.section,kind(q),q.points].filter(Boolean).join(' · '))}</span>
-      ${button('star',mark.starred?'已存疑':'存疑','flag','quiet-action',`aria-pressed="${mark.starred}"`)}</div>
+      </div>
       ${q.context?`<div class="question-context markdown" data-part="context">${md(q.context)}</div>`:''}
       <div class="question-prompt markdown" data-part="prompt">${md(q.prompt)}</div>
-      ${q.options.length?`<div class="answer-options ${d.paper.sheet?'sheet-options':''}">${q.options.map((_,i)=>choice(q,i,a)).join('')}</div>`:
+      ${q.options.length?`<div class="answer-options ${d.paper.sheet||q.source_material_id?'sheet-options':''}">${q.options.map((_,i)=>choice(q,i,a)).join('')}</div>`:
       tools.field(q,a)}
       <div class="answer-extras">
         <div id="answer-photos">${tools?.photos(d,q,true)||''}</div>
@@ -76,24 +84,30 @@
       ${retry()&&d.hint_available!==false?hint||button('hint',d.hinted?'重新查看提示':'查看提示','lightbulb','text-button'):''}
       <div id="save-error" role="alert"></div></div>
       <footer class="mock-bottom">${retry()?`<small>${d.hinted?'这一次归入提示重做。':d.hint_available===false?'本题独立作答，提交后再核对。':'查看提示后，本次会标记为提示重做。'}</small>`:
-        `<div class="question-steps">${button('card',`${d.index+1} / ${questions().length}`,'list','quiet-action',`aria-label="答题卡" aria-expanded="${!!R.showCard}"`)}
-        ${at>0?button('previous','上一题','chevron-left','quiet-action'):''}</div>`}
-      ${retry()?'':at<indices.length-1?button('next','下一题','chevron-right','primary'):
-        R.focus?button('all','回到整卷','list','primary'):button('turnin','检查并交卷','','primary')}</footer>`;
+        button('previous','上一题','chevron-left','quiet-action',at>0?'':'disabled')}
+      ${retry()?'':R.focus&&at===indices.length-1?button('all','回到整卷','list','outline-button'):
+        button('next','下一题','chevron-right','outline-button',at===indices.length-1?'disabled':'')}</footer>`;
+  }
+  const originalId=()=>current().source_material_id||(draft().paper.sheet&&draft().paper.material_id)||'';
+  function sourcePane(){
+    const id=originalId();
+    return `<div class="paper-original mock-source" data-source="${esc(id)}" ${id?'':'hidden'}>${id?original(id):''}</div>`;
   }
   function markup(){
     const paper=draft().paper;
-    const directory=!paper.sheet&&!retry()&&R.data?root.PaperDirectory?.directory()||'':'';
-    return `${directory}${paper.sheet?`<div class="paper-original">${original(paper.material_id)}</div>`:''}
-      <main class="mock-question">${question()}</main>${retry()?'':`<aside class="mock-card" ${R.showCard?'':'hidden'}>${card()}</aside>`}`;
+    const directory=!paper.sheet&&!paper.questions.some(q=>q.source_material_id)&&!retry()&&R.data?root.PaperDirectory?.directory()||'':'';
+    return `${directory}${paper.sheet||paper.questions.some(q=>q.source_material_id)?sourcePane():''}
+      <main class="mock-question">${question()}</main>${retry()?'':`<aside id="mock-card" class="mock-card" aria-label="答题卡" ${R.showCard?'':'hidden'}>${card()}</aside>`}`;
   }
   function refreshQuestion(){
-    const main=$('.mock-question');main.innerHTML=question();main.scrollTop=0;
-    refreshCard();icons();StudyMarkdown.mount(main);bindTools();status();
+    const main=$('.mock-question'),source=$('.mock-source'),id=originalId();
+    if(source&&source.dataset.source!==id){
+      source.dataset.source=id;source.hidden=!id;source.innerHTML=id?original(id):'';
+    }
+    main.innerHTML=question();main.scrollTop=0;
+    refreshCard();icons();StudyMarkdown.mount(main);bindTools();status();tick();
   }
   function refreshCard(){
-    const currentStep=$('.paper-tree-list [aria-current] small');
-    if(currentStep)currentStep.textContent=`${draft().index+1} / ${questions().length}`;
     const nav=$('.mock-card');if(!nav)return;
     const top=$('.mock-numbers',nav)?.scrollTop||0;
     nav.innerHTML=card();$('.mock-numbers',nav).scrollTop=top;
@@ -103,11 +117,13 @@
     }
   }
   function placeCard(){
-    const panel=$('.mock-card'),trigger=$('[data-room=card]');
+    const panel=$('.mock-card'),trigger=$('.mock-controls [data-room=card]');
     if(!panel||panel.hidden||!trigger)return;
     const box=trigger.getBoundingClientRect(),host=panel.offsetParent.getBoundingClientRect();
+    const top=box.bottom-host.top+8;
     panel.style.left=Math.max(8,Math.min(box.left-host.left,host.width-panel.offsetWidth-8))+'px';
-    panel.style.bottom=host.bottom-box.top+8+'px';
+    panel.style.top=top+'px';
+    panel.style.maxHeight=Math.min(360,Math.max(0,host.height-top-8))+'px';
   }
   function status(){
     const label=$('#save-label'),error=$('#save-error');
@@ -255,13 +271,13 @@
   function hideCard(){
     R.showCard=false;
     const pane=$('.mock-card');if(pane)pane.hidden=true;
-    $('[data-room=card]')?.setAttribute('aria-expanded','false');
+    $$('[data-room=card]').forEach(btn=>btn.setAttribute('aria-expanded','false'));
   }
   document.addEventListener('pointerdown',e=>{
     if(active()&&R.showCard&&!e.target.closest('.mock-card,[data-room=card]'))hideCard();
   });
   document.addEventListener('keydown',e=>{
-    if(e.key==='Escape'&&active()&&R.showCard&&!modal.open)hideCard();
+    if(e.key==='Escape'&&active()&&R.showCard&&!modal.open){hideCard();$('.mock-controls [data-room=card]')?.focus();}
   });
   function jump(index){
     if(R.busy||closing||expired||!visible().includes(index))return;
@@ -280,15 +296,15 @@
     fetch('/api/practice',{method:'POST',headers:{'Content-Type':'application/json','X-Study-App':'1'},body,keepalive:true}).catch(()=>{});
   });
   register('attempt',{top,markup,mount,flush,stop,reset},{
-    card:()=>{R.showCard=!R.showCard;$('.mock-card').hidden=!R.showCard;$('[data-room=card]').setAttribute('aria-expanded',String(R.showCard));refreshCard();},
-    jump:btn=>{R.showCard=false;$('.mock-card').hidden=true;jump(Number(btn.dataset.index));},
+    card:()=>{R.showCard=!R.showCard;$('.mock-card').hidden=!R.showCard;$$('[data-room=card]').forEach(btn=>btn.setAttribute('aria-expanded',String(R.showCard)));refreshCard();if(R.showCard)$('#mock-card [aria-current]')?.focus({preventScroll:true});},
+    jump:btn=>{R.showCard=false;$('.mock-card').hidden=true;jump(Number(btn.dataset.index));$('.mock-controls [data-room=card]')?.focus();},
     next:()=>jump(visible()[visible().indexOf(draft().index)+1]),
     previous:()=>jump(visible()[visible().indexOf(draft().index)-1]),
     all:()=>{R.focus=false;refreshQuestion();},
     star:()=>{
       const id=current().id,m=marks(id);
       draft().review[id]={...m,starred:!m.starred};
-      if(!updateMarks())refreshQuestion();
+      if(!updateMarks()){const control=$('[data-room=star]');control.setAttribute('aria-checked',String(!m.starred));icons();}
     },
     hint:()=>run(async()=>{
       if(!retry()||!await flush())return;

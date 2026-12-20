@@ -6,7 +6,6 @@
   const exam=()=>desk.current();
   const materials=()=>R.data.materials.filter(r=>['past','mock'].includes(r.kind));
   const material=id=>materials().find(x=>x.id===id);
-  const rounds=id=>attempts().filter(a=>a.paper_id===id&&a.mode!=='retry');
   const getPaper=id=>papers().find(p=>p.id===id);
   const idAttr=id=>`data-id="${esc(id)}"`;
   const selected=()=>R.category||'past';
@@ -63,8 +62,6 @@
     const items=review?mistakes():[...attempts()].reverse();
     return `<main class="paper-listing"><div class="paper-list-inner">
       <header><h1>${showTitle()}</h1></header>
-      ${review&&items.length?`<div class="toggle-group" aria-label="复盘状态">${[['all','全部'],['due','待练习'],['repeat','反复做错'],['doubt','存疑'],['translate','翻译过'],['done','独立做对']].map(([value,label])=>
-        button('filter',label,'','',`data-value="${value}" aria-pressed="${value==='all'}"`)).join('')}</div>`:''}
       <div id="record-list">${items.map(review?mistakeRow:historyRow).join('')||`<p class="paper-note">${review?'错题、存疑和待自评的题目会出现在这里。':'尚无交卷记录。'}${R.data.drafts.length?'同一试卷的历史和答案会在交卷后重新显示。':''}</p>`}</div></div></main>`;
   }
   function goal(){
@@ -97,54 +94,14 @@
     const duration=exam().duration||'';
     const parsed=duration.match(/(\d+(?:\.\d+)?)\s*(小时|h(?:our|r)?s?|分钟|min(?:ute)?s?)/ig);
     const minutes=parsed?.reduce((n,str)=>n+parseFloat(str)*(/小时|h/i.test(str)?60:1),0)||Number(duration)||120;
-    const modeOptions=[['full','整套练习'],['pick','按题练习']];
-    const groups=[...new Set(p.questions.map(q=>q.section).filter(Boolean))];
-    const topics=[...new Set(p.questions.map(q=>q.topic).filter(Boolean))];
-    const kinds=[...new Set(p.questions.map(kind))];
-    const rowFor=q=>R.data.review.find(r=>r.id===q.id);
-    const presets=new Map();
-    const add=(label,fn,mode)=>{
-      const list=p.questions.filter(fn).map(q=>q.id);
-      if(!list.length)return;
-      const key=mode||'set'+presets.size;presets.set(key,list);
-      modeOptions.push([key,label+' · '+list.length+' 题']);
-    };
-    for(const [mode,name] of [['wrong','做错过的题'],['repeat','错了至少两次'],['doubt','存疑题'],['translate','翻译过的题']]){
-      add(name,q=>root.PaperDirectory.marked(q,mode),mode);
-    }
-    if(rounds(p.id).length)add('未作答的题',q=>!rowFor(q)||!rowFor(q).attempts.some(a=>{
-      const record=attempt(a.id),old=record?.questions.find(x=>x.id===q.id);
-      return root.ExamPreparation.questionState(old?.response)||record?.review?.[q.id]?.images?.length;
-    }));
-    groups.forEach(name=>add('部分 · '+name,q=>q.section===name));
-    if(kinds.length>1)kinds.forEach(name=>add(name,q=>kind(q)===name));
-    topics.forEach(name=>add('考点 · '+name,q=>q.topic===name));
-    modalContent('开始练习',form('begin',
+    modalContent('限时作答',form('begin',
       `<input type="hidden" name="paper" value="${esc(p.id)}">
-        <p class="paper-name">${esc(p.title)} · ${p.questions.length} 题</p>
-        <label class="field"><span>练习范围</span><select name="mode">${modeOptions.map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
-        <div class="choose-questions" hidden>${p.questions.map((q,i)=>`<label><input type="checkbox" name="qid" value="${esc(q.id)}"><b>Q${i+1}</b>${esc(kind(q))} ${esc(q.topic||'')}</label>`).join('')}</div>
-        <label class="paper-ack"><input type="checkbox" name="timed" ${btn.dataset.mode==='timed'?'checked':''}>限时作答</label>
         <label class="field"><span>限时（分钟）</span><input type="number" name="minutes" min="1" max="600" required value="${Math.max(1,Math.min(600,Math.round(minutes)))}"></label>
-        <p class="modal-description">交卷后显示答案与解析；计时练习退出后不暂停。</p>`,'开始作答'));
-    const f=$('[data-room-form=begin]'),els=f.elements;
-    function timing(){els.minutes.disabled=!els.timed.checked;els.minutes.closest('label').hidden=els.minutes.disabled;}
-    els.timed.onchange=timing;timing();
-    els.mode.onchange=()=>{
-      const key=els.mode.value;
-      $('.choose-questions',f).hidden=key==='full';
-      $$('input[name=qid]',f).forEach(input=>input.checked=presets.get(key)?.includes(input.value)||false);
-      if(key!=='full'){els.timed.checked=false;timing();}
-    };
-    if(btn.dataset.mode&&btn.dataset.mode!=='timed'){
-      els.mode.value=btn.dataset.mode;els.mode.onchange();
-    }
+        <p class="modal-description">计时开始后，退出也会继续计时。</p>`,'开始作答'));
   }
   async function begin(_,data){
     const p=getPaper(data.get('paper'));
-    const subset=data.get('mode')!=='full',ids=data.getAll('qid');
-    if(subset&&!ids.length)throw new Error('请选择至少一道题。');
-    await send('start',{paper_id:p.id,paper_version:p.version,untimed:!data.has('timed'),minutes:Number(data.get('minutes')),...(subset?{question_ids:ids}:{})});
+    await send('start',{paper_id:p.id,paper_version:p.version,minutes:Number(data.get('minutes'))});
     modal.close();navigate('mock',draftFor(p.id).id);
   }
   function builder(extracting){
@@ -400,18 +357,13 @@
     goal,setGoal,generate:()=>builder(false),classroom:()=>builder(true),compose,
     memo:btn=>desk.go('memo',exam().id,[btn.dataset.id]),
     paperFiles,lessSets:()=>quantity(-1),moreSets:()=>quantity(1),
-    original:btn=>modalContent(material(btn.dataset.id).filename,`<div class="paper-original">${original(btn.dataset.id)}</div>`),
+    original:btn=>modalContent(material(btn.dataset.id)?.filename||'原卷',`<div class="paper-original">${original(btn.dataset.id)}</div>`),
     removeQuestion:btn=>{btn.closest('fieldset').remove();renumber();},
     resume:btn=>desk.go('mock',desk.data.examId,[btn.dataset.id]),
     attempt:btn=>root.ExamRoom.openReview(btn.dataset.id),
     mistake:btn=>{
       const row=R.data.review.find(r=>r.id===btn.dataset.id);
       if(row)return root.ExamRoom.openReview(row.last,row.id);
-    },
-    filter:btn=>{
-      const key=btn.dataset.value;
-      $$('[data-room=filter]').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
-      $('#record-list').innerHTML=mistakes().filter(r=>key==='all'||(key==='repeat'?r.wrong_count>=2:key==='doubt'?r.doubtful:key==='translate'?r.translated:(r.status==='independent')===(key==='done'))).map(mistakeRow).join('')||'<p class="paper-note">当前没有符合条件的题目。</p>';icons();StudyMarkdown.mount($('#record-list'));
     }
   });
 })(window);

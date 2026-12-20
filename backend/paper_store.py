@@ -358,6 +358,9 @@ class Rounds:
                 self.write(doc)
                 exam, doc, item = self.load(key)
             drafts = [public_draft(self.h, item, d) for d in item.get('drafts', [])]
+            completed = {a['paper_id'] for a in item.get('attempts', [])}
+            for draft in drafts:
+                draft['has_attempt'] = draft['paper_id'] in completed
             public = public_workspace(item)
             visible = {a['id'] for a in public.get('attempts', [])}
             public['events'] = [e for e in self.read_events(item) if e['attempt_id'] in visible]
@@ -516,6 +519,12 @@ class Rounds:
                 created = paper['id']
                 if data.get('add_to_shelf') is True:
                     select_papers(item, [created])
+            elif action == 'mistake_paper':
+                from practice_builder import mistake_paper
+                paper = mistake_paper(item)
+                publish(item, [paper])
+                created = paper['id']
+                select_papers(item, [created])
             elif action in ('start', 'retry'):
                 start(item, data)
             elif action in ('draft', 'submit', 'hint'):

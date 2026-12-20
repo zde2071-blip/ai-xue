@@ -8,7 +8,7 @@ import unicodedata
 TYPES = {'single', 'multiple', 'blank', 'written'}
 FORMATS = {'text', 'essay', 'code', 'table', 'diagram', 'math'}
 DISPLAY = ('id', 'type', 'prompt', 'options', 'format', 'language', 'context', 'section', 'points',
-           'template', 'number', 'topic', 'source_kind', 'page', 'original_number')
+           'template', 'number', 'topic', 'source_kind', 'page', 'original_number', 'source_material_id')
 EXTRAS = {'context': 12000, 'section': 200, 'points': 90, 'language': 50, 'template': 4000,
           'topic': 150, 'number': 50, 'page': 50}
 
@@ -164,10 +164,11 @@ def grade(paper, answers, review=None):
     if not isinstance(answers, dict) or not answers.keys() <= question_ids:
         raise ValueError('作答与当前试卷不符，请重新打开试卷。')
     review = clean_review(review, question_ids)
-    if not paper.get('sheet') and any(m.get('area')=='paper' for r in review.values() for m in r.get('marks',[])):
-        raise ValueError('这张试卷没有可标注的原卷。')
     rows = []
     for q in paper['questions']:
+        if not (paper.get('sheet') or q.get('source_material_id')) and any(
+                m.get('area') == 'paper' for m in review.get(q['id'], {}).get('marks', [])):
+            raise ValueError('这张试卷没有可标注的原卷。')
         expected = q['answer']
         value = answers.get(q['id'], [] if q['options'] else '')
         if q['options']:

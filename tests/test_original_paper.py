@@ -72,6 +72,22 @@ class OriginalPaper(unittest.TestCase):
         self.assertEqual(state['drafts'][0]['review'],{})
         self.assertEqual(before,path.read_bytes())
 
+    def test_mistake_paper_keeps_original_for_marking_and_review(self):
+        self.start()
+        self.act('submit', **self.draft, review={self.q: {'starred': True}})
+        state = self.act('mistake_paper')
+        paper = next(p for p in state['papers'] if p['id'] == state['created'])
+        state = self.act('start', paper_id=paper['id'], paper_version=paper['version'], untimed=True)
+        draft, = state['drafts']
+        question, = draft['paper']['questions']
+        self.assertEqual(question['source_material_id'], self.key)
+        args = {'id': draft['id'], 'paper_version': paper['version']}
+        selection = {**self.selection, **args, 'question_id': question['id']}
+        self.assertEqual(self.act('paper_quote', **selection)['quote'], '01 Relations')
+        mark = {'area': 'paper', 'page': 1, 'box': selection['box'], 'quote': '01 Relations', 'kind': 'doubt'}
+        state = self.act('submit', **args, review={question['id']: {'marks': [mark]}})
+        self.assertEqual(state['attempts'][-1]['review'][question['id']]['marks'][0]['box'], mark['box'])
+
     def test_scanned_translation_requires_explicit_crop_and_never_sends_entire_page(self):
         stream=io.BytesIO()
         Image.new('RGB',(400,600),'white').save(stream,format='PNG')

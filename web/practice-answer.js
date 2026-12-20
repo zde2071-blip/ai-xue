@@ -11,13 +11,13 @@
   function field(q,value){
     const format=q.format||'text',essay=format==='essay',code=format==='code',table=format==='table',blank=q.type==='blank';
     const placeholder=blank?'输入答案…':({code:'在这里编写代码…',essay:'在这里写作…',math:'写下推导，可用 $…$ 和 $$…$$ 输入公式',diagram:'可输入说明，或添加手写图示。',table:'在表格中填写，或输入 Markdown 表格。'})[format]||'写下解题思路和答案…';
-    return `<div class="response-field is-${esc(format)}">
+    return `<div class="response-field is-${esc(format)}${blank?' is-blank':''}">
       ${blank?'':`<div class="response-tools"><span>${code?esc(q.language||'代码'):essay?'作文':table?'表格':'我的作答'}</span>
       ${essay?`<small id="essay-count">${wordCount(value||'')}</small>`:''}
       ${q.template?button('template','填入框架','','text-button'):''}
       ${!code&&!essay&&!table?button('previewAnswer','预览排版','','text-button','aria-pressed="false"'):''}</div>`}
       <textarea name="response" aria-label="我的作答" rows="${blank?2:code||essay?13:7}" maxlength="12000" placeholder="${esc(placeholder)}"
-        ${code?'autocorrect="off" autocapitalize="off" spellcheck="false" wrap="off"':''}>${esc(value)}</textarea>
+        ${code?'autocorrect="off" autocapitalize="off" spellcheck="false" wrap="off"':''}>${esc(value??'')}</textarea>
       <div class="answer-preview markdown" hidden></div>
       ${table?`<div class="answer-grid"><div class="table-cells"></div><div>${button('addRow','加行','plus','text-button')}${button('addColumn','加列','plus','text-button')}${button('rawTable','编辑 Markdown','','text-button')}</div></div>`:''}
       </div>`;
@@ -93,7 +93,7 @@
   }
   function original(){
     const d=R.draft,frame=$('.paper-original iframe');
-    if(!d?.paper.sheet||!frame)return;
+    if(!(d?.paper.sheet||current()?.source_material_id)||!frame)return;
     root.PaperInk?.attach(frame,{record:d,qid:current().id,paint,clear:hide,
       select:(details,rect)=>showTools({...details,area:'paper'},rect),
       remove:(index,rect)=>popup(rect,button('eraseTrace','移除标记','eraser','quiet-action',`data-index="${index}"`))});

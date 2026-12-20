@@ -10,10 +10,10 @@ from storage_core import Problem
 SCALE = 10000
 
 
-def original(rounds, paper):
-    if not paper.get('sheet') or not paper.get('material_id'):
+def original(rounds, paper, question):
+    key = question.get('source_material_id') or (paper.get('sheet') and paper.get('material_id'))
+    if not key:
         raise Problem('这道题没有关联原卷。')
-    key = paper['material_id']
     path, name = rounds.prep.file(key)
     try:
         content = rounds.h['vault_path'](path).read_bytes()
@@ -70,14 +70,14 @@ def crop(body, box):
         raise Problem('无法读取原卷选区。') from None
 
 
-def region(rounds, paper, data, include_image=False):
+def region(rounds, paper, data, include_image=False, *, question=None):
     import source_preview
     try:
         location = paper_box(data)
     except ValueError as error:
         raise Problem(str(error)) from None
     page,box = location['page'],location['box']
-    name,raw = original(rounds, paper)
+    name,raw = original(rounds, paper, question or {})
     if Path(name).suffix.lower() in ('.png','.jpg','.jpeg','.webp'):
         if page != 1:
             raise Problem('图片原卷只有一页。')
@@ -99,16 +99,16 @@ def selection(rounds, data):
     from paper_store import paper_for
     with rounds.h['LOCK']:
         _, _, item = rounds.load(data.get('exam_id'))
-        draft, _ = live_question(item, data)
+        draft, question = live_question(item, data)
         paper = paper_for(item,draft)
-    text,_ = region(rounds,paper,data)
+    text,_ = region(rounds,paper,data,question=question)
     return {'quote': text[:3000]}
 
 
-def page_attachment(rounds,attempt,page):
+def page_attachment(rounds,attempt,page,*,question=None):
     if type(page) is not int or not 1 <= page <= 10000:
         raise Problem('请确认需要附上的原卷页码。')
-    source,raw = original(rounds,attempt)
+    source,raw = original(rounds,attempt,question or {})
     suffix = Path(source).suffix.lower()
     if suffix in ('.png','.jpg','.jpeg','.webp','.md','.txt'):
         if page != 1:

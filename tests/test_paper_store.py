@@ -54,6 +54,39 @@ class PaperCases(unittest.TestCase):
             self.assertEqual(self.act('hint', **args)['hint']['answer'], [0])
         self.act('submit', **args, answers={self.qids[0]: [0]}, hinted=not hinted)
 
+    def test_mistake_paper_can_be_submitted_reviewed_and_redone(self):
+        with self.assertRaisesRegex(Exception, '还没有错题或存疑题'):
+            self.act('mistake_paper')
+        self.submit()
+        self.act('judge', attempt_id=self.attempt['id'], question_id=self.qids[1], correct=True)
+        self.act('finish_review', attempt_id=self.attempt['id'])
+        self.start()
+        self.assertTrue(self.draft['has_attempt'])
+        self.assertEqual(self.view['attempts'], [])
+        source_ids = self.qids[:]
+        created = self.act('mistake_paper')['created']
+        self.paper = next(p for p in self.view['papers'] if p['id'] == created)
+        self.assertEqual(self.view['shelf'][-1], created)
+        q, = self.paper['questions']
+        self.assertNotIn(q['id'], source_ids)
+        self.submit_mistake_round(created, q['id'], 1, has_attempt=False)
+        self.act('finish_review', attempt_id=self.view['attempts'][-1]['id'])
+        self.assertIn(created, self.view['review_notes'])
+        from exam_progress import practiced
+        exam, _, item = self.store.load(self.exam)
+        self.assertEqual(practiced(exam, item)[0]['count'], 2)
+        self.submit_mistake_round(created, q['id'], 0, has_attempt=True)
+        second = self.act('mistake_paper')['created']
+        self.assertEqual(len(next(p for p in self.view['papers'] if p['id'] == second)['questions']), 1)
+
+    def submit_mistake_round(self, key, qid, option, *, has_attempt):
+        self.act('start', paper_id=key, paper_version=self.paper['version'], untimed=True)
+        draft = next(d for d in self.view['drafts'] if d['paper_id'] == key)
+        self.assertEqual(draft['has_attempt'], has_attempt)
+        self.assertNotIn('answer', draft['paper']['questions'][0])
+        self.act('submit', id=draft['id'], paper_version=draft['paper_version'], answers={qid: [option]})
+        self.assertEqual(self.view['attempts'][-1]['questions'][0]['correct'], option == 0)
+
     def test_add_same_named_papers_keeps_each_attempt_and_repeated_delivery_is_safe(self):
         self.submit()
         fields = dict(paper={'title':'2025 Final','questions':[SECOND]}, add_to_shelf=True, as_new=True)

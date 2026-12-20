@@ -3,7 +3,7 @@
   const tools=root.PracticeAnswer;
   const {R,kind,labels,tag,attempt,attempts,gradeInfo,titleOf,question,current,summary,formatDate,button,
     original,letter,answer,send,navigate,register,draftFor,run,prep}=root.ExamRoom;
-  const sheet=()=>R.attempt.sheet&&R.attempt.material_id;
+  const sheet=()=>question()?.source_material_id||(R.attempt.sheet&&R.attempt.material_id);
   const refKey=target=>target?.note_id?`note-${target.course_id}-${target.note_id}`:
     target?.material_id|| (target?.course_id?'source-'+target.course_id:'');
   const context=()=>({attempt_id:R.attempt.id,question_id:R.qid});
@@ -70,8 +70,7 @@
     if(!show)button.focus();
   }
   function top(){
-    const history=R.reviewFrom==='history';
-    const parent=history?{name:'答卷记录',route:'history'}:{name:'错题复练',route:'mistakes'};
+    const parent={name:'试卷',route:'papers'};
     const refs=button('references','对照与错因','panel-right','quiet-action',`aria-controls="review-reference" aria-expanded="${showReference()}"`);
     return {parts:[parent,{name:''}],actions:refs+button('redo','独立重做','rotate-ccw','quiet-action')+(R.attempt.reviewed_at?
       button('openRecap',recapText(),'notebook-pen','outline-button'):button('endReview','完成复盘','check-check','primary'))};

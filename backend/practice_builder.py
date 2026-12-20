@@ -271,6 +271,32 @@ def normalize(result, context, reusable, extracting, files=()):
     return paper
 
 
+def mistake_paper(item):
+    from paper_store import timeline
+
+    eligible = {row['id'] for row in timeline(item) if row['wrong_count'] or row['doubtful']}
+    questions = {}
+    for attempt in reversed(item.get('attempts', [])):
+        for question in attempt['questions']:
+            if question['id'] not in eligible:
+                continue
+            source_id = question.get('original_id') or question['id']
+            if source_id in questions:
+                continue
+            copy = {k: v for k, v in question.items()
+                    if k not in ('response', 'correct', 'original_number')}
+            copy['original_id'] = source_id
+            if attempt.get('sheet'):
+                copy['source_material_id'] = attempt['material_id']
+            questions[source_id] = copy
+    if not questions:
+        raise Problem('本场考试还没有错题或存疑题。')
+    paper = {'id': uid(), 'title': '错题卷', 'source': '错题组卷', 'category': 'mistakes',
+             'origin': 'mistakes', 'questions': list(questions.values()), 'created_at': now()}
+    quiz.stabilize(paper)
+    return paper
+
+
 def build(rounds, data):
     extracting = data['action'] == 'classroom'
     with rounds.h['LOCK']:

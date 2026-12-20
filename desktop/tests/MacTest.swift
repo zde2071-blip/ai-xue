@@ -46,8 +46,8 @@ extension Desktop {
                 try await js("Array.from(document.querySelectorAll('[data-room=selectPaper]')).find(el=>el.innerText.includes('选择题仿真')).click()")
                 if reading {
                     if !wasRead {
-                        await waitFor("!document.querySelector('article>footer [data-room=quick]') && document.querySelector('.practice-range')","direct answering with practice mode")
-                        try await click(".paper-preview [data-choice='1']")
+                        await waitFor("document.querySelector('article>footer [data-room=quick]')","direct answering with practice mode")
+                        try await click("article>footer [data-room=quick]")
                         await waitFor("S.view==='mock' && !ExamRoom.R.busy && document.querySelector('[data-part=prompt] p')","sample exam prompt")
                         try await js("""
                           const p = document.querySelector('[data-part=prompt] p'), text=p.firstChild;
@@ -289,13 +289,13 @@ extension Desktop {
 
     private func learning() async throws {
         try await click(".desk-bar [data-desk=papers]")
-        try await click(".paper-tree [data-desk=history]")
+        try await js("await StudyDesktop.go('history')")
         await waitFor("document.querySelectorAll('.paper-history-row').length===4 && !document.querySelector('.paper-inventory,.mistake-row')","history section")
         try await click(".paper-history-row")
-        await waitFor("document.querySelector('.desk-tools [data-desk=history]') && !document.querySelector('.practice-nav,.exam-rail')","history breadcrumb")
-        try await click(".desk-tools [data-desk=history]")
-        await waitFor("S.view==='history' && !StudyDesktop.data.pending","history return")
-        try await click(".paper-tree [data-desk=mistakes]")
+        await waitFor("document.querySelector('.desk-tools [data-desk=papers]') && !document.querySelector('.practice-nav,.exam-rail')","history breadcrumb")
+        try await click(".desk-tools [data-desk=papers]")
+        await waitFor("S.view==='papers' && !StudyDesktop.data.pending","history return")
+        try await js("await StudyDesktop.go('mistakes')")
         await waitFor("document.querySelector('.mistake-row') && !document.querySelector('.paper-inventory,.paper-history-row')","mistakes section")
         try await click(".desk-bar [data-desk=calendar]")
         await waitFor("!StudyDesktop.data.pending && document.querySelector('.calendar-bar')","calendar after practice")
@@ -383,8 +383,7 @@ extension Desktop {
           form.requestSubmit();
           """)
         await waitFor("!ExamRoom.R.busy && document.querySelector('[data-room=start]')","manual paper")
-        try await click(".practice-range summary")
-        try await click("[data-room=start][data-mode=timed]")
+        try await click("[data-room=start]")
         try await click("[data-room-form=begin] button[type=submit]")
         await waitFor("S.view==='mock' && !ExamRoom.R.busy && !document.querySelector('#main-question,.exam-rail,.practice-nav') && !JSON.stringify(ExamRoom.R.data).includes('Add two equal pairs.')","closed book")
         try await click(".answer-option:nth-child(2) input")
@@ -392,7 +391,7 @@ extension Desktop {
         try await js("if (!await StudyDesktop.guard()) throw Error()")
         try await js("window.beforeReload=true")
         view.reload()
-        await waitFor("!window.beforeReload && document.querySelector('.is-chosen input')?.value==='1' && document.querySelector('[data-room=star]')?.getAttribute('aria-pressed')==='true'","restored draft")
+        await waitFor("!window.beforeReload && document.querySelector('.is-chosen input')?.value==='1' && document.querySelector('[data-room=star]')?.getAttribute('aria-checked')==='true'","restored draft")
         try await click("[data-room=turnin]")
         try await click("[data-room=submit]")
         await waitFor("S.view==='review' && !ExamRoom.R.busy && !document.querySelector('.exam-rail,.practice-nav') && document.body.innerText.includes('Add two equal pairs.')","grade")
@@ -433,9 +432,8 @@ extension Desktop {
         }
         await waitFor("ExamRoom.R.data.attempts.length===3 && ExamRoom.R.data.review[0].hinted===1 && ExamRoom.R.data.review[0].independent===1","separate rounds")
         try await click(".desk-bar [data-desk=papers]")
-        await waitFor("document.querySelector('.practice-range summary')?.innerText.includes('再练一次')","paper retake")
-        try await click(".practice-range summary")
-        try await click(".practice-range [data-room=quick]")
+        await waitFor("document.querySelector('.paper-completed [data-room=quick]')?.innerText.includes('重做整卷')","paper retake")
+        try await click(".paper-completed [data-room=quick]")
         await waitFor("S.view==='mock' && !ExamRoom.R.busy && !ExamRoom.R.data.attempts.length && !document.querySelector('.is-chosen')","fresh second paper")
         try await click(".answer-option:first-child input")
         try await click("[data-room=turnin]")

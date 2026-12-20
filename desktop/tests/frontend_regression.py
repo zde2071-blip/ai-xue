@@ -223,8 +223,12 @@ class Frontend(unittest.TestCase):
 
     def test_clock(self):
         b = self.browser('papers')
-        b.click('.practice-range summary')
-        b.click('[data-room=start][data-mode=timed]','!!document.querySelector("[data-room-form=begin]")')
+        b.evaluate('''(() => {
+          const data=ExamRoom.R.data;
+          const key=data.shelf.find(id=>!data.attempts.some(a=>a.paper_id===id));
+          document.querySelector('[data-room=selectPaper][data-id="'+key+'"]').click();
+        })()''')
+        b.click('[data-room=start]','!!document.querySelector("[data-room-form=begin]")')
         check(b, """
         fill('[data-room-form=begin] input[name=minutes]','1');submit('[data-room-form=begin]');
         await until(()=>S.view==='mock'&&ready()&&q('#mock-time'));
@@ -321,8 +325,7 @@ class Frontend(unittest.TestCase):
         a = self.browser('papers')
         b = self.browser('papers')
         a.wait('!!document.querySelector("[data-room=attempt]")')
-        b.click('.practice-range summary')
-        b.click('.practice-range [data-room=quick]', 'S.view==="mock" && !ExamRoom.R.busy')
+        b.click('.paper-completed [data-room=quick]', 'S.view==="mock" && !ExamRoom.R.busy')
         check(a, """
         const remote=await api('/api/exams/'+StudyDesktop.data.examId+'/practice');
         expect(remote.drafts.length===1&&!remote.attempts.length,'未进入同卷重做');
@@ -564,8 +567,7 @@ class Frontend(unittest.TestCase):
 
     def test_closed_book_evidence(self):
         b = self.browser('papers')
-        b.click('.practice-range summary')
-        b.click('.practice-range [data-room=quick]', 'S.view==="mock" && !ExamRoom.R.busy')
+        b.click('.paper-completed [data-room=quick]', 'S.view==="mock" && !ExamRoom.R.busy')
         check(b, """
         expect(S.settings.connected,'需要本机模拟 Agent');
         click('[data-desk=info]');click('#exam-tab-notices');click('.teacher-post [data-desk=evidence]');

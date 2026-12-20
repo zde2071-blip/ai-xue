@@ -301,14 +301,14 @@ test('wide exam renders a timer, uncertainty control and answer card, without AI
   // Render without starting the tick loop in this DOM-free unit test.
   room.mount=()=>{};
   const html=render('mock');
-  assert.match(html,/2025 Final 模拟考/);
+  assert.match(html,/2025 Final/);
   assert.match(html,/data-desk="papers"/);
-  assert.match(html,/role="timer"/);
+  assert.match(html,/<header class="mock-toolbar">[^]*?data-room="card"[^]*?role="timer"[^]*?role="switch"[^]*?data-room="turnin"/);
   assert.match(html,/答题卡/);assert.match(html,/存疑/);
   assert.doesNotMatch(html,/secret solution|正确答案|提示|参考答案|AI 追问|main-question|学习进度/);
   draft.mode='retry';
   const retry=render('retry');
-  assert.match(retry,/data-desk="mistakes"/);
+  assert.match(retry,/data-desk="papers"/);
   assert.equal((retry.match(/data-room="turnin"/g)||[]).length,1);
   assert.match(retry,/查看提示/);
   assert.doesNotMatch(retry,/secret solution|role="timer"/);
@@ -340,7 +340,7 @@ test('review distinguishes explanation, assisted and independent success and dra
   room.R.data={drafts:[],attempts:[a],review:[{id:'q',number:1,attempts:[{id:'a',correct:null}],
     last:'a',status:'understood',full_rounds:1,redos:0,independent:0,events:[]}]};
   const html=render('review');
-  assert.match(html,/data-desk="info"[\s\S]+data-desk="papers"[\s\S]+data-desk="mistakes"[\s\S]+Q1/);
+  assert.match(html,/data-desk="info"[\s\S]+data-desk="papers"[\s\S]+class="quiet-action review-back" data-desk="papers"[\s\S]+Q1/);
   for(const text of ['看懂解析','历轮记录','独立重做','错因','对照学习资料'.slice(0,2)])assert.ok(html.includes(text));
   assert.equal(room.stages.hinted,'看提示做对');
   assert.equal(room.stages.independent,'独立做对');
@@ -513,23 +513,27 @@ test('clearing every group stays flat, uses natural file order and keeps review 
   assert.deepEqual(Array.from(stale.order('lessons')),['week']);
 });
 
-test('secondary paper navigation renders one complete section at a time',()=>{
+test('paper directory stays unified while direct record links still render',()=>{
   const {room,render}=fixture();
   const question={id:'q',prompt:'What is a vector?',type:'written',options:[],answer:[]};
   const paper={id:'p',title:'2025 Final',questions:[question],source:'Demo'};
   const a={id:'a',paper_title:paper.title,paper_id:'p',mode:'full',questions:[question],round:1,submitted_at:'2026-12-01'};
   room.R.data={drafts:[],attempts:[a,{...a,id:'single-retry',mode:'retry',paper_title:'A single retry'}],papers:[paper],materials:[{id:'f',kind:'past',filename:'Original.pdf'}],
-    review:[{id:'q',title:'Vectors',status:'wrong',redos:0,number:1,last:'a',flagged:true,attempts:[{id:'a',correct:false}]}]};
+    review:[{id:'q',title:'Vectors',status:'wrong',redos:0,number:1,last:'a',flagged:true,wrong_count:1,attempts:[{id:'a',correct:false}]}]};
   const views=['papers','history','mistakes'];
   for(const view of views){
     const html=render(view);
     const nav=html.match(/<aside class="paper-tree[\s\S]*?<\/aside>/)[0];
-    assert.deepEqual(Array.from(nav.matchAll(/data-desk="(.*?)"/g),m=>m[1]),['history','mistakes']);
-    assert.ok(nav.indexOf('class="paper-views"')>0&&nav.indexOf('class="paper-views"')<nav.indexOf('<h2>试卷</h2>'));
-    assert.equal((nav.match(/aria-current="page"/g)||[]).length,1);
+    assert.doesNotMatch(nav,/data-desk="(?:history|mistakes)"|答卷记录|错题复练/);
+    assert.equal((nav.match(/aria-current="page"/g)||[]).length,Number(view==='papers'));
+    assert.match(nav,/paper-state is-done[^>]*title="已做完"[^>]*aria-label="已做完"/);
+    assert.doesNotMatch(nav,/>已做完</);
     assert.equal((nav.match(/data-room="selectPaper"/g)||[]).length,1);
     assert.doesNotMatch(html,/Original.pdf|bank-switch|practice-nav/);
     assert.equal(html.includes('历次答卷'),view==='papers');
+    assert.equal(html.includes('重做错题'),view==='papers');
+    assert.equal(html.includes('重做整卷'),view==='papers');
+    assert.doesNotMatch(html,/practice-range|aria-label="复盘状态"/);
     assert.equal(html.includes('A single retry'),view==='history');
     assert.equal(html.includes('class="paper-history-row"'),view==='history');
     assert.equal(html.includes('class="mistake-row"'),view==='mistakes');
@@ -584,7 +588,7 @@ test('the chooser filters by source while the directory keys papers by ID',()=>{
     papers:['past','past','sample','sample','classroom','classroom','simulation','simulation'].map((category,i)=>({
       id:'p'+i,category,title:'同名卷',questions:[{id:'q'+i,type:'single',options:['A','B'],prompt:'question',answer:[1]}]}))};
   const blank=render('papers');
-  assert.equal((blank.match(/class="source-choice"/g)||[]).length,4);
+  assert.equal((blank.match(/class="source-choice"/g)||[]).length,5);
   assert.equal((blank.match(/<small>2 套/g)||[]).length,4);
   assert.doesNotMatch(blank,/selectPaper|data-room="manual"|data-room="generate"/);
   room.R.data.shelf=['p0','p3','p5','p2','p1','p4','p6','p7'];
@@ -593,18 +597,26 @@ test('the chooser filters by source while the directory keys papers by ID',()=>{
   assert.equal((full.match(/data-room="selectPaper"/g)||[]).length,8);
   assert.equal((full.match(/data-room="addPaper"/g)||[]).length,1);
   assert.match(full,/data-room="selectPaper" data-id="p3"[^>]+aria-current="page"/);
-  assert.match(full,/data-choice="1"/);
-  assert.match(full,/practice-range/);
-  assert.doesNotMatch(full,/开始作答/);
-  room.R.data.papers[3].questions[0]={type:'written',options:[],prompt:'Explain'};
-  assert.match(render('papers'),/开始作答/);
+  assert.match(full,/data-room="quick"[^>]*>[^]*?开始作答<\/button>/);
+  assert.match(full,/data-room="start"[^>]*>[^]*?限时<\/button>/);
+  assert.match(full,/paper-state is-new/);
+  for(const [has_attempt,state] of [[false,'started'],[true,'redo']]){
+    room.R.data.drafts=[{id:'d',paper_id:'p3',paper:room.R.data.papers[3],index:0,has_attempt}];
+    const resume=render('papers');
+    assert.match(resume,new RegExp('paper-state is-'+state));
+    assert.match(resume,/继续作答/);
+    assert.match(resume,/第 1 题 · 共 1 题/);
+    assert.doesNotMatch(resume,/开始作答|重做整卷/);
+  }
+  room.R.data.drafts=[];
   assert.doesNotMatch(full,/bank-switch|练习题库|正确答案/);
   assert.equal(window.PaperDirectory.group({title:'2024 Sample Paper',category:'past'}),'sample');
   assert.equal(window.PaperDirectory.group({title:'2024 Sample Paper',category:'past',origin:'manual'}),'past');
   room.R.data.shelf=[];
   room.R.data.attempts=[{paper_id:'p3',id:'a'}];
   const archived=render('papers');
-  assert.match(archived,/class="empty-history"/);
+  assert.match(archived,/data-room="compileMistakes"[^>]*>错题组卷/);
+  assert.doesNotMatch(archived,/empty-history|data-desk="(?:history|mistakes)"/);
   assert.doesNotMatch(archived,/data-room="selectPaper"/);
 });
 
