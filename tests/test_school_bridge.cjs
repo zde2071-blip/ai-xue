@@ -159,13 +159,22 @@ test('browsers offer manual entry and offline native clients offer retry',async(
     assert.equal(messages.length,0);assert.equal(timers.size,0);
   }
 });
-test('both desktop message transports replace progress with actionable errors in the open dialog',async()=>{
+test('both desktop message transports start in the background and show actionable errors or allow cancellation',async()=>{
   for(const host of ['mac','windows']){
     const {ui,dialog,messages,timers,listeners,nodes}=schoolUI({school:'03zmrmn05',host});
     const check=ui.open(true);
     assert.equal(messages[0].type,'connect');assert.equal(messages[0].useSaved,true);
+    assert.equal(dialog.open,false);
+    assert.equal(ui.status(true),'西浦 · 正在检查学校会话…');
+    await ui.open(true);
+    assert.equal(dialog.open,false);assert.equal(messages.length,1);
     const receive=data=>host==='mac'?ui.receive(data):listeners.message({data});
     const {request}=messages[0];
+    receive({request,type:'progress',step:'ebridge',phase:'login'});
+    assert.equal(ui.status(true),'西浦 · 等待登录…');
+    assert.equal(dialog.open,false);
+    await ui.open();
+    assert.match(dialog.innerHTML,/等待登录/);
     receive({request,type:'progress',step:'lm',phase:'reading'});
     assert.match(nodes['#sync-step'].textContent,/正在读取 · Learning Mall/);
     receive({request,type:'failed',reason:'network'});
@@ -179,6 +188,8 @@ test('both desktop message transports replace progress with actionable errors in
     assert.match(dialog.innerHTML,/没有打开学校窗口/);assert.doesNotMatch(dialog.innerHTML,/sync-step/);
     dialog.close();
     const cancel=ui.open(true);
+    await ui.open();
+    assert.match(dialog.innerHTML,/data-school="cancel-sync"/);
     click(listeners,'cancel-sync');
     await cancel;
     assert.ok(messages.some(message=>message.type==='cancel'));
@@ -191,7 +202,7 @@ function click(listeners,action){
   listeners.click({target:{closest:()=>button},preventDefault(){}});
 }
 
-test('closing progress keeps the native request alive and the bottom status opens the completed preview',async()=>{
+test('closing progress keeps the native request alive and changes open the completed preview',async()=>{
   const snapshot={lm:{courses:[]}};
   const calls=[];
   const {ui,dialog,messages,listeners,timers}=schoolUI({
@@ -202,10 +213,7 @@ test('closing progress keeps the native request alive and the bottom status open
     }
   });
   const check=ui.open(true);
-  assert.match(dialog.innerHTML,/后台同步/);
-  assert.doesNotMatch(dialog.innerHTML,/跳过此站/);
   const {request}=messages[0];
-  click(listeners,'close');
   ui.leave();
   ui.receive({request,type:'progress',step:'lm',phase:'reading',completed:1,total:2});
   assert.equal(ui.status(true),'西浦 · 读取课程…');
@@ -213,33 +221,48 @@ test('closing progress keeps the native request alive and the bottom status open
   assert.equal(dialog.open,false);
   await ui.open();
   assert.match(dialog.innerHTML,/已读完 1 \/ 2 门课/);
-  dialog.close();
+  assert.match(dialog.innerHTML,/后台同步/);
+  click(listeners,'close');
+  assert.equal(dialog.open,false);
   ui.receive({request,type:'result',snapshot,errors:{ebridge:'unavailable',etd:'timeout'}});
   await check;
   assert.deepEqual(JSON.parse(JSON.stringify(calls)),[['/api/schools/preview',{snapshot}]]);
   assert.ok(!messages.some(message=>message.type==='cancel'));
   assert.ok(!messages.some(message=>message.type==='release'));
   assert.equal(timers.size,0);
-  assert.equal(dialog.open,false);
+  assert.equal(dialog.open,true);
   assert.equal(ui.status(true),'西浦 · 有更新 · 待核对');
-  await ui.open();
   assert.match(dialog.innerHTML,/核对学校资料/);
   assert.match(dialog.innerHTML,/e-Bridge 未找到考试表/);
   assert.match(dialog.innerHTML,/ETD 读取超时/);
 });
 
-test('all-site failure stays in the status bar until opened for reasons and retry',async()=>{
+test('all-site failure opens details and retry after the background request',async()=>{
   const {ui,dialog,messages}=schoolUI({school:'03zmrmn05',host:'mac'});
   const check=ui.open(true);
-  dialog.close();
+  assert.equal(dialog.open,false);
   ui.receive({request:messages[0].request,type:'result',snapshot:{},
     errors:{ebridge:'no-exam',lm:'session',etd:'no-search'}});
   await check;
-  assert.equal(dialog.open,false);
+  assert.equal(dialog.open,true);
   assert.equal(ui.status(true),'西浦 · e-Bridge 未找到考试表');
-  await ui.open();
   assert.match(dialog.innerHTML,/e-Bridge 未找到考试表 · Learning Mall 需重新登录 · ETD 未找到真题检索控件/);
   assert.match(dialog.innerHTML,/data-school="retry"/);
+});
+
+test('the settings sync button stays in the background when there are no changes or failures',async()=>{
+  const {ui,dialog,messages,listeners}=schoolUI({
+    school:'03zmrmn05',host:'mac',api:async()=>({changes:[]})
+  });
+  click(listeners,'connect');
+  assert.equal(dialog.open,false);
+  assert.equal(messages[0].type,'connect');
+  ui.receive({request:messages[0].request,type:'result',
+    snapshot:{ebridge:{rows:[]},lm:{courses:[]},etd:{papers:[]}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(dialog.open,false);
+  await ui.open();
+  assert.match(dialog.innerHTML,/没有新变化/);
 });
 
 test('381 updates render as four exams and eight collapsed course groups',async()=>{

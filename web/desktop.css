@@ -12,7 +12,6 @@
 .desk-actions [data-alert]:after{content:"";position:absolute;right:4px;top:4px;width:5px;height:5px;background:var(--ink);border-radius:50%}
 .desk-actions [data-desk=agenda] svg{width:13px}
 .desk-actions [data-desk=agenda] small{font-weight:400}
-.desk-actions [data-desk=add]{color:var(--ink)}
 .desk-nav{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);padding-inline:14px 20px}
 .desk-tabs{display:flex;gap:clamp(20px,2.4vw,38px);height:100%;justify-self:center}
 .desk-tabs button{font-size:15px;color:var(--sub);position:relative;padding:0 4px}
@@ -131,7 +130,6 @@
 button > svg[aria-hidden="true"],summary > svg[aria-hidden="true"]{pointer-events:none}
 .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%);border:0}
 
-.first-exam .primary[data-desk=add]{color:white}
 @media(max-width:480px){
   .first-exam button{font-size:13px;gap:4px}
   .first-exam button svg{display:none}

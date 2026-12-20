@@ -238,7 +238,10 @@
   async function open(check=false){
     if(sample()&&check){toast('体验版使用示例资料，请在「AI 学」正式版中同步学校。');return;}
     if(dialog().open)return;
-    if(syncView)return showWorking();
+    if(syncView){
+      if(!check)showWorking();
+      return;
+    }
     if(!check&&syncResult){
       if(syncResult.error)return failure(syncResult.error);
       return drawChanges();
@@ -301,7 +304,6 @@
     const n=invalidate();
     preview=null;syncResult=null;syncView={};
     working('正在连接西浦','正在检查学校会话…');
-    showWorking();
     try{
       // Quick checks use the host's saved preference. No network lookup or preference round trip blocks the window.
       const result=await bridge.invoke('connect',{useSaved:true});
@@ -364,8 +366,8 @@
     syncView=null;syncResult=result;
     if(result.error)bridge.release();
     desk.updateStatus?.();
-    if(!dialog().open)return;
-    if(result.error)failure(result.error);else drawChanges();
+    if(result.error)failure(result.error);
+    else if(dialog().open||preview.changes.length||preview.partial.length)drawChanges();
   }
   function changeTitle(change){
     const field=root.ExamCalendar.fields[change.field];

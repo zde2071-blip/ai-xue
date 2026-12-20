@@ -84,7 +84,7 @@
         </div>`
       :`<div class="desk-actions">
           <button class="quiet-action" data-desk="check" ${D.data.exams.some(e=>e.reminders?.length)?'data-alert="true"':''}>${icon('refresh-cw')}检查更新</button>
-          <button class="outline-button" data-desk="add">${icon('plus')}添加考试</button>
+          <button class="quiet-action" data-desk="add" aria-label="添加考试">${icon('plus')}添加</button>
         </div>`;
     return `<header class="desk-bar calendar-bar">
       <div class="calendar-heading">

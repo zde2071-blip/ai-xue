@@ -57,10 +57,16 @@ test('calendar is the entire home with a single top-level header row and a right
   assert.match(pane,/aria-current="date"/);
   assert.match(html,/data-alert="true"/);
   assert.match(html,/data-desk="school"/);
-  assert.match(html,/data-desk="add"/);
+  assert.match(pane,/<button class="quiet-action" data-desk="add" aria-label="添加考试">[^]*?添加<\/button>/);
   assert.match(html,/Final &lt;script&gt;/);
   assert.doesNotMatch(html,/exam-rail|课表|周表|教学周|API Key|手机|<script>/);
   assert.doesNotMatch(file('index.html'),/campus\.js|learning-home|academic-workspace|onboarding|mobile|schedule\.js/);
+});
+
+test('an empty calendar keeps the full add exam label',()=>{
+  const {desk,render}=fixture();
+  desk.data.data.exams=[];
+  assert.match(render('calendar',false),/<button class="primary" data-desk="add">[^]*?添加考试<\/button>/);
 });
 
 test('vertical calendar keeps a Monday window across New Year and ignores an obsolete anchor',()=>{
