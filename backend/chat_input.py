@@ -31,7 +31,7 @@ def page_range(value):
     return value
 
 
-def attachments(raw, *, maximum=MAX):
+def attachments(raw, *, maximum=MAX, legacy_office=False):
     if not isinstance(raw, list) or len(raw) > 4:
         raise Problem('一次最多附加 4 个文件。')
     size, files = 0, []
@@ -43,7 +43,8 @@ def attachments(raw, *, maximum=MAX):
                 or re.search(r'[\\/:\x00-\x1f]', name) or not isinstance(body, str)):
             raise Problem('附件名称不正确。')
         ext = Path(name).suffix.lower()
-        if ext not in (*MIMES, '.md', '.txt'):
+        legacy = legacy_office and ext in ('.doc', '.ppt')
+        if not legacy and ext not in (*MIMES, '.md', '.txt'):
             raise Problem('仅支持 PDF、PPTX、DOCX、图片和 Markdown 或 TXT。')
         if not body or len(body) > ((maximum - size + 2) // 3) * 4:
             raise Problem(f'附件不能为空，合计不能超过 {maximum // (1024 * 1024)} MB。', 413)
@@ -62,6 +63,9 @@ def attachments(raw, *, maximum=MAX):
                 with ZipFile(io.BytesIO(value)) as pkg:
                     if ('ppt/presentation.xml' if ext == '.pptx' else 'word/document.xml') not in pkg.namelist():
                         raise ValueError
+            elif legacy:
+                if len(value) < 512 or not value.startswith(bytes.fromhex('d0cf11e0a1b11ae1')):
+                    raise ValueError
             elif ext == '.pdf':
                 validate_pdf(value)
             else:

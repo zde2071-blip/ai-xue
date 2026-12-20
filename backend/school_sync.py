@@ -3,9 +3,10 @@ from datetime import datetime
 import json
 import re
 import exam_evidence
+from material_metadata import school_document, school_media
 
 from calendar_store import course_identity, course_label
-from exam_store import Exams, LIMITS, clean_fields, field, reminders, validate
+from exam_store import Exams, LIMITS, clean_fields, field, previous_codes, reminders, validate
 from school_discovery import XJTLU, XJTLU_ETD, XJTLU_LEARNING_MALL
 from storage_core import Problem, digest, now
 
@@ -80,7 +81,9 @@ def clock_value(raw):
 
 
 def _ebridge_rows(table):
-    shape(table, ('headers', 'rows', 'partial'))
+    shape(table, ('headers', 'rows', 'partial', 'modules', 'handbooks'))
+    if 'headers' not in table and 'rows' not in table and (table.get('modules') or table.get('handbooks')):
+        return [], True
     if type(table.get('partial', False)) is not bool:
         raise Problem('考试时间表的读取状态无效。')
     normalize = lambda s: ''.join(text(s).casefold().split())
@@ -120,6 +123,44 @@ def resource(kind, course, identity, title, url, **extra):
             'title': text(title, 400), 'url': url, **extra}
 
 
+def bridge_extras(table):
+    # These optional sections can be unavailable under a different student portal layout.
+    modules, guides = set(), []
+    try:
+        for item in rows(table.get('modules', []), 100):
+            modules.add(code(item))
+    except Problem:
+        modules.clear()
+    for item in table.get('handbooks', [])[:8] if isinstance(table.get('handbooks'), list) else []:
+        try:
+            shape(item, ('course', 'text'))
+            course = code(item.get('course'))
+            content = text(item.get('text'), 16000)
+            entries = exam_evidence.candidates(content)
+            aliases = previous_codes(content, labeled=True)
+            if entries or aliases:
+                guides.append(resource('handbook', course, ['ebridge'], 'Module Handbook',
+                    'https://ebridge.xjtlu.edu.cn/', origin='ebridge', entries=entries,
+                    **({'previous_codes': aliases} if aliases else {})))
+        except Problem:
+            continue
+    return modules, guides
+
+
+def alias_index(records, guides):
+    owners = {}
+    for item in [*records, *guides]:
+        course = course_identity(item['course']).upper()
+        if not COURSE.fullmatch(course):
+            continue
+        owners.setdefault(course, set()).add(course)
+        raw = item.get('previous_codes', '')
+        aliases = previous_codes(','.join(raw) if isinstance(raw, list) else raw)
+        for alias in aliases:
+            owners.setdefault(alias, set()).add(course)
+    return {alias: next(iter(courses)) for alias, courses in owners.items() if len(courses) == 1}
+
+
 def latest_notices(entries):
     """Prefer explicit post times. Otherwise retain the order of Moodle discussions."""
     def stamp(entry):
@@ -156,13 +197,21 @@ def parse_lm(payload):
         for item in rows(row.get('materials', []), 2000):
             shape(item, ('id', 'kind', 'title', 'activity_title', 'updated', 'section', 'files'))
             ident, kind = number(item.get('id')), item.get('kind')
-            if kind not in ('resource', 'folder'):
+            if kind not in ('resource', 'folder', 'quiz'):
                 raise Problem('仅支持课件与文件夹。')
             section = text(item.get('section', ''), 250)
             files = list(dict.fromkeys(text(name, 150) for name in rows(item.get('files', []), 500)))
             if any(not name or re.search(r'[\\/]', name) for name in files):
                 raise Problem('课件清单里的文件名无效。')
             title = text(item.get('title'), 400)
+            if kind == 'quiz':
+                if re.search(r'\b(?:mock|practice|sample)[\s_-]+quiz\b', title, re.I):
+                    result.append(resource('quiz', course, [cid, ident], title,
+                                           f'{core}/mod/quiz/view.php?id={ident}', access='online'))
+                continue
+            if kind == 'resource' and (school_media(title) or files and not any(map(school_document, files))):
+                continue
+            files = [name for name in files if school_document(name)]
             material = resource('material', course, [cid, kind, ident], item.get('activity_title', title),
                                    f'{core}/mod/{kind}/view.php?id={ident}', activity=kind,
                                    updated=text(item.get('updated', ''), 100), module=short)
@@ -173,7 +222,7 @@ def parse_lm(payload):
             activities[ident] = material
             result.append(material)
         for item in rows(row.get('handbooks', []), 12):
-            shape(item, ('id', 'filename', 'excerpts'))
+            shape(item, ('id', 'filename', 'excerpts', 'previous_codes'))
             ident = number(item.get('id'))
             original = activities.get(ident)
             filename = text(item.get('filename'),150)
@@ -185,9 +234,11 @@ def parse_lm(payload):
                 parsed = exam_evidence.candidates(text(snippet,1600))
                 if parsed and parsed[0] not in entries:
                     entries.append(parsed[0])
-            if entries:
+            aliases = previous_codes(text(item.get('previous_codes', ''), 200))
+            if entries or aliases:
                 result.append(resource('handbook',course,[cid,ident,filename],filename,
-                    original['url'],module=short, entries=entries))
+                    original['url'],module=short, entries=entries,
+                    **({'previous_codes': aliases} if aliases else {})))
             else:
                 incomplete.add(course)
         for item in rows(row.get('notices', []), 100):
@@ -208,10 +259,10 @@ def parse_lm(payload):
             result.append(notice)
     materials = [row for row in result if row['kind'] == 'material']
     notices = latest_notices([row for row in result if row['kind'] == 'notice'])
-    return materials + notices + [row for row in result if row['kind']=='handbook'], covered - incomplete
+    return materials + notices + [row for row in result if row['kind'] in ('handbook', 'quiz')], covered - incomplete
 
 
-def parse_etd(payload):
+def parse_etd(payload, aliases=None):
     shape(payload, ('papers', 'catalog', 'partial'))
     if type(payload.get('partial', False)) is not bool:
         raise Problem('真题题录的读取状态无效。')
@@ -228,9 +279,11 @@ def parse_etd(payload):
         if not ETD.fullmatch(route):
             raise Problem('真题库链接不属于 ETD 允许的页面。')
         course, title = code(item.get('course')), text(item.get('title'), 400)
-        result.append(resource('paper', course, [route, year, title if route.startswith('/SearchDetail/') else ''],
+        linked = (aliases or {}).get(course, course)
+        result.append(resource('paper', linked, [route, year, title if route.startswith('/SearchDetail/') else ''],
                                title, XJTLU_ETD + route, year=year,
-                               origin='etd', access='personal'))
+                               origin='etd', access='personal',
+                               **({'matched_code': course} if linked != course else {})))
     return result
 
 
@@ -268,7 +321,12 @@ def plan(records, resources, snapshot):
     changes, taken, verified = [], set(), set()
     exams, exams_partial = _ebridge_rows(snapshot['ebridge']) if 'ebridge' in snapshot else ([], False)
     lm, covered = parse_lm(snapshot['lm']) if 'lm' in snapshot else ([], set())
-    etd = parse_etd(snapshot['etd']) if 'etd' in snapshot else []
+    enrolled, guides = bridge_extras(snapshot.get('ebridge', {}))
+    guide_rows = [*guides, *[entry for entry in lm if entry['kind'] == 'handbook']]
+    latest = {row['id']: row for row in guide_rows}
+    stored = [row for key, row in resources.items() if key not in latest and row.get('kind') == 'handbook']
+    aliases = alias_index([*records, *exams, *({'course': module} for module in enrolled)], [*stored, *guide_rows])
+    etd = parse_etd(snapshot['etd'], aliases) if 'etd' in snapshot else []
     candidates = [dict(r) for r in records]
     updates = {}
     timetable = {}
@@ -325,10 +383,14 @@ def plan(records, resources, snapshot):
             verified.add(row['id'])
 
     seen = {}
-    for entry in lm + etd:
+    for entry in guides + lm + etd:
         key = entry['id']
         if key in seen and seen[key] != entry:
-            raise Problem('同一份资料出现不同内容，请重新检查。', 409)
+            if entry['kind'] == 'paper':
+                if not seen[key].get('matched_code') or entry.get('matched_code'):
+                    continue
+            else:
+                raise Problem('同一份资料出现不同内容，请重新检查。', 409)
         seen[key] = entry
     for key, entry in seen.items():
         before = resources.get(key)
@@ -343,13 +405,11 @@ def plan(records, resources, snapshot):
         if before != entry:
             changes.append({'kind': entry['kind'], 'course': entry['course'], 'title': entry['title'],
                             'before': before, 'after': entry,
-                            'source': 'ETD' if entry['kind'] in ('paper', 'catalog') else 'Learning Mall'})
+                            'source': 'ETD' if entry['kind'] in ('paper', 'catalog') else 'e-Bridge' if entry.get('origin') == 'ebridge' else 'Learning Mall'})
     # Match a specific assessment, never every exam under the same module code.
     # A handbook can introduce e.g. an in-class test even when e-Bridge is empty.
     guide_keys = set()
-    for item in lm:
-        if item['kind']!='handbook':
-            continue
+    for item in guide_rows:
         source = '课程手册 · '+item['title']
         for section in item['entries']:
             title, values = section['title'], section['fields']
@@ -375,6 +435,11 @@ def plan(records, resources, snapshot):
                                 'source':source,'evidence':section['evidence']})
             else:
                 new = {k:v for k,v in values.items() if (target['id'],k) not in guide_keys}
+                if target['id'] in timetable or target.get('origin') == 'ebridge':
+                    for key in ('start', 'admission', 'duration', 'location', 'seat', 'area', 'entrance'):
+                        new.pop(key, None)
+                    if item.get('origin') == 'ebridge':
+                        new.pop('end', None)
                 offer(target,new,source,reference=section['evidence'])
             guide_keys.update((target['id'],k) for k in values)
     # Moodle gives most recent discussions first. A newer notice wins for a repeated field.
@@ -417,11 +482,14 @@ def plan(records, resources, snapshot):
     # Count only validated items read during this check. They are independent of
     # the subset the student chooses to import and of all earlier imports.
     courses = snapshot.get('lm', {}).get('courses', [])
+    quiz_count = sum(row['kind'] == 'quiz' for row in lm)
     report = {
-        'ebridge': {'exams': len(exams), **({'partial': True} if exams_partial else {})}
+        'ebridge': {'exams': len(exams), **({'modules': len(enrolled)} if enrolled else {}),
+                    **({'handbook': len(guides)} if guides else {}), **({'partial': True} if exams_partial else {})}
         if 'ebridge' in snapshot else None,
         'lm': {'courses': len(courses), 'partial': snapshot['lm'].get('partial', False) or
                any(code(c['shortname'], shortname=True) not in covered for c in courses),
+               **({'quiz': quiz_count} if quiz_count else {}),
                **{k: sum(r['kind'] == k for r in lm) for k in ('material', 'notice', 'handbook')}} if 'lm' in snapshot else None,
         'etd': {'papers': sum(r['kind']=='paper' for r in etd),
                 'partial': snapshot['etd'].get('partial', False)} if 'etd' in snapshot else None,
@@ -525,7 +593,7 @@ def import_original(app, data):
         entry = doc['resources'].get(ident)
         if data.get('etag') != etag or not entry or entry['kind'] != 'material':
             raise Problem('请先确认最新的课件变更。', 409)
-        original, = attachments([attachment], maximum=15 * 1024 * 1024)
+        original, = attachments([attachment], maximum=15 * 1024 * 1024, legacy_office=True)
         name = text(original['filename'], 150)
         if (Path(name).suffix.lower() not in app.LIBRARY_EXTENSIONS
                 or re.search(r'[<>|?*"]', name) or len(name.encode()) > 210):

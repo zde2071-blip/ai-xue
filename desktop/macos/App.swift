@@ -27,11 +27,11 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
     var temporary: WKWebsiteDataStore?
     #if AIXUE_TEST
     let storeID = UUID()
-    var remember = false
+    var remember = true
     #else
     private let storeID = UUID(uuidString:"e2328a72-11f5-4819-af2d-627575d0d47a")!
     private var remember: Bool {
-        get { UserDefaults.standard.bool(forKey:"KeepSchoolProfile") }
+        get { UserDefaults.standard.object(forKey:"KeepSchoolProfile") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue,forKey:"KeepSchoolProfile") }
     }
     #endif
@@ -234,7 +234,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
             guard let self, let child, self.school === child else { return }
             if kind != "progress" {
                 self.school = nil
-                if job.type == "open" || kind == "cancelled" || (kind == "failed" && job.type != "fetch") { self.temporary = nil }
+                if job.type == "open" || kind == "cancelled" || (kind == "failed" && !["fetch","etd"].contains(job.type)) { self.temporary = nil }
                 #if !AIXUE_TEST
                 if NSApp.isActive { self.main.makeKeyAndOrderFront(nil) }
                 #endif

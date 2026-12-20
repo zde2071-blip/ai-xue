@@ -33,9 +33,16 @@
       ${remote.map(row=>`<button class="paper-source etd-paper" data-school-read="${esc(row.id)}">
         ${icon('library')}<span>${esc(row.title)}</span><small>${esc(row.year)}</small>查看题录${icon('arrow-up-right')}</button>`).join('')}</section>`;
   }
+  function onlineQuizzes(){
+    const quizzes=desk.sources('quiz');
+    if(!quizzes.length)return '';
+    return `<section class="paper-group"><header><h2>在线练习</h2><small>Learning Mall</small></header>
+      ${quizzes.map(row=>`<button class="paper-source" data-school-read="${esc(row.id)}">
+        ${icon('arrow-up-right')}<span>${esc(row.title)}</span></button>`).join('')}</section>`;
+  }
   function paperFiles(){
     const sample=selected()==='sample';
-    modalContent(sample?'样卷原件':'历年真题',`<div class="paper-files">${localPapers()}${sample?'':schoolPapers()}</div>`);
+    modalContent(sample?'样卷原件':'历年真题',`<div class="paper-files">${localPapers()}${sample?onlineQuizzes():schoolPapers()}</div>`);
   }
   function historyRow(a){
     return `<button class="paper-history-row" data-room="attempt" ${idAttr(a.id)}>

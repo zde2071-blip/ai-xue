@@ -115,12 +115,17 @@ test('Moodle keeps every discovered section item and exposes a nested folder inv
   const anchor=(title,href)=>node(title,{href});
   const entries=Array.from({length:301},(_,index)=>anchor('Lecture '+(index+1),'/mod/resource/view.php?id='+(100+index)));
   const root=page([...entries,anchor('Week 7','/course/section.php?id=500'),
+    anchor('Practice Quiz 1','/mod/quiz/view.php?id=9'),
+    anchor('Marked Quiz','/mod/quiz/view.php?id=10'),
+    anchor('Lecture recording.mp4','/mod/resource/view.php?id=11'),
     anchor('External','https://example.invalid/mod/resource/view.php?id=1')],true);
   const section=page([anchor('Revision resources','/mod/folder/view.php?id=700'),
     anchor('Next section','/course/section.php?id=501'),
     anchor('Back to week 7','/course/section.php?id=500')],true);
   const folder=page([anchor('Past paper','/pluginfile.php/810/mod_folder/content/0/Mock%20Exam.pdf'),
-    anchor('Handbook','/pluginfile.php/810/mod_folder/content/0/Module%20Handbook.md')]);
+    anchor('Handbook','/pluginfile.php/810/mod_folder/content/0/Module%20Handbook.md'),
+    anchor('Slides','/pluginfile.php/810/mod_folder/content/0/Slides.ppt'),
+    anchor('Recording','/pluginfile.php/810/mod_folder/content/0/Week%207.mp4')]);
   const endpoints=new Map([
     ['/lib/ajax/service.php',{body:JSON.stringify([{data:{courses:[{id:1,shortname:'MAT101 Term 1'}]}}])}],
     ['/course/view.php?id=1',{body:'root',document:root}],
@@ -136,12 +141,50 @@ test('Moodle keeps every discovered section item and exposes a nested folder inv
   assert.equal(result.state,'done');
   const [course]=result.data.courses;
   assert.equal(course.partial,true);
-  assert.equal(course.materials.length,302);
+  assert.equal(course.materials.length,303);
+  assert.deepEqual(course.materials.filter(row=>row.kind==='quiz').map(row=>row.id),['9']);
   const last=course.materials.at(-1);
-  assert.deepEqual(last.files,['Mock Exam.pdf','Module Handbook.md']);
+  assert.deepEqual(last.files,['Mock Exam.pdf','Module Handbook.md','Slides.ppt']);
   assert.equal(last.activity_title,'Revision resources');
   assert.match(last.title,/Module Handbook/);
   assert.equal(routes.filter(route=>route.startsWith('/course/section.php?id=500')).length,1);
   assert.ok(routes.includes('/course/section.php?id=501'));
   assert.ok(!routes.some(route=>route.startsWith('/pluginfile.php')));
+});
+
+
+test('school sites request manual navigation when their expected controls are missing',()=>{
+  const bridge=fixture('https://ebridge.xjtlu.edu.cn',page([]));
+  assert.equal(bridge.run('ebridge').state,'wait');
+  bridge.advance(12100);
+  assert.equal(bridge.run('ebridge').state,'assist');
+  const etd=fixture('https://etd.xjtlu.edu.cn',page([]));
+  etd.location.hash='#/SearchDetail/exams';
+  assert.equal(etd.run('etd',{courses:['MAT101']}).state,'wait');
+  etd.advance(12100);
+  assert.equal(etd.run('etd',{courses:['MAT101']}).state,'assist');
+});
+
+
+test('e-Bridge keeps a visible enrollment list and handbook with the timetable',()=>{
+  const line=(...values)=>Object.assign(node(values.join(' ')),{cells:values.map(value=>node(value))});
+  const headers=['Module Code','Module Title','Date','Day','Admission Time (UTC+8)',
+    'Exam Start Time (UTC+8)','Exam Duration','Exam Room/Campus','Seat No.','Area','Entrance'];
+  const exams=Object.assign(node(),{rows:[line(...headers),line('MAT101','Vectors','12 Jan 2027','Tuesday',
+    '08:30','09:00','2 hours','Hall','12','East','North')]});
+  const enrollment=Object.assign(node(),{rows:[line('Module Code','Module Title'),line('MAT101','Vectors'),
+    line('BIO102','Biology')]});
+  const main=node('Module Code: MAT101\nFinal exam 60%\nFormerly MAT099');
+  const doc=node('',{},{
+    table:[enrollment,exams],
+    'h1,h2,h3,h4,caption,[aria-current=page]':[node('Program and Module'),node('Module Handbook')],
+    'main,[role=main],#content':[main],
+  });
+  doc.readyState='complete';
+  const {run}=fixture('https://ebridge.xjtlu.edu.cn',doc);
+  const result=JSON.parse(JSON.stringify(run('ebridge')));
+  assert.equal(result.state,'done');
+  assert.deepEqual(result.data.modules,['MAT101','BIO102']);
+  assert.equal(result.data.rows[0][8],'12');
+  assert.match(result.data.handbooks[0].text,/Formerly MAT099/);
 });

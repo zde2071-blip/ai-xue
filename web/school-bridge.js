@@ -1,8 +1,8 @@
 /* One outstanding request per native school window. Every request has a terminal state. */
 (function(root){
   'use strict';
-  const replies={preferences:'preferences',forget:'forgot',retain:'preferences',connect:'result',fetch:'asset',open:'opened'};
-  const limits={launch:5000,loading:30000,login:180000,reading:90000,preferences:4500,forget:18000,retain:4500,open:600000};
+  const replies={preferences:'preferences',forget:'forgot',retain:'preferences',connect:'result',etd:'result',fetch:'asset',open:'opened'};
+  const limits={launch:5000,loading:30000,login:180000,assist:180000,reading:90000,preferences:4500,forget:18000,retain:4500,open:600000};
   const failure={
     network:'学校页面无法加载，请检查网络或校园网连接后重试。',
     timeout:'学校页面响应超时，请检查网络或重新登录后重试。',
@@ -15,7 +15,7 @@
     const available=()=>typeof transport()?.postMessage==='function';
     function post(type,request,fields={}){
       if(!available())throw Error('请使用 AI 学桌面客户端连接学校。');
-      transport().postMessage(JSON.stringify({type,request,remember:false,courses:courses(),url:'',...fields}));
+      transport().postMessage(JSON.stringify({type,request,remember:true,courses:courses(),url:'',...fields}));
     }
     function control(type,id=pending?.request){
       if(!id&&type!=='release')return;
@@ -59,15 +59,15 @@
       const job=pending;
       if(!job||event?.request!==job.request)return;
       if(event.type==='progress'){
-        if(!['connect','fetch','open'].includes(job.type))return;
+        if(!['connect','etd','fetch','open'].includes(job.type))return;
         const key=event.step,phase=event.phase||'loading';
-        if(!['ebridge','lm','etd','asset','open','window'].includes(key)||!['login','reading','loading'].includes(phase))return;
+        if(!['ebridge','lm','etd','asset','open','window'].includes(key)||!['login','assist','reading','loading'].includes(phase))return;
         // Repeated callbacks or a redirect loop must never extend the same deadline indefinitely.
         const stage=key+'/'+phase;
         if(!job.seen.has(stage)){
           job.seen.add(stage);arm(job,job.type==='open'?'open':phase);
         }
-        progress(key,phase);
+        progress(key,phase,event);
         return;
       }
       if(event.type==='cancelled')finish(job,Error('学校窗口已关闭。可以重新检查。'));

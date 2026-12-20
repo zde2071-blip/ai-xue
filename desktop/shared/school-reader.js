@@ -12,7 +12,7 @@ function readSchool(job){
       for(const row of state.learning.courses)if(!state.completed.has(row.id))row.partial=true;
       return {state:'done',data:{...state.learning,partial:true}};
     }
-    return {state:'working'};
+    return {state:'working',...(state.learning?{completed:state.completed.size,total:state.learning.courses.length}:{})};
   }
   const all=(el,selector)=>[...el.querySelectorAll(selector)];
   const clean=(value,n=400)=>String(value||'').replace(/\s+/g,' ').trim().slice(0,n);
@@ -89,7 +89,72 @@ function readSchool(job){
   }
   function waiting(){
     if(!state.waiting)state.waiting=Date.now();
-    return {state:Date.now()-state.waiting>12000?'unavailable':'wait'};
+    return {state:Date.now()-state.waiting>12000
+      ? (['ebridge','etd'].includes(job.step)?'assist':'unavailable') : 'wait'};
+  }
+  const programName=/^program(?:me)? and module(?:s)?$/i;
+  const handbookName=/^(?:module handbook(?:\s*[-:：]\s*[A-Z]{2,8}\s*\d{2,4}(?:TC|[A-Z])?)?|[A-Z]{2,8}\s*\d{2,4}(?:TC|[A-Z])?\s*[-:：]?\s*module handbook)$/i;
+  function bridgeExtras(doc, result, pageTitle=''){
+    const visible=node=>!node.closest('[hidden],[aria-hidden=true]')&&
+      (doc!==document&&!doc.defaultView||node.getClientRects().length);
+    const headings=all(doc,'h1,h2,h3,h4,caption,[aria-current=page]').filter(visible).map(label);
+    const named=pattern=>pattern.test(pageTitle)||headings.some(value=>pattern.test(value));
+    if(named(programName)){
+      for(const table of all(doc,'table').filter(visible)){
+        const lines=[...table.rows];
+        const header=lines.findIndex(row=>[...row.cells].some(cell=>exact(label(cell))==='modulecode'));
+        if(header<0||[...lines[header].cells].some(cell=>exact(label(cell))==='seatno.'))continue;
+        const col=[...lines[header].cells].findIndex(cell=>exact(label(cell))==='modulecode');
+        for(const row of lines.slice(header+1)){
+          if(!visible(row)||!row.cells[col])continue;
+          const module=code(label(row.cells[col]));
+          if(module&&result.modules.size<100)result.modules.add(module);
+        }
+      }
+    }
+    if(!named(handbookName))return;
+    const area=doc.querySelector('main,[role=main],#content');
+    if(!area||!visible(area)||area.querySelector('input[type=password],input[autocomplete=one-time-code]'))return;
+    const copy=area.cloneNode(true);
+    all(copy,'script,style,form,iframe,nav,[hidden],[aria-hidden=true]').forEach(node=>node.remove());
+    all(copy,'br,p,li,tr,h1,h2,h3,h4').forEach(node=>node.append('\n'));
+    all(copy,'th,td').forEach(node=>node.append('  '));
+    const content=(area.innerText||copy.textContent).trim().slice(0,16000);
+    if(/\b(?:sesskey|password|cookie|access.token|authorization|bearer)\b\s*[:= ]/i.test(content))return;
+    const module=code(content.match(/\bmodule code\s*[:：]?\s*([A-Z]{2,8}\s*\d{2,4}(?:TC|[A-Z])?)\b/i)?.[1]||
+      [pageTitle,...headings].find(value=>handbookName.test(value)&&/\d/.test(value))?.replace(/^module handbook\s*[-:：]\s*/i,''));
+    if(module&&result.handbooks.size<8)result.handbooks.set(module,{course:module,text:content});
+  }
+  function bridgeResult(docs,table){
+    const extras=state.extras??={modules:new Set(),handbooks:new Map()};
+    const finish=()=>({...table,...(extras.modules.size?{modules:[...extras.modules]}:{}),
+      ...(extras.handbooks.size?{handbooks:[...extras.handbooks.values()]}:{})});
+    const links=new Map();
+    for(const doc of docs){
+      bridgeExtras(doc,extras);
+      for(const link of all(doc,'a[href]')){
+        const title=label(link);
+        if(!link.getClientRects().length||(!programName.test(title)&&!handbookName.test(title)))continue;
+        const href=link.getAttribute('href');
+        const url=site(href,doc.URL);
+        if(url&&href&&!href.startsWith('#')&&url.href!==doc.URL&&!url.hash&&
+          !/login|logout|signout|download|delete|submit|password|token|session|\bsid\b/i.test(url.pathname+url.search))
+          links.set(url.href,title);
+      }
+    }
+    if(links.size&&!state.bridgeLookup){
+      state.bridgeLookup=Promise.all([...links].slice(0,8).map(async ([url,title])=>{
+        try{bridgeExtras(await dom(await get(url,{redirect:'error'},4000)),extras,title);}catch{}
+      }));
+    }
+    if(!table)return;
+    if(!state.bridgeLookup)return {state:'done',data:finish()};
+    return start(async()=>{
+      let timer;
+      try{await Promise.race([state.bridgeLookup,new Promise(resolve=>{timer=setTimeout(resolve,4500);})]);}
+      finally{clearTimeout(timer);}
+      return finish();
+    });
   }
   function exams(){
     const fields=['Module Code','Module Title','Date','Day','Admission Time (UTC+8)','Exam Start Time (UTC+8)','Exam Duration','Exam Room/Campus','Seat No.','Area','Entrance'];
@@ -116,9 +181,12 @@ function readSchool(job){
           rows.push(values);
         }
         if(!rows.length&&!/no (results|examinations|records|data)|暂无(?:考试|数据)/i.test(label(table)))continue;
-        return {state:'done',data:{headers,rows,...(partial?{partial}: {})}};
+        return bridgeResult(docs,{headers,rows,...(partial?{partial}: {})});
       }
     }
+    bridgeResult(docs);
+    if(state.waiting&&Date.now()-state.waiting>40000&&(state.extras.modules.size||state.extras.handbooks.size))
+      return bridgeResult(docs,{partial:true});
     const controls=docs.flatMap(doc=>all(doc,'a, button, [role=link], [role=button], [role=menuitem],.panel-title,.accordion-toggle,.nav-link'));
     const simplified=el=>label(el).replace(/^[^\p{L}]+|[^\p{L}]+$/gu,'').replace(/\s+/g,' ').trim();
     const item=controls.find(x=>/^(?:my )?(?:exam(?:ination)? timetable|考试时间表|我的考试安排)$/i.test(simplified(x)));
@@ -133,9 +201,9 @@ function readSchool(job){
     }
     return waiting();
   }
-  async function get(raw,options={}){
+  async function get(raw,options={},timeout=15000){
     const url=site(raw);if(!url)throw Error();
-    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),15000);
+    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),timeout);
     try{
       const res=await fetch(url,{...options,credentials:'same-origin',mode:'same-origin',cache:'no-store',signal:ctl.signal});
       if(!res.ok||!site(res.url||url.href))throw Error();
@@ -179,6 +247,8 @@ function readSchool(job){
   const courseRegion='#region-main,.course-content,[data-region=course-content]';
   const sectionLimit=60;
   const materialLimit=2000;
+  const documentFile=/^[^\\/:*?"<>|\x00-\x1f]{1,140}\.(pdf|pptx?|docx?|png|jpe?g|webp|md|txt)$/i;
+  const mediaFile=/\.(mp4|mov|m4v|webm|avi|mkv|mp3|wav|ogg|m4a|flac|wmv)(?:$|[?#])/i;
   function folderFiles(doc,area=doc){
     const files=new Set();
     for(const node of all(area,'a[href]')){
@@ -186,7 +256,7 @@ function readSchool(job){
       if(!link)continue;
       try{
         const name=decodeURIComponent(new URL(link).pathname.split('/').pop());
-        if(/^[^\\/:*?"<>|\x00-\x1f]{1,150}$/.test(name))files.add(name);
+        if(documentFile.test(name))files.add(name);
       }catch{}
     }
     return [...files];
@@ -214,7 +284,7 @@ function readSchool(job){
           if(sectionPath&&!sections.has(sectionPath)){
             if(sections.size<sectionLimit)sections.add(sectionPath);else row.partial=true;
           }
-          const kind=/^\/mod\/(resource|folder|forum)\/view\.php$/.exec(url.pathname)?.[1];
+          const kind=/^\/mod\/(resource|folder|forum|quiz)\/view\.php$/.exec(url.pathname)?.[1];
           const title=name(link);
           if(!kind||!number(id)||!title)continue;
           if(kind==='forum'){
@@ -223,6 +293,8 @@ function readSchool(job){
             continue;
           }
           const activity=link.closest('.activity,[data-activityname]')||link;
+          if(kind==='quiz'&&!/\b(?:mock|practice|sample)[\s_-]+quiz\b/i.test(title))continue;
+          if(kind==='resource'&&(mediaFile.test(title)||activity.querySelector('video,audio')))continue;
           const section=activity.closest('li.section,.course-section,[data-for=section]');
           const heading=section?.querySelector('.sectionname,.section-title,[data-for=section_title],h2,h3,h4')||
             area.querySelector('h2.sectionname,h2.section-title');
@@ -363,7 +435,9 @@ function readSchool(job){
       }
       if(!available.size)throw Error();
     }
-    snapshot.courses=[...available.values()].slice(0,100);
+    const enrolled=new Set(job.ebridge?.modules||[]);
+    snapshot.courses=[...available.values()].sort((a,b)=>
+      Number(enrolled.has(code(b.shortname)))-Number(enrolled.has(code(a.shortname)))).slice(0,100);
     if(available.size>100)snapshot.partial=true;
     // Keep the original order in the snapshot while readers take the next
     // course as soon as their current one finishes.
@@ -375,7 +449,7 @@ function readSchool(job){
         state.completed.add(row.id);
       }
     };
-    await Promise.all(Array.from({length:3},read));
+    await Promise.all(Array.from({length:6},read));
     return snapshot;
   }
   function past(){
@@ -389,11 +463,16 @@ function readSchool(job){
     }
     // The catalogue can render cards without permalinks. Give those titles the
     // catalogue link, keeping the year/title in their identity on the server.
-    const now=Date.now(),found=state.found??=new Map(),courses=[...new Set((job.courses||[]).map(code).filter(Boolean))];
+    const bridge=job.ebridge||{}, authoritative=bridge.modules||[];
+    const aliases=(bridge.handbooks||[]).flatMap(row=>[...row.text.matchAll(
+      /\b(?:previous(?:[ _-]+module|[ _-]+course)?[ _-]+codes?|formerly|replaces)\s*[:：=]?\s*((?:[A-Z]{2,8}\s*\d{2,4}(?:TC|[A-Z])?)(?:\s*[,/;]\s*[A-Z]{2,8}\s*\d{2,4}(?:TC|[A-Z])?)*)/gi
+    )].flatMap(match=>match[1].split(/[,/;]/)));
+    const now=Date.now(),found=state.found??=new Map();
+    const courses=[...new Set([...aliases,...authoritative,...(job.courses||[])].map(code).filter(Boolean))];
     if(!courses.length)return {state:'done',data:{catalog:route,papers:[],partial:true}};
     if(!state.started)state.started=now;
     if(document.querySelector('form#login,input[type=password]'))return {state:'wait'};
-    if(state.queryAt&&now-state.queryAt<1400)return {state:'wait'};
+    if(state.queryAt&&now-state.queryAt<300)return {state:'wait'};
     if(document.querySelector('[aria-busy=true],.el-loading-mask:not([style*="display: none"])')
       &&now-(state.queryAt||state.started)<8000)return {state:'wait'};
     function collect(title,path){
@@ -438,12 +517,12 @@ function readSchool(job){
     const done=(partial=false)=>({state:'done',data:{catalog:route,papers:[...found.values()].slice(0,500),
       partial:!!partial||!!state.partial||found.size>=500||courses.length>12}});
     if(!search||!button||button.disabled||box.querySelector('input[type=password]')){
-      if(!found.size&&now-state.started<3000)return {state:'wait'};
-      return done(courses.length>0);
+      if(now-state.started>=55000&&found.size)return done(true);
+      return {state:now-state.started>=12000?'assist':'wait'};
     }
     // A person may have edited the search in the school window. Leave their query alone.
     if(search.value.trim()&&search.value.trim()!==state.query)return done(true);
-    if(found.size>=500||now-state.started>55000)return done(true);
+    if(found.size>=500||state.searchStarted&&now-state.searchStarted>55000)return done(true);
     // Only advance a search we initiated. A single, visible, inert-until-clicked
     // pager button is allowed. Do not follow arbitrary links or submit a form.
     if(state.query&&search.value.trim()===state.query){
@@ -463,6 +542,7 @@ function readSchool(job){
     const next=courses.slice(0,12).find(c=>!searched.has(c));
     if(!next)return done();
     if(now-state.started<1200)return {state:'wait'};
+    state.searchStarted??=now;
     state.queryAt=now;state.query=next;searched.add(next);
     state.pages=1;state.seenPages=new Set();
     search.value=next;
@@ -487,7 +567,7 @@ function readSchool(job){
       const seen=new Set();
       for(const node of all(doc,'a[href],iframe[src],object[data],embed[src]')){
         const link=plugin(node.getAttribute('href')||node.getAttribute('src')||node.getAttribute('data'),pageURLs.get(doc));
-        if(link&&!seen.has(link)){seen.add(link);candidates.push(link);}
+        if(link&&!mediaFile.test(link)&&!seen.has(link)){seen.add(link);candidates.push(link);}
       }
     }else candidates.push(response);
     for(const entry of candidates){
@@ -497,7 +577,8 @@ function readSchool(job){
         const safe=plugin(res.url);
         if(!safe||/html/i.test(res.headers.get('content-type')||''))throw Error();
         const filename=decodeURIComponent(new URL(safe).pathname.split('/').pop());
-        if(!/^[^\\/:*?"<>|\x00-\x1f]{1,140}\.(pdf|pptx|docx|png|jpe?g|webp|md|txt)$/i.test(filename))throw Error();
+        if(mediaFile.test(filename))continue;
+        if(!documentFile.test(filename))throw Error();
         const data=await bytes(res,max-used);if(!data.length)throw Error();
         used+=data.length;let binary='';
         for(let i=0;i<data.length;i+=16384)binary+=String.fromCharCode(...data.subarray(i,i+16384));

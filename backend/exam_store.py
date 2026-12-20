@@ -9,11 +9,26 @@ from storage_core import Problem, digest, now, uid, valid_id
 
 # Only these student-visible fields can be edited or supplied by a connector.
 LIMITS = {
-    'course': 80, 'module_title': 200, 'title': 150, 'date': 10, 'date_end': 10,
+    'course': 80, 'previous_codes': 200, 'module_title': 200, 'title': 150, 'date': 10, 'date_end': 10,
     'start': 5, 'end': 5, 'admission': 5, 'duration': 100, 'location': 200,
     'seat': 50, 'area': 100, 'entrance': 100, 'weight': 80, 'question_types': 2000,
     'scope': 6000, 'requirements': 4000, 'timing': 300, 'practice_target': 300, 'instructions': 6000, 'scoring': 3000,
 }
+
+
+MODULE_CODE = r'[A-Z]{2,8}\s*\d{2,4}(?:TC|[A-Z])?'
+PREVIOUS_CODES = re.compile(
+    rf'\b(?:previous(?:[ _-]+(?:module|course))?[ _-]+codes?|formerly|replaces)\s*[:：=]?\s*'
+    rf'({MODULE_CODE}(?:\s*[,/;]\s*{MODULE_CODE})*)(?![A-Z0-9])', re.I)
+
+
+def previous_codes(value, *, labeled=False):
+    if not isinstance(value, str):
+        return []
+    parts = PREVIOUS_CODES.findall(value) if labeled else [value]
+    codes = (re.sub(r'\s+', '', item.strip().upper()) for part in parts
+             for item in re.split(r'\s*[,;/，；\n]\s*', part))
+    return list(dict.fromkeys(item for item in codes if re.fullmatch(MODULE_CODE, item)))[:8]
 
 
 def field(value, limit):

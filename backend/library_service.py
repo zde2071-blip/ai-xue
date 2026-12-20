@@ -16,7 +16,7 @@ from pathlib import Path
 
 
 LIBRARY_DIRS = {'originals': '原始文件', 'notes': '笔记', 'exercises': '练习题'}
-LIBRARY_EXTENSIONS = {'.pdf', '.pptx', '.docx', '.md', '.txt', '.png', '.jpg', '.jpeg', '.webp'}
+LIBRARY_EXTENSIONS = {'.pdf', '.ppt', '.pptx', '.doc', '.docx', '.md', '.txt', '.png', '.jpg', '.jpeg', '.webp'}
 
 
 def classification(app, data, partial=False):
@@ -183,7 +183,7 @@ def upload_material(app, data, *, school=None, course_label=None):
     base = app.folder(cid) if cid else app.VAULT / '未归档'
     name = Path(app.clean_text(data.get('filename') or (app.LIBRARY_DIRS[kind] + '.md'), 150).replace('\\', '/')).name
     if Path(name).suffix.lower() not in app.LIBRARY_EXTENSIONS:
-        raise app.Problem('支持 PDF、PPTX、DOCX、Markdown、TXT 和常见图片格式。')
+        raise app.Problem('支持 PDF、PPT、PPTX、DOC、DOCX、Markdown、TXT 和常见图片格式。')
     try:
         raw = base64.b64decode(data['file'], validate=True) if data.get('file') else app.clean_text(data.get('text'), 1000001).encode()
     except (ValueError, TypeError):

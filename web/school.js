@@ -3,12 +3,12 @@
   const desk=root.StudyDesktop;
   const sites={exams:'考试查询',courses:'教学平台',papers:'往年真题'};
   const steps={ebridge:'e-Bridge · 考试时间表',lm:'Learning Mall · 课件与老师通知',etd:'ETD · Past Exam Papers',asset:'Learning Mall · 课件原件'};
-  const labels={handbook:'课程手册',exam:'新增考试',field:'考试信息',notice:'老师通知',material:'课件',paper:'往年真题',catalog:'真题库入口'};
+  const labels={handbook:'课程手册',exam:'新增考试',field:'考试信息',notice:'老师通知',material:'课件',quiz:'在线练习',paper:'往年真题',catalog:'真题库入口'};
   const dialog=()=>document.getElementById('school-dialog');
   const panel=()=>document.getElementById('school-settings');
   const xjtlu='03zmrmn05';
   const canonical=id=>id==='xjtlu'?xjtlu:id;
-  let selected=null,remember=false,preview=null,revision=0,searchTimer,request,checking=false;
+  let selected=null,remember=true,preview=null,revision=0,searchTimer,request,checking=false;
   const sample=()=>root.navigator?.userAgent?.includes('AiXueSample/');
   const native=()=>root.webkit?.messageHandlers?.studySchool||root.chrome?.webview;
   const selection=()=>{
@@ -17,17 +17,25 @@
     try{return canonical(localStorage.getItem('desk-school')||data.school||'');}catch{return canonical(data.school||'');}
   };
   const schoolName=()=>selection()===xjtlu?'西浦':desk.data.data.school_name||selected?.school?.name||'';
+  const aliases=value=>(Array.isArray(value)?value:String(value||'').split(/[,;/，；\n]/))
+    .map(code=>code.trim().toUpperCase().replace(/\s+/g,'')).filter(code=>/^[A-Z]{2,8}\d{2,4}(?:TC|[A-Z])?$/.test(code));
+  const localAliases=()=>[
+    ...desk.data.data.exams.flatMap(e=>aliases(e.previous_codes)),
+    ...(desk.data.data.resources||[]).filter(row=>row.kind==='handbook').flatMap(row=>aliases(row.previous_codes))
+  ];
   const bridge=root.SchoolBridge.create({
     transport:native,
-    courses:()=>[...new Set(desk.data.data.exams.map(e=>root.ExamPreparation.code(e.course).toUpperCase())
-      .filter(c=>/^[A-Z]{2,8}\d{2,4}(?:TC|[A-Z])?$/.test(c)))].slice(0,60),
-    progress:(step,phase)=>{
+    courses:()=>[...new Set([...localAliases(),...desk.data.data.exams.flatMap(e=>aliases(root.ExamPreparation.code(e.course)))])].slice(0,60),
+    progress:(step,phase,event)=>{
       const title=$('#sync-step'),hint=$('#sync-hint');
       if(!title||!hint)return;
-      const names={loading:'正在加载',login:'等待登录',reading:'正在读取'};
+      const names={loading:'正在加载',login:'等待登录',assist:'等待打开资料页',reading:'正在读取'};
       title.textContent=names[phase]+' · '+(steps[step]||'学校窗口');
       hint.textContent=phase==='login'?'请在学校窗口完成身份验证，成功后会自动继续。':
+        phase==='assist'?'请在学校窗口打开考试时间表或真题检索页，资料出现后会自动继续。':
         phase==='reading'?'正在核对学校资料。确认差异后才会合入。':'正在沿用学校会话，无需手动跳转。';
+      if(step==='lm'&&phase==='reading'&&Number.isInteger(event?.completed)&&Number.isInteger(event?.total))
+        hint.textContent=`已读完 ${event.completed} / ${event.total} 门课，正在汇总课件与通知。`;
       const skip=$('[data-school=skip]');
       if(skip)skip.disabled=!steps[step];
     }
@@ -125,7 +133,8 @@
     return `<div class="school-report">
       ${row('考试安排',ebridge,`${ebridge?.exams} 场`)}
       ${row('教学平台',lm,`${lm?.courses} 门课 · ${lm?.material} 份资料 · ${lm?.notice} 条通知`)}
-      ${row('课程手册',!!lm,lm?.handbook?`${lm.handbook} 份`:'未读到手册')}
+      ${ebridge?.modules?row('选课清单',ebridge,`${ebridge.modules} 门课`):''}
+      ${row('课程手册',ebridge||lm,`${(ebridge?.handbook||0)+(lm?.handbook||0)} 份`)}
       ${row('真题题录',etd,`${etd?.papers} 条`)}
     </div>`;
   }
@@ -184,7 +193,7 @@
       if(found.connector==='xjtlu'&&bridge.available()){
         const prefs=await bridge.invoke('preferences');
         if(!live(n)||!panel())return;
-        remember=!!prefs.remember;
+        remember=prefs.remember!==false;
       }
       home();
       if(save&&check&&found.connector==='xjtlu'&&bridge.available())await connect();
@@ -255,12 +264,29 @@
       if(!Object.keys(snapshot).length)throw Error('没有读到可核对的学校资料，请重新登录并检查。');
       const guideIssues=await compareHandbooks(snapshot,n);
       if(!live(n)||!dialog().open)return;
+      const oldCodes=[...new Set((snapshot.lm?.courses||[]).flatMap(row=>(row.handbooks||[])
+        .flatMap(guide=>aliases(guide.previous_codes))))].slice(0,12);
+      if(oldCodes.length){
+        working('正在查询曾用课程代码','ETD · Past Exam Papers',true);
+        try{
+          const previous=(await bridge.invoke('etd',{courses:oldCodes,useSaved:true})).snapshot?.etd;
+          if(!live(n)||!dialog().open)return;
+          if(previous){
+            const initial=snapshot.etd;
+            const found=new Map([...(initial?.papers||[]),...previous.papers].map(row=>
+              [JSON.stringify([row.course,row.route,row.year,row.title]),row]));
+            snapshot.etd={...previous,papers:[...found.values()].slice(0,500),
+              partial:!!(initial?.partial||previous.partial||found.size>500)};
+          }else guideIssues.push('ETD 曾用课程代码');
+        }catch(e){if(e.cancelled||!live(n))return;guideIssues.push('ETD 曾用课程代码');}
+      }
       working('核对考试与课程','正在比对本机资料…');
       $('#sync-hint').textContent='稍后可以选择要合入的内容。';
       const changes=await local('/api/schools/preview',{snapshot});
       if(!live(n)||!dialog().open)return;
       const partial=['ebridge','lm','etd'].filter(k=>!snapshot[k]).map(k=>steps[k]);
       if(snapshot.etd?.partial)partial.push(steps.etd);
+      if(snapshot.ebridge?.partial)partial.push(steps.ebridge);
       for(const row of snapshot.lm?.courses||[])if(row.partial)partial.push(row.shortname);
       preview={...changes,snapshot,partial:[...new Set([...guideIssues,...partial])]};
       drawChanges();

@@ -26,6 +26,15 @@ def school_sample(title, filename=''):
     return sample_evidence(filename) or sample_evidence(title)
 
 
+def school_document(name):
+    return Path(name).suffix.lower() in {'.pdf', '.ppt', '.pptx', '.doc', '.docx',
+                                         '.md', '.txt', '.png', '.jpg', '.jpeg', '.webp'}
+
+
+def school_media(name):
+    return bool(re.search(r'\.(?:mp4|mov|m4v|webm|avi|mkv|mp3|wav|ogg|m4a|flac|wmv)(?:$|[?#])', name, re.I))
+
+
 def school_material(title, filename='', section=''):
     """Prefer an explicit activity or filename over an inherited section label."""
     recognized = rules(filename, title)
@@ -41,6 +50,8 @@ def school_material(title, filename='', section=''):
                 kinds = {kind for kind, pattern in (
                     ('Lecture', r'\b(?:lectures?|lec)\b|课件讲义|大课'),
                     ('Tutorial', r'\b(?:tutorials?|tut)\b|辅导课|习题课'),
+                    ('Lab', r'\b(?:labs?|laborator(?:y|ies))\b|实验课'),
+                    ('Exercise', r'\b(?:exercises?|worksheets?)\b|练习'),
                 ) if re.search(pattern, label.replace('_', ' '), re.I)}
                 if kinds:
                     if len(kinds) == 1:
@@ -48,6 +59,8 @@ def school_material(title, filename='', section=''):
                     break
             else:
                 fields['class_type'] = inherited.get('class_type', 'Other')
+    if fields['class_type'] not in ('Lecture', 'Tutorial', 'Lab', 'Exercise'):
+        fields['class_type'] = 'Other'
     return recognized
 
 def normalize_fields(data, *, partial=False):

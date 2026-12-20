@@ -168,7 +168,7 @@ namespace AiXue {
             var cleaner = new SchoolWindow(true);
             try {
                 await cleaner.ClearProfile();
-                if (File.Exists(Preference)) File.Delete(Preference);
+                File.WriteAllText(Preference,"0");
             } finally {
                 cleaner.Release();
                 clearing=false;
@@ -196,7 +196,7 @@ namespace AiXue {
                     return;
                 }
                 if (clearing || school?.Job!=null) { Send(page,job,"failed"); return; }
-                bool remember=File.Exists(Preference);
+                bool remember=!File.Exists(Preference) || File.ReadAllText(Preference).Trim()!="0";
                 if (job.type=="preferences" || job.type=="retain") {
                     if(job.type=="retain") { File.WriteAllText(Preference,"1"); remember=true; }
                     Send(page,job,"preferences",remember);
@@ -205,19 +205,20 @@ namespace AiXue {
                 if (job.type=="forget" || (job.type=="connect" && !job.useSaved && !job.remember && remember)) {
                     int expected=schoolGeneration+1;
                     await ClearSchool();
+                    remember=false;
                     if (IsDisposed || document!=page || schoolGeneration!=expected) return;
                     if (job.type=="forget") { Send(page,job,"forgot"); return; }
                 }
                 if (job.type=="connect") {
                     Release();
                     if (!job.useSaved) remember=job.remember;
-                    if (remember) File.WriteAllText(Preference,"1");
+                    File.WriteAllText(Preference,remember ? "1" : "0");
                 }
                 if (school==null) school=new SchoolWindow(remember);
                 var child=school;
                 child.Deliver=(current,type,data)=>{
                     if (school!=child || IsDisposed) return;
-                    if (type=="opened" || type=="cancelled" || (type=="failed" && current.type!="fetch"))
+                    if (type=="opened" || type=="cancelled" || (type=="failed" && current.type!="fetch" && current.type!="etd"))
                         BeginInvoke(new Action(()=>{ if (school==child && school.Job==null) Release(); }));
                     Send(page,current,type,data);
                 };

@@ -22,6 +22,7 @@ namespace AiXue {
 
         const string Module = @"\A[A-Z]{2,8}[0-9]{2,4}(?:TC|[A-Z])?\z";
         const string Asset = @"\Ahttps://core\.xjtlu\.edu\.cn/mod/(?:resource|folder)/view\.php\?id=[1-9][0-9]{0,11}\z";
+        const string Quiz = @"\Ahttps://core\.xjtlu\.edu\.cn/mod/quiz/view\.php\?id=[1-9][0-9]{0,11}\z";
         const string Forum = @"\Ahttps://core\.xjtlu\.edu\.cn/mod/forum/discuss\.php\?d=[1-9][0-9]{0,11}\z";
         const string Paper = @"\Ahttps://etd\.xjtlu\.edu\.cn/index\.html#/(?:SearchDetail/[\w-]+|(?:New)?PaperDetail/[\w-]+/[\w-]+/[\w-]+)\z";
 
@@ -34,8 +35,8 @@ namespace AiXue {
                 c.url.Any(ch => ch >= 128)) return null;
             switch (c.type) {
                 case "fetch": return Regex.IsMatch(c.url,Asset) ? c : null;
-                case "open": return Regex.IsMatch(c.url,Asset) || Regex.IsMatch(c.url,Forum) || Regex.IsMatch(c.url,Paper) ? c : null;
-                case "retain": case "connect": case "preferences": case "release": case "cancel": case "skip": case "forget":
+                case "open": return Regex.IsMatch(c.url,Asset) || Regex.IsMatch(c.url,Forum) || Regex.IsMatch(c.url,Quiz) || Regex.IsMatch(c.url,Paper) ? c : null;
+                case "retain": case "connect": case "etd": case "preferences": case "release": case "cancel": case "skip": case "forget":
                     return c.url.Length == 0 ? c : null;
                 default: return null;
             }
@@ -175,7 +176,7 @@ namespace AiXue {
             snapshot.Clear();
             courses.Clear();
             label.Text = "正在打开学校窗口…";
-            skip.Visible = job.type=="connect";
+            skip.Visible = job.type=="connect" || job.type=="etd";
             skip.Enabled = false;
             cancel.Text = job.type=="open" ? "完成" : "取消";
             WindowState=FormWindowState.Normal;
@@ -197,13 +198,14 @@ namespace AiXue {
                 }
             } catch (Exception) { if (job==Job) Finish("failed"); }
         }
-        public void Skip() { if (Job?.type=="connect" && skip.Enabled) Advance(); }
+        public void Skip() { if ((Job?.type=="connect" || Job?.type=="etd") && skip.Enabled) Advance(); }
         void Advance() {
             if (stopped || Job==null) return;
             if (Job.type=="fetch") {
                 if (index!=-1) { Finish("failed"); return; }
                 index=1;
-            } else { index++; }
+            } else if (Job.type=="etd" && index==-1) { index=2; }
+            else { index++; }
             if (index==Steps.Length) { Finish("result", new Dictionary<string,object>(snapshot)); return; }
             generation++;
             eligible=false;
@@ -220,8 +222,9 @@ namespace AiXue {
         void Progress(string status) {
             if (phase==status || stopped || Job==null || index<0 || index>=Steps.Length) return;
             phase=status;
-            if (phase=="login") Present(); else if (Visible) Hide();
-            deadline=DateTime.UtcNow.AddSeconds(phase=="login" ? 175 : phase=="reading" ? 85 : 25);
+            if (phase=="assist") label.Text="请打开对应的考试时间表或真题检索页，读取会自动继续。";
+            if (phase=="login" || phase=="assist") Present(); else if (Visible) Hide();
+            deadline=DateTime.UtcNow.AddSeconds((phase=="login" || phase=="assist") ? 175 : phase=="reading" ? 85 : 25);
             if (deadline>absoluteDeadline) deadline=absoluteDeadline;
             Deliver?.Invoke(Job,"progress",new[]{Step,phase});
         }
@@ -230,7 +233,8 @@ namespace AiXue {
                 && Allowed(url) && url.GetLeftPart(UriPartial.Authority)==Origins[index];
         }
         void AddCodes(Dictionary<string,object> table) {
-            if (!(table["headers"] is object[] headers) || !(table["rows"] is object[] rows)) return;
+            if (!table.TryGetValue("headers",out var columns) || !(columns is object[] headers) ||
+                !table.TryGetValue("rows",out var entries) || !(entries is object[] rows)) return;
             int code = Array.FindIndex(headers,s=>Regex.Replace(s as string ?? "",@"\s","").ToLowerInvariant()=="modulecode");
             if (code<0) return;
             foreach (object[] row in rows)
@@ -239,7 +243,7 @@ namespace AiXue {
         async Task Read() {
             if (stopped || Job == null || Job.type=="open") return;
             if (DateTime.UtcNow>deadline) {
-                if (Job.type=="connect" && (phase!="login" || snapshot.Count>0)) Advance();
+                if ((Job.type=="connect" || Job.type=="etd") && (phase!="login" || snapshot.Count>0)) Advance();
                 else Finish("failed","timeout");
                 return;
             }
@@ -248,14 +252,15 @@ namespace AiXue {
             int current = generation;
             busy=true;
             try {
-                var input = new { origin=Origins[index], request=Job.request, step=Step,
+                snapshot.TryGetValue("ebridge",out var ebridge);
+                var input = new { ebridge, origin=Origins[index], request=Job.request, step=Step,
                                   courses=courses.OrderBy(c=>c).Union(Job.courses).ToArray(), url=Job.url, redirects=redirects };
                 var reply = await view.CoreWebView2.ExecuteScriptAsync("("+reader+")("+json.Serialize(input)+")");
                 if (stopped || Job==null || current!=generation || !eligible || !AtTarget()) return;
                 var result=json.DeserializeObject(reply) as Dictionary<string,object>;
                 if (result==null || !result.TryGetValue("state",out var state)) { Finish("failed","reader"); return; }
                 if ((string)state=="wait") return;
-                if ((string)state=="login") { Progress("login"); return; }
+                if ((string)state=="login" || (string)state=="assist") { Progress((string)state); return; }
                 if ((string)state=="working") { Progress("reading"); return; }
                 if ((string)state=="unavailable") { Advance(); return; }
                 if ((string)state!="done" || !(result["data"] is Dictionary<string,object> data)) return;

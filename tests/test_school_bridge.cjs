@@ -33,7 +33,7 @@ test('normal browsers and native transport exceptions settle without retaining a
 test('one-click check posts connect immediately, handles progress and frees its timer',async()=>{
   const {bridge,emit,timer,sent,stages,timers}=fixture();
   const call=bridge.invoke('connect',{useSaved:true});
-  assert.deepEqual(sent,[{type:'connect',request:'request-1',remember:false,courses:['MAT101'],url:'',useSaved:true}]);
+  assert.deepEqual(sent,[{type:'connect',request:'request-1',remember:true,courses:['MAT101'],url:'',useSaved:true}]);
   assert.equal(timer().ms,5000);
   await assert.rejects(bridge.invoke('connect'),/先完成或取消/);
   for(const [step,phase] of [['window','loading'],['ebridge','loading'],['ebridge','login'],['lm','reading'],['etd','login']]){

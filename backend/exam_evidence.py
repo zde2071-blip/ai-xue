@@ -9,7 +9,7 @@ from academic_rows import handbook_date
 from calendar_store import course_identity
 from chat_input import attachments
 from exam_progress import scope_weeks, targets
-from exam_store import Exams, LIMITS, clean_fields
+from exam_store import Exams, LIMITS, clean_fields, previous_codes
 from storage_core import Problem
 
 GUIDE = re.compile(r'module[\s_-]*(?:hand[\s_-]*book|specification)|course[\s_-]*(?:hand[\s_-]*book|syllabus)|syllabus|课程手册|教学大纲', re.I)
@@ -255,9 +255,9 @@ def read_source(app, data, school=False):
     if 'attachment' in data:
         if data.get('text'):
             raise Problem('请只选一份文件或一段文字。')
-        file, = attachments([data['attachment']],maximum=15*1024*1024)
+        file, = attachments([data['attachment']],maximum=15*1024*1024,legacy_office=school)
         filename = file['filename']
-        if school and Path(filename).suffix.lower() not in ('.pdf','.pptx','.docx','.txt','.md'):
+        if school and Path(filename).suffix.lower() not in ('.pdf','.ppt','.pptx','.doc','.docx','.txt','.md'):
             raise Problem('课程手册需有可读取的文字。')
         content = app.extract(filename,file['raw'])
     else:
@@ -269,12 +269,14 @@ def read_source(app, data, school=False):
         raise Problem('原文含有登录信息，请移除后再试。')
     codes = {re.sub(r'\s+','',m.upper()) for m in _COURSE_CODE.findall(text)}
     if school:
-        if codes and data.get('course') not in codes:
+        aliases = previous_codes(text, labeled=True)
+        if codes - set(aliases) and data.get('course') not in codes:
             raise Problem('手册标注的课程代码与课程不一致。')
         excerpts = [entry['evidence'] for entry in candidates(text)]
-        if not excerpts:
+        if not excerpts and not aliases:
             raise Problem('没有找到可核对的手册考核原文。')
-        return {'filename':filename, 'excerpts':excerpts}
+        return {'filename':filename, 'excerpts':excerpts,
+                **({'previous_codes': ','.join(aliases)} if aliases else {})}
     if len(text)>90000 and data.get('use_ai') is True:
         raise Problem('请缩小到本次考试的章节或粘贴通知正文。')
     rows = candidates(text)

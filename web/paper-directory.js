@@ -108,6 +108,7 @@
       button('upload','从文件导入','upload','source-choice');
     const originals=R.data.materials?.filter(m=>m.kind===(category==='sample'?'mock':'past'))||[];
     const library=category==='past'&&(desk.sources('paper').length||desk.data.data.resources.some(r=>r.kind==='catalog'));
+    const quizzes=category==='sample'&&desk.sources('quiz').length;
     return `<header>${button('sources',sourceLabel(category),'chevron-left','source-back')}${eligible.length?button('allPapers',all?'取消全选':'全选','','quiet-action'):''}</header>
       ${available(category).length>6?`<input type="search" id="find-candidate" value="${esc(search)}" placeholder="查找试卷" aria-label="查找可添加的试卷">`:''}
       <div class="sheet-options-list">${visible.map(p=>{
@@ -116,7 +117,7 @@
           <i>${done||checked?icon('check'):''}</i><span>${esc(title(p))}</span><small>${done?'已添加':p.questions.length+' 题'}</small></button>`;
       }).join('')||(search?'<p class="tree-empty">没有匹配的试卷</p>':'')}</div>
       <section class="sheet-actions">${source}
-      ${['past','sample'].includes(category)&&(library||originals.length)?button('paperFiles',library?(originals.length?'原卷与学校题库':'学校真题库'):category==='sample'?'样卷原件':'真题原件','files','source-choice'):''}
+      ${['past','sample'].includes(category)&&(library||quizzes||originals.length)?button('paperFiles',library?(originals.length?'原卷与学校题库':'学校真题库'):quizzes?'样卷与在线练习':category==='sample'?'样卷原件':'真题原件','files','source-choice'):''}
       ${category!=='simulation'?button('manual','手动录入','pencil-line','source-choice'):''}</section>${basket()}`;
   }
   function panel(){

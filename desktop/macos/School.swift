@@ -30,7 +30,7 @@ enum Sites {
             url.range(of: pattern, options:.regularExpression) == url.startIndex..<url.endIndex
         }
         if matches(#"^https://core\.xjtlu\.edu\.cn/mod/(resource|folder)/view\.php\?id=[1-9][0-9]{0,11}$"#) { return true }
-        return !fetch && (matches(#"^https://core\.xjtlu\.edu\.cn/mod/forum/discuss\.php\?d=[1-9][0-9]{0,11}$"#) ||
+        return !fetch && (matches(#"^https://core\.xjtlu\.edu\.cn/mod/quiz/view\.php\?id=[1-9][0-9]{0,11}$"#) || matches(#"^https://core\.xjtlu\.edu\.cn/mod/forum/discuss\.php\?d=[1-9][0-9]{0,11}$"#) ||
             matches(#"^https://etd\.xjtlu\.edu\.cn/index\.html#/(SearchDetail/[\w-]+|(New)?PaperDetail/[\w-]+/[\w-]+/[\w-]+)$"#))
     }
 }
@@ -42,7 +42,7 @@ struct Command: Decodable {
         guard let text = body as? String, text.utf8.count <= 4096,
               let job = try? JSONDecoder().decode(Command.self, from: Data(text.utf8)),
               UUID(uuidString: job.request)?.uuidString.lowercased() == job.request,
-              ["preferences","retain","release","cancel","skip","connect","fetch","open","forget"].contains(job.type),
+              ["preferences","retain","release","cancel","skip","connect","etd","fetch","open","forget"].contains(job.type),
               job.courses.count <= 60, job.courses.allSatisfy({
                   $0.range(of: #"^[A-Z]{2,8}[0-9]{2,4}(TC|[A-Z])?\z"#, options:.regularExpression) != nil
               }) else { return nil }
@@ -74,6 +74,7 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     private var timer: Timer?
     private var deadline: Date = .distantFuture
     private var phase = ""
+    private var courseCount = -1
     private var absoluteDeadline: Date = .distantFuture
     private var step = -1
     private var generation = 0
@@ -156,19 +157,21 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         advance()
     }
     @objc func skip() {
-        if command.type == "connect" { advance() }
+        if ["connect","etd"].contains(command.type) { advance() }
     }
     private func advance() {
         guard !ended else { return }
         if command.type == "fetch" {
             if step != -1 { end("failed"); return }
             step = 1
-        } else { step += 1 }
+        } else if command.type == "etd" && step == -1 { step = 2 }
+        else { step += 1 }
         if step >= Sites.steps.count { end("result", ["snapshot":snapshot]); return }
         generation += 1
         ready = false
         busy = false
         phase = ""
+        courseCount = -1
         absoluteDeadline = Date().addingTimeInterval(215)
         redirects = 0
         label.stringValue = "请在学校页面完成验证。成功后将自动继续同步。"
@@ -180,16 +183,17 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     private func progress(_ state: String) {
         guard !ended, phase != state, command.type != "open", Sites.steps.indices.contains(step) else { return }
         phase = state
-        if state == "login" { present() }
+        if state == "assist" { label.stringValue = "请打开对应的考试时间表或真题检索页，读取会自动继续。" }
+        if state == "login" || state == "assist" { present() }
         else if panel.isVisible { panel.orderOut(nil) }
-        let seconds: TimeInterval = state == "login" ? 175 : state == "reading" ? 85 : 25
+        let seconds: TimeInterval = ["login","assist"].contains(state) ? 175 : state == "reading" ? 85 : 25
         deadline = min(absoluteDeadline,Date().addingTimeInterval(seconds))
         deliver?("progress", ["step":kind,"phase":phase])
     }
     private func check() {
         guard !ended else { return }
         if Date() > deadline {
-            if command.type == "connect", phase != "login" || !snapshot.isEmpty { advance() }
+            if ["connect","etd"].contains(command.type), phase != "login" || !snapshot.isEmpty { advance() }
             else { end("failed", ["reason":"timeout"]) }
             return
         }
@@ -218,7 +222,7 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         }
         let targets = courses.sorted() + command.courses.filter { !courses.contains($0) }
         let job: [String:Any] = ["origin":origin,"step":kind,"request":command.request,
-                                 "courses":targets,"url":command.destination,"redirects":redirects]
+                                 "courses":targets,"ebridge":snapshot["ebridge"] ?? [:],"url":command.destination,"redirects":redirects]
         let current = generation
         busy = true
         view.callAsyncJavaScript("return (\(reader))(job)",arguments:["job":job],in:nil,in:.page) { [weak self] response in
@@ -230,8 +234,16 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
                 self.end("failed", ["reason":"reader"]); return
             }
             if state == "wait" { return }
-            if state == "login" { self.progress("login"); return }
-            if state == "working" { self.progress("reading"); return }
+            if state == "login" || state == "assist" { self.progress(state); return }
+            if state == "working" {
+                self.progress("reading")
+                if let completed = item["completed"] as? Int, let total = item["total"] as? Int,
+                   total > 0, completed != self.courseCount {
+                    self.courseCount = completed
+                    self.deliver?("progress", ["step":self.kind,"phase":"reading","completed":completed,"total":total])
+                }
+                return
+            }
             if state == "unavailable" { self.advance(); return }
             guard state == "done", let data = item["data"] as? [String:Any],
                   JSONSerialization.isValidJSONObject(data) else { return }

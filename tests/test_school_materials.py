@@ -32,6 +32,26 @@ class SchoolMaterials(unittest.TestCase):
             'attachment': {'filename': filename, 'file': base64.b64encode(content).decode()},
         })['item']
 
+    def test_online_handbook_enrollment_and_old_code_title(self):
+        incoming = snapshot()
+        course = incoming['ebridge']['rows'][0][0]
+        incoming['ebridge'].update(modules=[course], handbooks=[{
+            'course': course, 'text': 'Final exam 60%\nScope: Limits\nFormerly MAT099',
+        }])
+        incoming['etd']['papers'] = [{
+            'course': 'MAT099', 'title': 'MAT099 Final 2023', 'year': '2023',
+            'route': '/PaperDetail/1/exams/7',
+        }]
+        incoming['lm']['courses'][0]['materials'].append(
+            {'kind': 'quiz', 'id': '987', 'title': 'Mock Quiz'})
+        result = self.sync(incoming)
+        self.assertEqual(result['school_report']['ebridge']['modules'], 1)
+        rows = {row['kind']: row for row in result['resources']}
+        self.assertEqual(rows['paper']['course'], course)
+        self.assertEqual(rows['paper']['matched_code'], 'MAT099')
+        self.assertEqual(rows['quiz']['access'], 'online')
+        self.assertEqual(result['exams'][0]['weight'], '60%')
+
     def test_extraction_retains_original_sentences_and_official_fields(self):
         text = (
             'The final exam covers Weeks 3–7.\n'

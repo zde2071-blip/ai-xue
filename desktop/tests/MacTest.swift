@@ -193,6 +193,8 @@ extension Desktop {
         await waitFor("document.querySelector('#sync-step')","native acknowledgement pending")
         await waitFor("document.querySelector('[data-school=retry]') && !document.querySelector('#sync-step') && document.querySelector('#school-dialog').innerText.includes('没有打开学校窗口')","no-ack deadline",70)
         guard silent.received.first=="connect", silent.received.contains("cancel"), school == nil else { bad("missing timeout cancellation") }
+        guard remember else { bad("school profiles default to persistent") }
+        remember = false // Exercise temporary isolation before turning persistence back on in Settings.
         try await recordPreview("timeout")
         messages.removeScriptMessageHandler(forName:"studySchool")
         messages.add(self,name:"studySchool")
