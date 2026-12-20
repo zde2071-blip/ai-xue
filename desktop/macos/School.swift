@@ -246,7 +246,20 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         if let url = view.url, Sites.authentication(url),
            var address = URLComponents(url:url,resolvingAgainstBaseURL:false) {
             address.path = ""; address.query = nil; address.fragment = nil
-            if phase != "login", let origin = address.string { checkAuthentication(origin) }
+            if phase != "login" {
+                let wait: TimeInterval = url.host?.lowercased() == "trust.xjtlu.edu.cn" ? 5.0 : 1.5
+                if elapsed("loading", at: ProcessInfo.processInfo.systemUptime) >= wait {
+                    guard command.background != true, kind != "etd",
+                          loginStep == nil || loginStep == step else {
+                        skipOrFail("session")
+                        return
+                    }
+                    loginStep = step
+                    progress("login")
+                    return
+                }
+                if let origin = address.string { checkAuthentication(origin) }
+            }
             return
         }
         guard Sites.same(view.url,origin) else { return }

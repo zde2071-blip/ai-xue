@@ -83,7 +83,9 @@
   function top(){
     const k=progress()?.knowledge;
     const rows=lessons().filter(readable),allRead=rows.length&&rows.every(r=>r.reviewed);
-    const menu=`${rows.length?`<button data-study="bulk" data-read="${!allRead}">${allRead?'全部标为未复习':'全部标为已复习'}</button>`:''}
+    const remoteCount=lessons().filter(r=>r.remote).length;
+    const menu=`${remoteCount?`<button data-school-fetch-exam="${esc(desk.current()?.id||'')}">下载本考全部课件（${remoteCount}）</button>`:''}
+      ${rows.length?`<button data-study="bulk" data-read="${!allRead}">${allRead?'全部标为未复习':'全部标为已复习'}</button>`:''}
       ${progress()?.scope_count?'<button data-study="scope">调整课件范围</button>':''}
       ${allRows('learning').some(r=>r.unit_id&&!belongsTo(r,desk.current()))?'<button data-study="existing">关联已有课件</button>':''}
       ${root.StudyTemplates?'<button data-study="templates">讲法与笔记模板</button>':''}
@@ -115,6 +117,7 @@
       ${course?.blocks?.length?`<ol class="lesson-outline">${course.blocks.map((b,i)=>`<li><span>${String(i+1).padStart(2,'0')}</span>
         ${esc(String(b.title||'').replace(/^第\s*\d+\s*[题块]\s*[·:：、]\s*/,''))}${course.completed.includes(b.id)?icon('check'):''}</li>`).join('')}</ol>`:''}
       <footer>${!course&&!row.remote&&!note?kindPicker():''}<button class="primary" ${attr}>${text}${icon('arrow-right')}</button>
+      ${row.remote&&lessons().filter(r=>r.remote).length>1?`<button class="quiet-action" data-school-fetch-exam="${esc(desk.current()?.id||'')}">${icon('cloud-download')}下载本考全部课件（${lessons().filter(r=>r.remote).length}）</button>`:''}
       ${note?receiptControl(row):''}</footer>
     </article>`;
   }
@@ -175,7 +178,7 @@
   }
   function tree(){
     return `<aside class="desk-directory side-directory lesson-directory" aria-label="课件目录" data-study-drop>
-      <header><h2>课件</h2>${files.menu('lessons')}${desk.control('import','上传课件','plus')}</header>
+      <header><h2>课件</h2>${files.menu('lessons')}${desk.control('import','上传课件','plus')}${S.view==='note'?desk.control('tree','收起目录','panel-left','aria-expanded="true"'):''}</header>
       ${files.search('directory-search','搜索课件或笔记',state.query)}
       <div class="tree-scroll">${results()}</div></aside>`;
   }

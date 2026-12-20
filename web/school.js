@@ -623,6 +623,37 @@
     if(action==='merge')return merge();
     if(btn.dataset.schoolRead)return resource(btn.dataset.schoolRead);
     if(btn.dataset.schoolFetch)return resource(btn.dataset.schoolFetch,true);
+    if(btn.dataset.schoolFetchExam)return fetchExam(btn.dataset.schoolFetchExam);
+  }
+  async function fetchExam(examId){
+    if(sample()||bridge.busy())return;
+    const exam=desk.data.data.exams.find(e=>e.id===examId);
+    const ids=(exam?.progress?.lessons||[]).filter(l=>l.remote).map(l=>l.source);
+    const rows=ids.map(id=>desk.data.data.resources.find(r=>r.id===id)).filter(Boolean);
+    if(!rows.length){toast('本场考试的课件已全部在本机。');return;}
+    if(!bridge.available()||navigator.onLine===false){
+      toast(bridge.available()?'当前处于离线状态，请联网后重试。':'请在 AI 学桌面客户端中保存学校原件。');
+      return;
+    }
+    const n=invalidate();
+    let count=0,skipped=0;
+    for(const [i,row] of rows.entries()){
+      if(!live(n))break;
+      working('正在保存本考课件',`${i+1} / ${rows.length} · ${row.title}`);
+      try{
+        const res=await fetchOriginal(row,n,i>0);
+        count+=res.count;skipped+=Number(res.partial);
+        if((i+1)%5===0)await refreshMaterials(n);
+      }catch(e){
+        if(!live(n)||e.cancelled)break;
+        skipped++;
+      }
+    }
+    if(!live(n))return;
+    await refreshMaterials(n);
+    if(!live(n))return;
+    dialog().close();
+    toast(`已保存 ${count} 份课件原件${skipped?`，${skipped} 项未完整下载`:''}`);
   }
   document.addEventListener('change',event=>{
     if(event.target.id==='remember-school')preference(event.target.checked);
@@ -677,7 +708,7 @@
     if(query.length>=2)searchTimer=setTimeout(()=>lookup(query,n),160);
   });
   document.addEventListener('click',event=>{
-    const btn=event.target.closest('[data-school],[data-school-read],[data-school-fetch]');if(!btn||btn.disabled)return;
+    const btn=event.target.closest('[data-school],[data-school-read],[data-school-fetch],[data-school-fetch-exam]');if(!btn||btn.disabled)return;
     event.preventDefault();btn.disabled=true;
     const n=revision;
     handle(btn).catch(e=>{

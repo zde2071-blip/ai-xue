@@ -19,7 +19,9 @@ function readSchool(job){
         /user(?:name|id)?|login|account|email|otp|code|captcha|verification|学号|工号|账号|用户名|邮箱|验证码/i
           .test(input.getAttribute(attr)||''));
     });
-    return {state:prompt?'login':'wait'};
+    const loginPage=/^\/esc-sso\/login\/page\/?$/.test(location.pathname)&&
+      new URL(location.href).hostname==='uim.xjtlu.edu.cn';
+    return {state:prompt||loginPage?'login':'wait'};
   }
   // A native authentication probe that races a navigation must never run the business reader.
   if(!job.step)return {state:'wait'};
