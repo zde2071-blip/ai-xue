@@ -1,9 +1,10 @@
 /* One exam, three work areas. The active document owns the secondary tools. */
 .exam-shell{height:100%;display:grid;grid-template: auto minmax(0,1fr) 24px / minmax(0,1fr);--directory:clamp(234px,19.7vw,298px);--marker:#303030}
+.exam-shell>.desk-body{grid-row:2}
 .desk-bar{min-width:0;border-bottom:1px solid var(--line);background:white;z-index:21}
 .calendar-bar,.desk-nav,.desk-tools{display:flex;align-items:center;min-width:0;gap:12px;min-height:var(--bar);padding:0 20px}
-.calendar-bar{padding-inline:clamp(24px,3.2vw,64px)}
-.calendar-bar h1{font-size:17px;font-weight:600}
+.calendar-bar{padding-inline:clamp(20px,2.4vw,32px);flex:none}
+.calendar-bar h1,.calendar-bar h2{font-size:18px;font-weight:600;letter-spacing:-.3px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .desk-actions{display:flex;align-items:center;justify-content:flex-end;gap:4px;margin-left:auto;min-width:0}
 .desk-actions .primary,.desk-actions .outline-button{margin-left:6px}
 .desk-actions .primary{padding-inline:14px}

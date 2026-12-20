@@ -1,34 +1,15 @@
-# AI 学 · 已确认的决定
+# AI 学 · 核心底线规则
 
-| 场景 | 规则 | 回归依据 |
+> 本表只记录**不可违背的数据安全、业务逻辑与核心体验底线**，不再锁死具体的页面排版或按钮位置（界面细节按公共开发库 `interface.md` 自由迭代）。核心产品方向见 [产品定义](product-definition.md)。
+
+| 领域 | 不可违背的底线规则 | 核心回归 |
 | --- | --- | --- |
-| 首次打开 | 默认四周，起点为本周一。日、周、月、年共用当前日期。每场只放一条总进度，「全部考试」按需打开。窄窗口按日期列出本段内考试 | [日历与时间轴](../tests/test_desktop_exam.cjs)、[真实浏览器](../desktop/tests/preview.py) |
-| 日历导航 | 五种视图固定用「‹ 今天 ›」一个连续控件，「今天」居中。四周和月视图在日期区上下连续滚动，星期栏固定，标题随日期变化。跨月、跨年、切换窗口宽度、从考试返回时保留原位置。窄屏日期列表滚到边缘后继续上下滑动可翻页 | [滚动与日期](../web/calendar-scroll.js)、[窗口切换](../desktop/tests/preview.py)、[原生窗口](../desktop/tests/MacTest.swift) |
-| 倒计时 | 按本地日历日计算。只在离明确考试日期恰好 1、3、7 天时标出天数，依次用浅红、浅橙、浅蓝灰小色块。日历同一天只标一次，日期格和进度条保持黑白灰。其他天数、待定日期和仅知考试期的场次不标。今天的日期用黑底白字 | [日期与跨年](../tests/test_desktop_exam.cjs)、[日期范围](../tests/test_exam_preparation.cjs)、[颜色与数量](../desktop/tests/preview.py) |
-| 进入考试 | 选定考试直接进入学习。顶部保留考试名称和「学习、练习、笔记」三个双字标签，点考试名称查看信息。回日历不丢当前日期。切换保留文稿，原件按需打开 | [入口与切换](../tests/test_desktop_exam.cjs)、[考试工作区](../desktop/tests/preview.py) |
-| 状态与设置 | 界面以黑白灰为主，颜色留给用户标注与必要提醒。空日历只给「从学校同步」「添加考试」。手动新建仅填课程、考试名称和可选日期，其他信息在详情补充。有考试时顶栏有全部考试、检查更新、添加考试。底部 24 px 状态栏直达学校、本机 AI 和设置。闭卷时禁用设置 | [桌面交互](../tests/test_desktop_exam.cjs)、[实测路径](../desktop/tests/preview.py) |
-| 信息层级 | 日历只显示单场总进度，学习标明已复习份数与总份数，练习标明已复盘与目标题数或套数。点左上角考试名打开详情弹窗，在弹窗标题下切换「安排、考核、通知」，默认显示安排。切换子页只更换弹窗内容，主菜单和当前任务保持原位 | [日历](../tests/test_desktop_exam.cjs)、[进度](../tests/test_exam_workspace.py) |
-| 完成度首版 | 课程复习与练习复盘各 50%。本场已复习份数除以范围内学习资料份数。完成复盘后对不同题目按题型与题量封顶，未知题量用完整一套。空交卷不增加进度。分数另记。可手动完成练习或仅计知识。此为首版默认值，后续依据使用反馈调整 | [计算](../exam_progress.py)、[跨考试与重做](../tests/test_exam_workspace.py) |
-| 新旧考试 | 独立考试库按 ID 叠加旧日历里的考试，保留原日历。没有校历、日期未定或旧日历损坏时独立考试仍可用 | [考试库](../tests/test_exam_store.py) |
-| 学校发现和登录 | 未选校先引导搜索。西浦客户端使用独立学校窗口，共用一次校方会话并沿可见入口进入各站，遇学校验证才请学生操作。默认临时，可记住或清除。其他学校提供可核对的公开入口 | [学校发现](../tests/test_exam_store.py)、[原生窗口](../desktop/tests/MacTest.swift) |
-| 连接失败 | 加载、等待登录、读取和比对均给出具体状态。窗口启动 5 秒未回执即可重试，页面加载、登录、读取分别以 30、180、90 秒兜底。原生端每站另有总时限。重复消息不续期，关闭与取消丢弃迟到回包。普通浏览器说明桌面登录限制并直达手动添加。原生端离线或连接失败保留重试 | [桥接与超时](../tests/test_school_bridge.cjs)、[原生失联与重试](../desktop/tests/MacTest.swift) |
-| 通知和依据 | 只把能唯一匹配本场的通知放在前面，其余同课通知折叠。无法对应本场的通知或摘录默认不勾选字段。全选跳过场次待确认项。识别考纲、题型、课程占比和开闭卷要求。携带物品、允许携带的资料、复习建议和入场提醒以中英文原句写入通知的 `teacher_tips`。唯一匹配的提醒汇集到该场考试的 `teacher_tips`，保留来源通知和入口。区分样卷题量和正式题量。每个公告区最多查 10 页，每课最多 100 个讨论，单篇正文最多 20 万字符。无法读全时标记部分同步，已有完整内容继续保留。手动修改字段时同时移除过期依据 | [提炼与合入](../tests/test_school_materials.py)、[合入规则](../tests/test_exam_store.py) |
-| 日期和题型依据 | 对已匹配课程查找 Module Handbook，明确日期与 e-Bridge 不一致时，两列日期和来源置顶，不预选。可二选一或跳过。跳过保留原值，新建则待定。任一来源变更时重新核对，手动设置继续受保护。手动导入通知、邮件或说明时先展示原句，再按字段选择。未授权时不读取私人邮箱或自动向 AI 发送文件 | [依据核对](../tests/test_exam_evidence.py)、[三站与手册](../desktop/tests/test_macos.py) |
-| 检查更新 | 距考试 14 天和 7 天分两段提醒。先预览，合入时重算差异并校验版本。手动修改及明确清空的字段受保护。考试安排或对应课程通知读取不全时保留提醒。可手动核对当次提醒，考试日期变化后重新提醒 | [同步与版本](../tests/test_exam_store.py) |
-| 课件和真题来源 | Learning Mall 查找课程分节中的文件、文件夹和公告。目录按活动或文件名、章节标题识别 Lecture、Tutorial 和其他类型。未下载的材料仍可加入本场范围，原件经勾选才归档，同一版本不重复保存。文件夹读取不完整时保留已有清单。样卷候选标记为 `practice_source: sample`，文件信息放在 `sample_files`。下载后在同课练习的 `materials` 中以 `kind: mock` 提供，可用于答题卡或显式选取后识别题目。ETD 只取个人学习题录和入口，每次查前 12 门课程，每课最多翻到第 10 页，总计至多 500 条。无法读完或下载触及上限时标记部分同步 | [目录采集](../tests/test_school_reader.cjs)、[样卷与课堂题](../tests/test_school_materials.py)、[隔离三站](../desktop/tests/test_macos.py) |
-| 选择 AI | 检测 Codex CLI、Claude Code、GitHub Copilot CLI 和本机 Ollama 模型。仅保存服务和模型选择。验证请求由用户发起，不能把检测到程序当作已登录。Codex 优先 app-server，协议不兼容时用 exec。不会自动更换服务 | [模型选择](../tests/test_agent_selection.py)、[流式线程](../tests/test_agent_stream.py) |
-| 讲解、追问和笔记 | 首次先「查看总览」再「开始第 1 节」或「开始第 1 题」。切换页面时按本场和课件在内存中保留未发送的提问与附件，发送成功或离开本场后清空。打开讲解、追问和阅读解析不推进学习。所有块经学生确认后，跨学习会话生成一篇课件笔记。原始问答单独保留，默认完整左右对话，压缩、编辑、恢复收进统一设置，支持继续追问 | [单元](../tests/test_units.py)、[对话](../tests/test_conversation.py)、[阅读](../tests/test_review_focus.cjs) |
-| 文件排列 | 沿用 main 的目录树、缩进和编号分类。单场考试已确定课程，省去课程层。课件默认按周次，笔记默认文件夹再到周次。可加课堂类型、按选择顺序分层、拖动调整，取消全部层级后平铺。搜索只列文件，清空搜索恢复原树和收起状态。不同周的同一文件按真实课次归类，搜索及进度只算一份。调整层级保留原件、笔记、复盘链接和编辑草稿 | [分类规则](../web/exam-files.js)、[课次关联](../tests/test_desktop_exam.cjs)、[目录和草稿](../desktop/tests/preview.py) |
-| 目录与阅读 | 按周次、课堂类型、学习和复习状态筛选，周次未知单独标注。学生可增减本场课件，恢复自动范围后保留已有复习记录。旧版分段笔记仍能读，单个分段不算完整复习。原件可原路返回学习或笔记。每场记住上次主动打开的笔记与位置，恢复阅读先核对范围和答卷状态，保留原复习标记。已学过跨考共享，打开笔记或手动标记才算本场已复习，可撤销、批量修改 | [范围与状态](../tests/test_exam_workspace.py)、[真实浏览器](../desktop/tests/preview.py) |
-| 阅读工具 | 桌面阅读版带词典与双向短句翻译。Mac 使用系统语音，Windows 只选择本地语音。源码完整安装保留 Kokoro。笔记编辑和导出固定在右上角，选中文本后显示划线、朗读和翻译等工具。笔记划词不向模型服务发送内容。做题时优先本地翻译，常见考试指令和专业词的释义只参考题面可见文字。缺少文字的原卷先确认才发送框选小图 | [题面释义](../tests/test_exam_workspace.py)、[阅读能力](../tests/test_reading_tools.py)、[本地声音](../tests/test_review_focus.cjs)、[原生程序](../desktop/tests/backend_smoke.py) |
-| 学习与笔记类型 | 学习时只留左原件、中讲解与追问、右模块确认。设置中按笔记类型分开维护讲解与整理提示词，支持自定义类型和课堂默认值。单份显式选择优先，校验原资料版本与旧类型。切换只影响后续生成，保留已有笔记和进度 | [模板](../tests/test_learning_templates.py)、[模板界面](../tests/test_learning_templates.cjs)、[离线 CLI](../desktop/tests/agent_peer.py) |
-| 真题目录 | 每场考试按试卷 ID 保存目录。历年真题、老师样卷、课堂习题和 AI 仿真是添加时的来源，可多套、可跨类勾选。收起面板保留勾选，添加或清空后结束。勾选期间仍可组卷和生成，切换来源不触发执行。移出目录保留历史，未交卷不能移出。新卷首题可点选即答时收起开始按钮，保留练习模式。单题重做只在顶栏提交。进行中恢复草稿，已交卷显示历次记录。单题保存答案与标注 | [组题规则](../tests/test_practice_builder.py)、[题库](../tests/test_exam_workspace.py) |
-| 组卷 | 课堂原题按选定课件分别组卷或合并。未连接 AI 时先选材料、范围与套数，连接返回后保留选择，由用户再次确认提交。AI 按需生成，使用考试要求和勾选材料。整卷或部分可选，有题型结构时按结构组题。无参考卷时标为 AI 练习。同批默认一套，最多十套，逐套保存，避免新题和课堂原题跨卷重复 | [组题](../tests/test_practice_builder.py)、[实际选卷](../desktop/tests/preview.py) |
-| 笔记空间 | 按课程保留一个目录，按考试过滤。预设课程笔记和复盘笔记，支持个人文件夹、改名与汇编。自然语言整理先预览、再确认，校验所选内容版本及汇编来源。移动不重写课件或答卷 | [目录和引用](../tests/test_exam_workspace.py)、[整理预览](../desktop/tests/preview.py) |
-| 外部修改 | 保留未保存的草稿，检测外部更新。保存前重新核对版本，冲突时先处理差异 | [笔记冲突](../tests/test_app_version_conflict.cjs)、[真实 HTTP](../tests/test_http_e2e.py) |
-| 导入、导出 | 原件不被改写，中断时保留已成功归档的资料。保留正文查找和课程学习包 | [导入边界](../tests/test_import_boundaries.py)、[文件恢复](../tests/test_file_operations_recovery.py)、[HTTP](../tests/test_http_e2e.py) |
-| 闭卷与交卷 | 试卷和题目有稳定版本与 ID。按作答需要提供选择、文字、代码、公式、表格和手写附图。荧光与下划线留痕，翻译和存疑进入复盘。作答时只开放选区翻译，不展示解题 AI 和参考答案。原卷允许离线手设分段、选项数和题量，按页保存标记。每轮独立快照，到时交卷，重复提交不重复归档。重做中从相关场次的笔记入口仅可继续作答 | [作答](../tests/test_paper_store.py)、[原卷标记](../tests/test_original_paper.py)、[原生重载](../desktop/tests/MacTest.swift) |
-| 错题复盘 | 交卷后按原题顺序核对，再选择完成复盘。确认看懂、看提示做对、独立做对分开记录。保留历次原卷、作答、标注、错因和课件定位。每份练习汇入一篇可编辑的复盘笔记，后续自评、错因或追问可更新到同篇，保留人工修改。可跨同一课程的考试回看对应轮次与原题 | [多轮与错因](../tests/test_paper_store.py)、[复盘笔记](../tests/test_exam_workspace.py) |
-| 外部助手 | 原有本机备考 MCP 的工具名和写入版本约束保留。桌面模式先核对服务身份，考试信息中省略座位、区域、入口 | [MCP](../tests/test_preparation_mcp.py)、[双次启动](../desktop/tests/backend_smoke.py) |
-
-更改规则时同时更新本表与对应回归。窗口尺寸、长标题、拖放、重载与外部修改还需按[开发与验收](development.md)在真实桌面环境复核。
+| 用户数据与外部修改 | `知识库/` 绝不删除、重置或覆盖；原件不被改写；保留未保存草稿，检测外部更新，保存前核对内容版本（冲突返回 409） | `tests/test_app_version_conflict.cjs`、`tests/test_file_operations_recovery.py`、`tests/test_http_e2e.py` |
+| 凭证与隐私边界 | API Key 只存内存，不写入代码、配置、日志或测试快照；未授权不读私人邮箱、不自动向 AI 发送原卷或扫描件 | `tests/test_agent_selection.py`、`tests/test_workflow.py` |
+| 首页与考试信息 | 首页采用极简一行头 + 左右双栏（左日历、右常驻考试信息栏）；考试详情分「时间地点 / 考纲要求 / 老师提醒」，时间与地点分块展示，老师提醒置顶突出 | `tests/test_desktop_exam.cjs`、`tests/test_exam_store.py` |
+| 学校同步（西浦标杆） | 桌面端共用一次 SSO 会话贯通 e-Bridge、Learning Mall、ETD 与课程手册；字段变更先预览再合入，手动修改受保护；日期冲突双源并排不预选；自动提炼老师提醒（`teacher_tips`）、全量拉取课件供用户自选、自动识别 Learning Mall 样卷归入「练习」 | `tests/test_school_bridge.cjs`、`tests/test_school_reader.cjs`、`tests/test_school_materials.py`、`tests/test_exam_evidence.py` |
+| AI 服务设置 | 只检测云端 AI 服务（Codex / Claude Code / Copilot 等），不检测本地模型（Ollama）；连接一次即记住，打开设置不自动重检，仅首次未配置或用户主动点击「重新检测」时才探测 | `tests/test_desktop_exam.cjs`、`tests/test_agent_selection.py` |
+| 学习掌控感 | 首次先总览再逐块讲解与追问；打开讲解、追问或查看解析不自动推进进度，进度由学生逐块确认；学完整份再生成一篇 Markdown 笔记，原始问答作为旁注单独保存；讲法与笔记模板入口归属「学习」页就地管理，学习目录不堆多余筛选漏斗 | `tests/test_units.py`、`tests/test_conversation.py`、`tests/test_learning_templates.py` |
+| 闭卷练习与错题复盘 | 作答时隐藏解析与解题 AI，仅开放本地语境翻译与圈选存疑；计时由服务端持久化、超时自动结算；交卷后逐题核对，区分看懂/提示做对/独立做对；复盘笔记围绕同份练习持续更新且保留人工修改，重做不覆盖已交答卷 | `tests/test_paper_store.py`、`tests/test_original_paper.py`、`tests/test_practice_builder.py` |
+| 完成度记账 | 课程复习与练习复盘各占 50%（可调整为无需练习）；已学过跨考试共享，本场复习与复盘单独记账；空交卷不计入进度，重复做同一题不重复增加分子 | `tests/test_exam_workspace.py` |
+| 外部助手（MCP） | 保留原有本机备考 MCP 工具名和版本约束；桌面模式先核对服务身份，考试信息中省略座位、区域、入口 | `tests/test_preparation_mcp.py`、`desktop/tests/backend_smoke.py` |

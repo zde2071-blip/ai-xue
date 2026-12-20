@@ -1,7 +1,7 @@
 (function studyDesk(root){
   'use strict';
   const nav=root.StudyNavigation, desk=root.StudyDesktop,files=root.ExamFiles;
-  const blank=()=>({open:false,selected:'',filter:false,query:'',values:{}});
+  const blank=()=>({open:false,selected:'',query:''});
   let state=blank();
   const progress=()=>desk.current()?.progress;
   const receipt=()=>progress()?.lessons?.find(r=>r.unit_id===S.course?.id&&r.note===`note-${S.course.id}-${S.note?.id}`);
@@ -58,10 +58,7 @@
     return rowsFor('learning').map(row=>({...row,source:row.id,notes:[],type:row.class_type}));
   }
   function filtered(){
-    return files.annotate(lessons()).filter(row=>{
-      return nav.matches(row,state.query)&&Object.entries(state.values).every(([key,value])=>
-        key==='status'?status(row)===value:nav.valuesFor(row,key,state.values).includes(value));
-    });
+    return files.annotate(lessons()).filter(row=>nav.matches(row,state.query));
   }
   const readable=row=>row.note&&(!row.unit_id||row.learned);
   const cleanTitle=row=>String(row.title||'未命名').replace(/\.(md|docx?|pdf|pptx?|jpe?g|png|txt|webp)$/i,'');
@@ -89,6 +86,7 @@
     const menu=`${rows.length?`<button data-study="bulk" data-read="${!allRead}">${allRead?'全部标为未复习':'全部标为已复习'}</button>`:''}
       ${progress()?.scope_count?'<button data-study="scope">调整课件范围</button>':''}
       ${allRows('learning').some(r=>r.unit_id&&!belongsTo(r,desk.current()))?'<button data-study="existing">关联已有课件</button>':''}
+      ${root.StudyTemplates?'<button data-study="templates">讲法与笔记模板</button>':''}
       <button data-desk="check">同步学校资料</button>`;
     const label=k?.total?`已复习 ${k.done}/${k.total}`:'';
     return `<details class="desk-menu lesson-options"><summary class="goal-meter" aria-label="${label} 课件设置" title="课件设置">
@@ -98,7 +96,7 @@
   function lessonFocus(){
     const row=focused();
     if(!row){
-      if(state.query||Object.keys(state.values).length)return `<div class="lesson-blank"><button class="quiet-action" data-study="clear">${icon('rotate-ccw')}清除筛选</button></div>`;
+      if(state.query)return `<div class="lesson-blank"><button class="quiet-action" data-study="clear">${icon('rotate-ccw')}清除搜索</button></div>`;
       return `<div class="lesson-blank"><button class="primary" data-desk="import">${icon('plus')}上传课件</button>
         <button class="quiet-action" data-desk="check">${icon('refresh-cw')}同步学校资料</button></div>`;
     }
@@ -167,31 +165,17 @@
   }
   function results(){
     const rows=filtered(),current=focused(rows);
-    return files.tree('lessons',rows,{query:state.query,filters:state.values,entry:r=>lessonRow(r,current)})||
+    return files.tree('lessons',rows,{query:state.query,entry:r=>lessonRow(r,current)})||
       '<p class="tree-empty">没有匹配的课件</p>';
   }
   function refreshTree(){
     const list=$('.lesson-directory .tree-scroll');
     if(list){list.innerHTML=results();icons();}
   }
-  function filters(){
-    const all=files.annotate(lessons());
-    const hasActive=Object.keys(state.values).length>0;
-    return ['week','type','status'].map(key=>{
-      const label=key==='status'?'复习状态':nav.dimensions[key];
-      const values=key==='status'?['未学习','学习中','待整理','待复习','已复习']:
-        [...new Set(all.flatMap(r=>nav.valuesFor(r,key)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true}));
-      return `<select aria-label="${label}" data-filter="${key}" ${!values.length?'disabled':''}>
-       <option value="">${label}</option>${values.map(value=>`<option value="${esc(value)}" ${state.values[key]===value?'selected':''}>${esc(nav.groupLabel(key,value))}</option>`).join('')}</select>`;
-    }).join('')+(hasActive?`<button class="icon-button" data-study="clear" aria-label="重置筛选" title="重置筛选">${icon('rotate-ccw')}</button>`:'');
-  }
   function tree(){
     return `<aside class="desk-directory side-directory lesson-directory" aria-label="课件目录" data-study-drop>
-      <header><h2>课件</h2>${files.menu('lessons')}
-        <button class="icon-button ${Object.keys(state.values).length?'has-filter':''}" data-study="filters" aria-expanded="${state.filter}" aria-label="筛选" title="筛选">${icon('funnel')}</button>
-        ${desk.control('import','上传课件','plus')}</header>
+      <header><h2>课件</h2>${files.menu('lessons')}${desk.control('import','上传课件','plus')}</header>
       ${files.search('directory-search','搜索课件或笔记',state.query)}
-      ${state.filter?`<div class="directory-filters">${filters()}</div>`:''}
       <div class="tree-scroll">${results()}</div></aside>`;
   }
   function refreshList(){
@@ -216,14 +200,16 @@
   function kindPicker(){
     const row=kindSource();
     if(!row||!root.StudyTemplates)return '';
-    return `<label class="note-kind" title="应用于后续讲解、追问和笔记">讲法
+    return `<div class="note-kind-group"><label class="note-kind" title="应用于后续讲解、追问和笔记">讲法
       <select data-note-kind aria-label="笔记类型与讲法" ${S.busy||S.threadBusy?'disabled':''}>
-        ${root.StudyTemplates.options(row.note_kind)}</select></label>`;
+        ${root.StudyTemplates.options(row.note_kind)}</select></label><button type="button" class="icon-button note-kind-manage" data-study="templates" aria-label="管理讲法与笔记模板" title="讲法与笔记模板" ${S.busy||S.threadBusy?'disabled':''}>${icon('sliders-horizontal')}</button></div>`;
   }
   function updateKindPicker(){
-    for(const label of document.querySelectorAll('.desk-bar .note-kind,.lesson-focus .note-kind')){
-      label.outerHTML=kindPicker();
+    for(const node of document.querySelectorAll('.desk-bar .note-kind-group,.lesson-focus .note-kind-group,.desk-bar .note-kind,.lesson-focus .note-kind')){
+      if(node.matches('.note-kind')&&node.closest('.note-kind-group'))continue;
+      node.outerHTML=kindPicker();
     }
+    icons();
   }
   async function changeKind(select){
     const row=kindSource(),kind=select.value;
@@ -346,6 +332,10 @@
     }
     if(action==='scope')return scopeDialog();
     if(action==='existing')return existing();
+    if(action==='templates'){
+      btn.closest('details')?.removeAttribute('open');
+      return root.StudyTemplates?.openModal?.();
+    }
     if(action==='file'){
       const row=[...scoped('learning'),...scoped('review')].find(r=>r.id===btn.dataset.id);
       if(!row||row.available===false)throw new Error('文件已被移走，请检查原路径。');
@@ -357,8 +347,7 @@
       else {desk.data.selected=row.id;desk.data.originalFromNote=false;S.view='original';render();}
       return;
     }
-    if(action==='filters')state.filter=!state.filter;
-    if(action==='clear')state={...blank(),open:state.open,filter:true};
+    if(action==='clear')state={...blank(),open:state.open};
     repaint();
   }
   document.addEventListener('click',e=>{
@@ -371,13 +360,7 @@
     refreshTree();refreshList();
   });
   document.addEventListener('change',e=>{
-    if(e.target.matches('[data-note-kind]')){changeKind(e.target).catch(error=>toast(error.message));return;}
-    if(!e.target.matches('.desk-directory select[data-filter],.lesson-tools select[data-filter]'))return;
-    const {value,dataset:{filter:key}}=e.target;
-    if(!['week','type','status'].includes(key))return;
-    if(value)state.values[key]=value;
-    else delete state.values[key];
-    repaint();
+    if(e.target.matches('[data-note-kind]'))changeKind(e.target).catch(error=>toast(error.message));
   });
   for(const name of ['dragover','dragleave','drop'])document.addEventListener(name,event=>{
     const target=event.target.closest('[data-study-drop]');if(!target||!event.dataTransfer?.types.includes('Files'))return;

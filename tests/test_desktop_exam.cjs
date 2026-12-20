@@ -38,16 +38,23 @@ test('notices present Moodle and ISO dates consistently in the school time zone'
   assert.equal(cal.postedAt('刚刚'),'刚刚');
 });
 
-test('calendar is the entire home with a single top-level actions area',()=>{
+test('calendar is the entire home with a single top-level header row and a right exam sidebar',()=>{
   const {render}=fixture();
   const html=render('calendar',false);
+  const [pane,sidebar]=html.split('<aside class="exam-sidebar"');
   assert.match(html,/考试日历/);
-  assert.match(html,/全部考试/);
-  assert.match(html,/data-calendar-mode="four"/);
-  assert.equal((html.match(/class="month-cell /g)||[]).length,28);
-  assert.equal((html.match(/role="progressbar"/g)||[]).length,1);
+  assert.equal((html.match(/<header\b/g)||[]).length,1);
+  assert.match(pane,/data-calendar-mode="four"/);
+  assert.match(pane,/data-desk="today"/);
+  assert.doesNotMatch(html,/calendar-segments|calendar-period|data-desk="agenda"/);
+  assert.equal((pane.match(/class="month-cell /g)||[]).length,28);
+  assert.equal((pane.match(/role="progressbar"/g)||[]).length,1);
+  assert.match(sidebar,/考试列表/);
+  assert.match(sidebar,/data-desk="open" data-exam="first"/);
+  assert.match(sidebar,/data-desk="info" data-exam="first"/);
+  assert.equal((sidebar.match(/role="progressbar"/g)||[]).length,1);
   assert.doesNotMatch(html,/考试倒计时|class="countdowns"|class="exam-now"/);
-  assert.match(html,/aria-current="date"/);
+  assert.match(pane,/aria-current="date"/);
   assert.match(html,/data-alert="true"/);
   assert.match(html,/data-desk="school"/);
   assert.match(html,/data-desk="add"/);
@@ -62,10 +69,11 @@ test('vertical calendar keeps a Monday window across New Year and ignores an obs
   const saved={mode:'month',anchor:'2027-01-18',start:'2026-12-28',rows:5,fraction:0.3};
   Object.assign(desk.data,{anchor:saved.anchor,month:'2027-01',mode:'month',calendarWindow:saved});
   const html=render('calendar',false);
-  assert.deepEqual([...html.matchAll(/data-monday="([^"]+)"/g)].map(r=>r[1]),
+  const pane=html.split('<aside class="exam-sidebar"')[0];
+  assert.deepEqual([...pane.matchAll(/data-monday="([^"]+)"/g)].map(r=>r[1]),
     ['2026-12-28','2027-01-04','2027-01-11','2027-01-18','2027-01-25']);
-  assert.equal((html.match(/class="day-exam"/g)||[]).length,1);
-  assert.equal((html.match(/role="progressbar"/g)||[]).length,1);
+  assert.equal((pane.match(/class="day-exam"/g)||[]).length,1);
+  assert.equal((pane.match(/role="progressbar"/g)||[]).length,1);
   Object.assign(desk.data,{anchor:'2027-02-10',month:'2027-02'});
   assert.match(render('calendar',false),/data-start="2027-02-01"/);
   assert.match(file('index.html'),/exam-calendar\.js[\s\S]+calendar-scroll\.js/);
@@ -89,7 +97,7 @@ test('the calendar shows only exact 1, 3 and 7 day labels once per date and neve
   const today=desk.day(),when=n=>cal.moveDate(today,n);
   const exams=Array.from({length:15},(_,n)=>({...entry,id:String(n),date:when(n)}));
   desk.data.data.exams=[...exams,{...entry,id:'duplicate',date:when(3)}];
-  const grid=render('calendar',false);
+  const grid=render('calendar',false).split('<aside class="exam-sidebar"')[0];
   assert.deepEqual([...grid.matchAll(/data-days-left="(\d+)"/g)].map(m=>m[1]),['1','3','7']);
   assert.doesNotMatch(grid,/明天|天后|<strong>今天|<strong>已结束/);
   for(const e of exams.slice(1)){
@@ -109,11 +117,11 @@ test('same-day exams are sorted by time, ranges span each day, overflow opens th
   const records=[entry,week,earlier];
   assert.equal(cal.onDate(records,entry.date).map(r=>r.id).join(','),'early,first,range');
   desk.data.data.exams=records;
-  const two=render('calendar',false);
+  const two=render('calendar',false).split('<aside class="exam-sidebar"')[0];
   assert.equal((two.match(/data-exam="range"/g)||[]).length,1);
   assert.doesNotMatch(two,/class="day-more"/);
   records.push({...entry,id:'late',start:'17:00'});
-  const home=render('calendar',false);
+  const home=render('calendar',false).split('<aside class="exam-sidebar"')[0];
   assert.match(home,/class="day-more".*aria-label="查看 [^"]+ 全部考试">\+1/);
   assert.equal((home.match(/data-exam="range"/g)||[]).length,1);
 });
@@ -195,25 +203,26 @@ test('teacher tips highlight structured tips first and fall back to local extrac
   assert.doesNotMatch(noticeTipsCard,/Focus on Lecture 3 to 6/);
 });
 
-test('course library groups by week with quick filters, scoped to this exam, without either rail in an original',()=>{
+test('course library groups by week without redundant filters, exposes template settings, and omits rails in an original',()=>{
   const {entry,S,render,desk,window}=fixture();
   const record={id:'asset-1',kind:'originals',course_id:'',available:true,filename:'Lecture.pdf',
     tags:{course:'MAT101',weeks:[4]},title:'Limits',weeks:[4]};
   S.resources=[record,{...record,id:'asset-2',tags:{course:'BIO111'},title:'Other course'}];
   desk.data.data.resources=[{id:'r',kind:'material',course:entry.course,title:'Official lecture'}];
+  window.StudyTemplates={options:()=>'<option value="concepts">知识点总结</option>',openModal:async()=>true};
   const list=render('materials');
-  assert.match(list,/课件目录/);assert.match(list,/搜索课件或笔记/);assert.match(list,/aria-label="筛选"/);
-  assert.doesNotMatch(list,/最近笔记|最近学习|total-count|desk-drop|导入课件/);
+  assert.match(list,/课件目录/);assert.match(list,/搜索课件或笔记/);assert.match(list,/aria-label="目录分类"/);
+  assert.doesNotMatch(list,/最近笔记|最近学习|total-count|desk-drop|导入课件|data-study="filters"|aria-label="筛选"|directory-filters/);
   assert.equal(list.match(/data-desk="import"/g).length,1);
-  assert.match(file('study-desk.js'),/\['week','type','status'\]\.map/);
-  assert.match(list,/data-study="filters" aria-expanded="false"/);
-  assert.doesNotMatch(list,/data-filter="course"/);
+  assert.doesNotMatch(file('study-desk.js'),/data-study="filters"|function filters\(/);
+  assert.match(list,/data-study="templates"/);
   assert.match(list,/查看原课件/);
   assert.match(list,/data-study-drop/);
   assert.match(list,/Official lecture/);assert.match(list,/Limits/);assert.doesNotMatch(list,/Other course/);
   desk.data.selected='asset-1';
   const opened=render('original');
   assert.match(opened,/data-desk="materials"/);
+  assert.match(opened,/data-study="templates"/);
   assert.match(opened,/\/api\/library\/asset-1\/preview/);
   assert.doesNotMatch(opened,/class="review-file-tree/);
   window.StudyDesk.expand();
@@ -333,8 +342,8 @@ test('all calendar modes preserve their anchor and every exam links to its recor
     const canvas=html.split('<footer class="desktop-status"')[0];
     assert.match(canvas,/data-desk="open" data-exam="first"/);
     assert.match(canvas,/aria-current="date"/);
-    assert.equal((canvas.match(/data-desk="calendar-mode" data-mode="\w+" aria-pressed=/g)||[]).length,5);
-    assert.match(canvas,/calendar-period"[\s\S]*?data-step="-1"[\s\S]*?data-desk="today"[\s\S]*?data-step="1"/);
+    assert.match(canvas,/data-desk="today"/);
+    assert.doesNotMatch(canvas,/calendar-segments|calendar-period/);
     assert.doesNotMatch(canvas,/data-desk="(?:school|settings|ai)"|weekend/);
     if(mode==='year')assert.equal((canvas.match(/class="year-month"/g)||[]).length,12);
     if(mode==='week'||mode==='day'){
@@ -466,6 +475,7 @@ test('secondary paper navigation renders one complete section at a time',()=>{
     const html=render(view);
     const nav=html.match(/<aside class="paper-tree[\s\S]*?<\/aside>/)[0];
     assert.deepEqual(Array.from(nav.matchAll(/data-desk="(.*?)"/g),m=>m[1]),['history','mistakes']);
+    assert.ok(nav.indexOf('class="paper-views"')>0&&nav.indexOf('class="paper-views"')<nav.indexOf('<h2>试卷</h2>'));
     assert.equal((nav.match(/aria-current="page"/g)||[]).length,1);
     assert.equal((nav.match(/data-room="selectPaper"/g)||[]).length,1);
     assert.doesNotMatch(html,/Original.pdf|bank-switch|practice-nav/);
@@ -482,10 +492,12 @@ test('agenda has a single combined meter per exam, including repeat assessments 
   entry.progress={percent:38};
   desk.data.data.exams.push({...entry,id:'second',title:'Quiz 2',progress:{percent:65}});
   const html=render('calendar',false);
-  assert.equal((html.match(/role="progressbar"/g)||[]).length,2);
-  assert.match(html,/aria-valuenow="38"/);
-  assert.match(html,/aria-valuenow="65"/);
-  assert.match(html,/MAT101 Quiz 2/);
+  const [pane,sidebar]=html.split('<aside class="exam-sidebar"');
+  assert.equal((pane.match(/role="progressbar"/g)||[]).length,2);
+  assert.equal((sidebar.match(/role="progressbar"/g)||[]).length,2);
+  assert.match(sidebar,/aria-valuenow="38"/);
+  assert.match(sidebar,/aria-valuenow="65"/);
+  assert.match(sidebar,/MAT101 Quiz 2/);
 });
 test('a note becomes the default destination of a finished lecture and a receipt can be undone',()=>{
   const {render,entry,S}=fixture();
@@ -559,32 +571,62 @@ test('choice review marks the actual options only and keeps the explanation',()=
   assert.match(render('review'),/未作答/);
 });
 
-test('desktop settings excludes profile and hide(true) skips double leave confirmation',async()=>{
-  let confirms=0,activeFocus=null;
+test('desktop settings excludes profile and templates, remembers connected cloud AI without redetecting, and filters out ollama',async()=>{
+  let aiCalls=0;
+  const storage={};
   const page={hidden:true,innerHTML:'',replaceChildren(){this.innerHTML='';}};
   const content={innerHTML:''};
   const modal={open:false,dataset:{}};
-  const win={addEventListener(){},StudyTemplates:{allowLeave:()=>{confirms++;return true;},desktopPage:()=>'',open:async()=>{}},
+  const win={addEventListener(){},
     StudySchool:{settings:async()=>{},leave(){}},ExamRoom:{active:()=>false},
     StudyDesktop:{data:{pending:false},updateStatus(){}}};
   const doc={title:'AI 学',activeElement:{isConnected:false,focus(){}},addEventListener(){},
-    querySelector:s=>s==='#desktop-settings'?page:s==='#settings-content'?content:s==='#template-desktop'?content:s==='#school-dialog'?{open:false}:null,
+    querySelector:s=>s==='#desktop-settings'?page:s==='#settings-content'?content:s==='#school-dialog'?{open:false}:null,
     querySelectorAll:()=>[]};
-  const ctx=vm.createContext({window:win,document:doc,S:{busy:false,threadBusy:false,settings:{connected:true}},
-    modal,aiBusy:false,accountAI:{agents:[]},
+  const S={busy:false,threadBusy:false,settings:{connected:true,agent:'codex',model:'Codex CLI'}};
+  const ctx=vm.createContext({window:win,document:doc,S,
+    localStorage:{getItem:k=>storage[k]??null,setItem:(k,v)=>{storage[k]=v;}},
+    modal,aiBusy:false,accountAI:null,
     $:doc.querySelector,$$:doc.querySelectorAll,icon:n=>`[${n}]`,esc:s=>String(s),icons(){},toast(){},
-    api:async()=>({agents:[]}),accountAIHome:()=>'<div>AI</div>'});
+    api:async path=>{
+      if(path==='/api/ai'){
+        aiCalls++;
+        return {agent:'codex',model:'Codex CLI',connected:true,agents:[
+          {id:'codex',name:'Codex CLI',installed:true,logged_in:true},
+          {id:'claude',name:'Claude Code',installed:false,logged_in:false},
+          {id:'ollama',name:'Ollama',installed:true,running:true,models:['qwen2.5'],logged_in:true}
+        ]};
+      }
+      return {};
+    },
+    accountAIHome:()=>`<div>${(ctx.accountAI?.agents||[]).map(a=>a.id).join(',')}</div>`});
   vm.runInContext(file('desktop-settings.js'),ctx);
   await win.DesktopSettings.open('profile');
   assert.equal(win.DesktopSettings.tab(),'');
   await win.DesktopSettings.open('templates');
-  assert.equal(win.DesktopSettings.tab(),'templates');
-  assert.doesNotMatch(page.innerHTML,/个人资料|data-preference="profile"/);
-  assert.equal(win.DesktopSettings.allowLeave(),true);
-  assert.equal(confirms,1);
+  assert.equal(win.DesktopSettings.tab(),'');
+
+  // Already connected cloud AI renders immediately without calling /api/ai
+  await win.DesktopSettings.open('ai');
+  assert.equal(win.DesktopSettings.tab(),'ai');
+  assert.equal(aiCalls,0);
+  assert.doesNotMatch(page.innerHTML,/个人资料|data-preference="profile"|讲法与笔记模板|data-preference="templates"|正在检测/);
+  assert.match(page.innerHTML,/data-preference="ai"[\s\S]*data-preference="school"/);
+  assert.match(content.innerHTML,/codex/);
+  assert.doesNotMatch(content.innerHTML,/ollama/);
+
+  // Explicit refresh calls /api/ai, filters out ollama, and caches the cloud-only list
+  await win.DesktopSettings.open('ai',{refresh:true});
+  assert.equal(aiCalls,1);
+  assert.doesNotMatch(content.innerHTML,/ollama/);
+  assert.equal(ctx.accountAI.agents.some(a=>a.id==='ollama'),false);
+
+  // Reopening AI settings uses cached cloud AI and does not re-detect
   win.DesktopSettings.hide(true);
   assert.equal(win.DesktopSettings.tab(),'');
-  assert.equal(confirms,1);
+  await win.DesktopSettings.open('ai');
+  assert.equal(aiCalls,1);
+  assert.doesNotMatch(content.innerHTML,/ollama/);
 });
 
 test('malformed location hash falls back to calendar instead of aborting boot',async()=>{
@@ -615,4 +657,33 @@ test('modalContent escapes heading text while preserving plain aria-label',()=>{
   vm.runInContext(`modalContent('C & C++ <1>','<p>ok</p>')`,ctx);
   assert.equal(attrs['aria-label'],'C & C++ <1>');
   assert.match(modal.innerHTML,/<h2>C &amp; C\+\+ &lt;1&gt;<\/h2>/);
+});
+
+test('StudyTemplates.openModal opens templates in modal and refreshes StudyDesk kind picker on close',async()=>{
+  let openedTitle='',openedHtml='',pickerRefreshed=0;
+  const listeners={};
+  const modal={open:false,addEventListener(name,fn){listeners[name]=fn;}};
+  const window={addEventListener(){},StudyDesk:{updateKindPicker(){pickerRefreshed++;}},StudyDesktop:{data:{pending:false}}};
+  const document={addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[],getElementById:()=>null};
+  const S={view:'materials',user:{id:'u1'},busy:false,threadBusy:false};
+  const ctx=vm.createContext({
+    window,document,S,modal,notePage:()=>'',header:()=>'',statusPanel:()=>'',canLeave:()=>true,
+    icons(){},render(){},toast(){},icon:n=>`[${n}]`,
+    modalContent(t,b){openedTitle=t;openedHtml=b;modal.open=true;},
+    api:async path=>path==='/api/templates'
+      ?{etag:'t1',templates:[{id:'concepts',name:'知识点总结',learning_prompt:'L',notes_prompt:'N'}]}
+      :{etag:'s1',templates_etag:'t1',timetable_etag:'tt1',class_type_defaults:{Lecture:'concepts'},note_types:[{id:'concepts',name:'知识点总结'}],timetable_class_types:['Lecture']}
+  });
+  vm.runInContext(file('learning-templates.js'),ctx);
+  window.StudyTemplates.install();
+  const ok=await window.StudyTemplates.openModal();
+  assert.equal(ok,true);
+  assert.equal(openedTitle,'讲法与笔记模板');
+  assert.match(openedHtml,/id="template-modal"/);
+  assert.match(openedHtml,/编辑模板/);
+  assert.match(openedHtml,/课堂默认讲法/);
+  assert.equal(pickerRefreshed,1);
+  modal.open=false;
+  listeners.close();
+  assert.equal(pickerRefreshed,2);
 });

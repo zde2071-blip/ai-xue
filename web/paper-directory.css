@@ -7,15 +7,17 @@
 .side-directory>header button[aria-expanded=true]{background:#eee;color:var(--ink)}
 .side-directory input[type=search],#sheet-picker input[type=search]{width:calc(100% - 10px);margin:6px 5px 10px;padding:6px 10px;font-size:13px;border:1px solid #e4e4e4;border-radius:7px}
 .paper-tree-list{min-height:0;overflow:auto;scrollbar-width:thin;display:flex;flex-direction:column;gap:2px;flex:1}
-.paper-tree-list>button,.paper-tree nav button{display:flex;flex:none;align-items:center;gap:10px;height:39px;font-size:14px;border-radius:7px;padding:0 11px;text-align:left;min-width:0;width:100%}
-.paper-tree-list>button:hover,.paper-tree nav button:hover{background:#f2f2f2}
-.paper-tree-list>button[aria-current],.paper-tree nav button[aria-current]{background:#eaeaea;font-weight:550}
-.paper-tree-list svg,.paper-tree nav svg{width:14px;height:14px;color:#777}
+.paper-tree-list>button,.paper-tree .paper-views button{display:flex;flex:none;align-items:center;gap:10px;height:39px;font-size:14px;border-radius:7px;padding:0 11px;text-align:left;min-width:0;width:100%}
+.paper-tree-list>button:hover,.paper-tree .paper-views button:hover{background:#f2f2f2}
+.paper-tree-list>button[aria-current],.paper-tree .paper-views button[aria-current]{background:#eaeaea;color:var(--ink);font-weight:550}
+.paper-tree-list svg,.paper-tree .paper-views svg{width:14px;height:14px;color:#777;flex:none}
+.paper-tree .paper-views button[aria-current] svg{color:var(--ink)}
 .paper-tree-list span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .paper-tree-list small{margin-left:auto;white-space:nowrap;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
 .tree-empty{color:var(--muted);font-size:13px;padding:12px}
-.paper-tree nav{padding:8px 0 0;margin-top:8px;border-top:1px solid var(--line)}
-.paper-tree nav button{color:var(--sub);font-size:13px;height:35px}
+.paper-tree .paper-views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:0 2px 10px;margin:0 0 4px;border-bottom:1px solid var(--line);flex:none}
+.paper-tree .paper-views button{justify-content:center;gap:6px;color:var(--sub);font-size:13px;height:34px;padding:0 8px;border-radius:8px;white-space:nowrap}
+.paper-tree .paper-views button span{overflow:hidden;text-overflow:ellipsis}
 .goal-meter{display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:8px;font-size:12px;border-radius:7px;color:var(--sub)}
 .goal-meter:hover{background:var(--hover)}
 .goal-meter .exam-meter{width:auto;gap:10px;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -30,6 +32,7 @@
 body:has(#modal[open]) .paper-tree #sheet-picker{visibility:hidden}
 .inline-picker h1{margin:0 10px 20px;font-size:20px;letter-spacing:-.25px}
 .paper-tree #sheet-picker{position:absolute;top:53px;left:12px;z-index:18;width:300px;max-height:calc(100% - 65px);padding:8px 10px 10px;border-radius:12px;border:1px solid #e5e5e5;box-shadow:0 6px 25px #0001,0 2px 5px #00000006}
+.paper-tree:has(>.paper-views) #sheet-picker{top:102px;max-height:calc(100% - 114px)}
 #sheet-picker>header,#sheet-picker>footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
 #sheet-picker>header{margin-bottom:7px}
 #sheet-picker .source-back,.source-choice,.sheet-options-list>button{min-width:0;display:flex;align-items:center;gap:10px;font-size:14px;min-height:41px;flex:none;border-radius:7px;padding:8px 9px;line-height:1.55;width:100%}

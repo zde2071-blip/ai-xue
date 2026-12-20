@@ -73,12 +73,12 @@
     const list=shelf();
     if(!list.length&&(S.view==='papers'||active()))return '';
     return `<aside class="paper-tree side-directory" aria-label="试卷目录" data-paper-drop>
+      ${!active()?`<nav class="paper-views" aria-label="练习记录">${[['history','history','答卷记录'],['mistakes','rotate-ccw','错题复练']].map(([view,name,text])=>
+        `<button data-desk="${view}" ${S.view===view?'aria-current="page"':''}>${icon(name)}<span>${text}</span></button>`).join('')}</nav>`:''}
       <header><h2>试卷</h2>${glyph('addPaper','添加试卷','plus',`aria-expanded="${open}"`)}</header>
       <div id="sheet-picker" hidden></div>
       ${list.length>6?`<input type="search" aria-label="查找试卷" id="find-paper" placeholder="查找试卷" value="${esc(filter)}">`:''}
       <div class="paper-tree-list">${list.length?paperRows(list):''}</div>
-      ${!active()?`<nav>${[['history','history','答卷记录'],['mistakes','rotate-ccw','错题复练']].map(([view,name,text])=>
-        `<button data-desk="${view}" ${S.view===view?'aria-current="page"':''}>${icon(name)}${text}</button>`).join('')}</nav>`:''}
       </aside>`;
   }
   function basket(){

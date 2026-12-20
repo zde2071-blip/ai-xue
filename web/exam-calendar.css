@@ -1,8 +1,40 @@
 /* Week boundaries carry the dates. Every exam has its own combined meter. */
 .calendar-home{display:flex;flex-direction:column;min-height:0;min-width:0;width:100%;--chip:#f2f2f2;--tag:#202020;--marker:#343434}
-.calendar-canvas{display:flex;min-height:0;flex:1;flex-direction:column;padding:0 clamp(24px,3.2vw,64px) clamp(20px,3vh,40px)}
-.calendar-canvas>header{display:flex;align-items:center;gap:12px;min-height:clamp(62px,9vh,92px);flex:none}
-.calendar-canvas>header h2{font-size:21px;letter-spacing:-.4px;min-width:0;font-variant-numeric:tabular-nums}
+.calendar-canvas{display:flex;min-height:0;flex:1;flex-direction:column;padding:0}
+.calendar-heading{display:flex;align-items:center;gap:10px;min-width:0}
+.calendar-heading .today-jump{min-height:28px;padding:3px 10px;font-size:13px;border-radius:8px;border:1px solid var(--line);color:var(--sub);background:#fff}
+.calendar-heading .today-jump:hover{background:var(--hover);color:var(--ink)}
+.calendar-split{display:flex;flex:1;min-height:0;min-width:0;overflow:hidden}
+.calendar-pane{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;padding:10px clamp(16px,2.2vw,28px) clamp(16px,2.2vh,26px)}
+.exam-sidebar{width:300px;flex:none;display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line);background:#fcfcfc}
+.exam-sidebar-head{display:flex;align-items:center;gap:8px;padding:14px 16px 10px;flex:none}
+.exam-sidebar-head h3{font-size:14px;font-weight:600;color:var(--ink)}
+.sidebar-count{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.sidebar-help{margin-left:auto;width:28px;height:28px;color:var(--muted)}
+.sidebar-help svg{width:15px;height:15px}
+.exam-sidebar-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 10px 18px;scrollbar-width:thin}
+.sidebar-exam-list{display:flex;flex-direction:column;gap:2px}
+.sidebar-exam-item{position:relative;display:flex;align-items:flex-start;border-radius:10px}
+.sidebar-exam-item:hover{background:#f2f2f2}
+.sidebar-exam-open{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;padding:10px 36px 10px 11px;text-align:left;border-radius:10px}
+.sidebar-exam-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
+.sidebar-exam-title{font-size:14px;font-weight:550;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sidebar-exam-meta{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:0}
+.sidebar-exam-meta time{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sidebar-exam-meta .days-left,.sidebar-exam-meta .exam-count{margin-left:auto}
+.sidebar-exam-open .exam-meter{gap:8px;width:100%;margin-top:2px}
+.sidebar-exam-open .exam-meter [role=progressbar]{height:4px;background:#e8e8e8}
+.sidebar-exam-open .exam-meter b{font-size:11px;line-height:14px;min-width:26px;text-align:right}
+.sidebar-exam-info{position:absolute;top:7px;right:6px;width:26px;height:26px;border-radius:6px;color:var(--muted);opacity:.72}
+.sidebar-exam-info svg{width:14px;height:14px}
+.sidebar-exam-item:hover .sidebar-exam-info,.sidebar-exam-info:focus-visible{opacity:1;color:var(--ink)}
+.sidebar-exam-info:hover{background:#e5e5e5}
+.sidebar-empty{padding:32px 10px;text-align:center;color:var(--sub);font-size:13px}
+.sidebar-empty-hint{margin-top:6px;color:var(--muted);font-size:12px;line-height:1.6}
+.exam-sidebar .past-exams{margin-top:14px;padding:10px 4px 0;border-top:1px solid var(--hair)}
+.exam-sidebar .past-exams>summary{padding:4px 6px 8px;justify-content:flex-start}
+.exam-sidebar .past-exams>summary span{margin-left:auto;font-size:12px;color:var(--muted)}
+.exam-sidebar .past-exams .sidebar-exam-title{color:var(--sub)}
 .calendar-period{display:inline-flex;align-items:stretch;flex:none;margin-left:auto;gap:0;padding:2px;border-radius:8px;background:#f3f3f3}
 .calendar-period button,.calendar-period .icon-button,.calendar-period .quiet-action{display:grid;place-items:center;flex:none;width:30px;height:28px;min-height:28px;padding:0;margin:0;border-radius:6px;color:#383838}
 .calendar-period .quiet-action{width:48px;font-size:13px}

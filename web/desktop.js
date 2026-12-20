@@ -36,18 +36,20 @@
   }
   function agentLabel(){
     const settings=S.settings||{};
-    const choice=typeof accountAI!=='undefined'&&accountAI?.agents?.find(row=>row.id===settings.agent);
+    if(settings.agent==='ollama')return 'AI 服务未连接';
+    const agents=typeof accountAI!=='undefined'&&Array.isArray(accountAI?.agents)?accountAI.agents.filter(a=>a.id!=='ollama'):[];
+    const choice=agents.find(row=>row.id===settings.agent);
     if(choice&&!choice.installed)return choice.name+' · 未检测到';
-    if(choice&&!choice.logged_in&&!choice.verified)return choice.name+(choice.id==='ollama'?' · 请检查模型':' · 请登录');
-    if(!settings.agent&&typeof accountAI!=='undefined'&&accountAI?.agents?.some(a=>a.logged_in))return '选择本机 AI';
-    return settings.connected?(settings.model||'本机 AI')+' 已连接':'本机 AI 未连接';
+    if(choice&&!choice.logged_in&&!choice.verified)return choice.name+' · 请登录';
+    if(!settings.agent&&agents.some(a=>a.logged_in))return '选择 AI 服务';
+    return settings.connected?(settings.model||'AI 服务')+' 已连接':'AI 服务未连接';
   }
   function status(){
     const locked=root.ExamRoom?.active()?'disabled':'';
     const school=root.StudySchool?.status()||'未连接学校';
     return `<footer class="desktop-status" aria-label="工作区状态">
       <button data-desk="school" ${locked} title="学校连接与同步">${icon('graduation-cap')}<span>${esc(school)}</span></button>
-      <button data-desk="ai" ${locked} title="本机 AI 服务">${icon('square-terminal')}<span>${esc(agentLabel())}</span></button>
+      <button data-desk="ai" ${locked} title="AI 服务">${icon('square-terminal')}<span>${esc(agentLabel())}</span></button>
       <button data-desk="settings" ${locked}>${icon('settings-2')}设置</button>
     </footer>`;
   }
@@ -56,22 +58,7 @@
     if(el){el.outerHTML=status();icons();}
   }
   function top(){
-    if(!current()){
-      if(!D.data.exams.length)return `<header class="desk-bar calendar-bar">
-        <h1>考试日历</h1>
-        <div class="desk-actions first-exam">
-          <button class="quiet-action" data-desk="check">${icon('refresh-cw')}从学校同步</button>
-          <button class="primary" data-desk="add">${icon('plus')}添加考试</button>
-        </div></header>`;
-      const undated=D.data.exams.filter(e=>!e.date).length;
-      return `<header class="desk-bar calendar-bar">
-        <h1>考试日历</h1>
-        <div class="desk-actions">
-          <button class="quiet-action" data-desk="agenda">全部考试${undated?`<small>${undated} 待定</small>`:''}${icon('chevron-down')}</button>
-          ${control('check','检查学校更新','refresh-cw',D.data.exams.some(e=>e.reminders?.length)?'data-alert="true"':'')}
-          ${control('add','添加考试','plus')}
-        </div></header>`;
-    }
+    if(!current())return '';
     let context='',back='';
     let actions='';
     if(S.view==='materials')actions=root.StudyDesk.top();
@@ -318,7 +305,8 @@
       if(modal.open)modal.close();
       return go('materials',button.dataset.exam);
     }
-    if(key==='info'&&current())return root.ExamCalendar.details(current());
+    const targetExam=button.dataset.exam?D.data.exams.find(e=>e.id===button.dataset.exam):current();
+    if(key==='info'&&targetExam)return root.ExamCalendar.details(targetExam);
     if(key==='return-note')return go('notebook');
     if(key==='agenda')return root.ExamCalendar.agenda(D);
     if(key==='notebook'&&(reading()||S.view==='memo'||S.view==='notebook')){
@@ -337,19 +325,26 @@
         <div class="modal-actions"><button class="primary" data-action="close-modal">知道了</button></div></div>`);
       return;
     }
-    if(key==='evidence')return root.ExamEvidence.collect(current(),sources('notice').find(r=>r.id===button.dataset.id));
+    if(key==='evidence'&&targetExam){
+      const code=root.ExamPreparation.code(targetExam.course);
+      const notice=D.data.resources.find(r=>r.kind==='notice'&&root.ExamPreparation.code(r.course)===code&&r.id===button.dataset.id);
+      return root.ExamEvidence.collect(targetExam,notice);
+    }
     if(key==='checked'){
-      const exam=current(),windowDays=exam?.reminders?.[0];
+      const exam=targetExam,windowDays=exam?.reminders?.[0];
       if(!windowDays||!confirm('已自行核对学校考试安排和老师通知？确认后收起本场考试的本次提醒。'))return;
       button.disabled=true;
       try{
         D.data=await api('/api/exams/checked',{id:exam.id,etag:D.data.etag,window:windowDays});
-        render();if(modal.open)root.ExamCalendar.details(current());toast('已记录本次核对。');
+        render();
+        const updated=D.data.exams.find(e=>e.id===exam.id);
+        if(modal.open&&updated)root.ExamCalendar.details(updated);
+        toast('已记录本次核对。');
       }finally{button.disabled=false;}
       return;
     }
     if(key==='school'||key==='check'){if(modal.open)modal.close();return root.StudySchool.open(key==='check');}
-    if(key==='add'||key==='edit')return root.ExamCalendar.edit(key==='edit'?current():null,button.dataset.date);
+    if(key==='add'||key==='edit')return root.ExamCalendar.edit(key==='edit'?targetExam:null,button.dataset.date);
     if(key==='directory'){
       if(reading()&&!root.StudyDesk.isOpen()){root.StudyDesk.expand();render();}
       drawer(!$('.desk-body.drawer-open'));
@@ -403,13 +398,6 @@
     });
     window.addEventListener('hashchange',()=>restore().catch(e=>toast(e.message)));
     await restore();
-    // Discovery never dispatches a prompt or changes the current selection.
-    const configured=S.settings.agent;
-    api('/api/ai').then(state=>{
-      if(!accountAI&&state.agent===configured&&S.settings.agent===configured){
-        accountAI=state;updateStatus();
-      }
-    }).catch(()=>{});
     let today=day();
     setInterval(()=>{
       if(S.view==='calendar')root.ExamCalendar.tick();

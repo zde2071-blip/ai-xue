@@ -1,10 +1,67 @@
 /* A separate settings surface leaves the document, editor and unsent questions mounted. */
 (function desktopSettings(root){
   'use strict';
-  const tabs={ai:['square-terminal','本机 AI 服务'],school:['graduation-cap','学校连接'],
-    templates:['notebook-pen','讲法与笔记模板']};
+  const tabs={ai:['square-terminal','AI 服务'],school:['graduation-cap','学校连接']};
+  const AI_CACHE_KEY='ai-study-cloud-ai-v1';
+  const CLOUD_AGENTS=[
+    {id:'codex',name:'Codex CLI'},
+    {id:'claude',name:'Claude Code'},
+    {id:'copilot',name:'GitHub Copilot CLI'}
+  ];
   const page=()=>$('#desktop-settings');
   let active='',previous=null,revision=0;
+  function sanitizeCloudAI(data){
+    if(!data||typeof data!=='object')return null;
+    const agents=Array.isArray(data.agents)?data.agents.filter(a=>a&&a.id!=='ollama'):[];
+    const isOllama=data.agent==='ollama';
+    return {
+      ...data,
+      agent:isOllama?null:(data.agent||null),
+      model:isOllama?'':(data.model||''),
+      connected:isOllama?false:Boolean(data.connected),
+      agents
+    };
+  }
+  function readCachedAI(){
+    try{
+      const raw=typeof localStorage!=='undefined'?localStorage.getItem(AI_CACHE_KEY):null;
+      return raw?sanitizeCloudAI(JSON.parse(raw)):null;
+    }catch{return null;}
+  }
+  function writeCachedAI(data){
+    try{
+      if(typeof localStorage==='undefined'||!data)return;
+      localStorage.setItem(AI_CACHE_KEY,JSON.stringify(sanitizeCloudAI(data)));
+    }catch{}
+  }
+  function rememberedAI(){
+    const settings=S.settings||{};
+    const cloudConnected=Boolean(settings.connected&&settings.agent&&settings.agent!=='ollama');
+    const existing=typeof accountAI!=='undefined'&&accountAI?.agents?.length?sanitizeCloudAI(accountAI):readCachedAI();
+    if(existing&&existing.agents.length){
+      const synced={
+        ...existing,
+        agent:cloudConnected?settings.agent:(settings.agent==='ollama'?null:(settings.agent??existing.agent)),
+        model:cloudConnected?(settings.model||existing.model):(settings.agent==='ollama'?'':(settings.model??existing.model)),
+        connected:cloudConnected?true:(settings.agent==='ollama'?false:Boolean(settings.connected))
+      };
+      if(cloudConnected){
+        synced.agents=synced.agents.map(a=>a.id===settings.agent?{...a,installed:true,logged_in:a.id==='copilot'?a.logged_in:true,verified:a.id==='copilot'?true:a.verified}:a);
+      }
+      return synced;
+    }
+    if(cloudConnected){
+      return {
+        agent:settings.agent,
+        model:settings.model||CLOUD_AGENTS.find(a=>a.id===settings.agent)?.name||'',
+        connected:true,
+        agents:CLOUD_AGENTS.map(a=>a.id===settings.agent
+          ?{...a,installed:true,logged_in:a.id!=='copilot',verified:a.id==='copilot'}
+          :{...a,installed:false,logged_in:false})
+      };
+    }
+    return null;
+  }
   function cover(){
     for(const node of $$('.exam-shell > :not(.desktop-status),#drawer-root,#selection-tools,.pane-resize-handle'))node.inert=!!active;
     if(active)document.title=tabs[active][1]+' / 设置 · AI 学';
@@ -12,7 +69,6 @@
   function allowLeave(){
     if(!active)return true;
     if(aiBusy||modal.dataset.working){toast('请等当前操作完成。');return false;}
-    if(active==='templates'&&!root.StudyTemplates.allowLeave())return false;
     return true;
   }
   function hide(force=false){
@@ -65,6 +121,11 @@
     };
   }
   function showAccount(){
+    if(typeof accountAI!=='undefined'&&accountAI){
+      accountAI=sanitizeCloudAI(accountAI);
+      writeCachedAI(accountAI);
+      root.StudyDesktop?.updateStatus?.();
+    }
     const content=$('#settings-content');
     if(!content||active!=='ai')return;
     content.innerHTML=`<div class="account-settings-content">${accountAIHome()}</div>`;
@@ -86,13 +147,14 @@
     if(!active)previous={title:document.title,trigger:document.activeElement,restore:options.restore};
     active=tab;
     const n=++revision;
+    const cachedAI=tab==='ai'&&!options.refresh?rememberedAI():null;
     page().hidden=false;
     page().innerHTML=`<header class="settings-top"><button class="quiet-action" data-preference="back">${icon('chevron-left')}返回</button>
       <span aria-hidden="true">/</span><h1>设置</h1></header>
       <div class="settings-layout"><nav class="section-nav" aria-label="设置分类">
         ${Object.entries(tabs).map(([key,[glyph,label]])=>`<button data-preference="${key}" ${tab===key?'aria-current="page"':''}>${icon(glyph)}${label}</button>`).join('')}
       </nav><main id="settings-content" class="settings-content" aria-label="${tabs[tab][1]}">
-        <p class="settings-loading" role="status">${tab==='ai'?'正在检测本机 AI 服务…':'正在读取设置…'}</p>
+        ${cachedAI?'':`<p class="settings-loading" role="status">${tab==='ai'?'正在检测云端 AI 服务…':'正在读取设置…'}</p>`}
       </main></div>`;
     cover();icons();
     $('.settings-layout [aria-current=page]')?.focus({preventScroll:true});
@@ -101,13 +163,14 @@
       if(tab==='school'){
         content.innerHTML='<section id="school-settings"></section>';
         await root.StudySchool.settings(!!options.check);
-      }else if(tab==='templates'){
-        content.innerHTML='<section id="template-desktop"><p class="settings-loading">正在读取模板…</p></section>';
-        await root.StudyTemplates.open(options.mode||'prompts');
+      }else if(cachedAI){
+        accountAI=cachedAI;
+        showAccount();
       }else{
-        const data=await api('/api/ai');
+        const data=sanitizeCloudAI(await api('/api/ai'));
         if(n!==revision)return;
         accountAI=data;
+        writeCachedAI(data);
         root.StudyDesktop.updateStatus();
         showAccount();
       }

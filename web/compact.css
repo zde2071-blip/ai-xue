@@ -14,7 +14,9 @@
   .exam-month-grid .month-cell{padding-inline:5px}
   .exam-month-grid .day-exam{font-size:12px;padding-inline:2px}
   .day-exams .exam-meter{gap:5px}
-  .calendar-canvas,.calendar-bar{padding-inline:18px}
+  .calendar-bar{padding-inline:16px}
+  .calendar-pane{padding-inline:14px}
+  .exam-sidebar{width:264px}
   .lesson-focus{padding:32px 28px 45px}
   .lesson-focus footer{flex-wrap:wrap}
   .desk-tools .desk-actions{gap:2px}
@@ -35,7 +37,10 @@
   .desk-body.drawer-open:after{content:"";inset:0;position:absolute;background:#0002;z-index:16}
   .paper-tree #sheet-picker{max-width:calc(100% - 22px)}
   .calendar-year-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:205px}
-  .calendar-canvas>header{gap:6px;min-height:56px}
+  .calendar-split{flex-direction:column;overflow-y:auto}
+  .calendar-pane{flex:none;min-height:360px}
+  .exam-sidebar{width:100%;flex:none;border-left:0;border-top:1px solid var(--line)}
+  .exam-sidebar-body{overflow:visible}
   .calendar-canvas .time-board.is-week{overflow-x:auto}
   .time-board.is-week>*{min-width:720px}
   .desk-tools{min-height:43px;padding:3px 9px;gap:5px}
@@ -70,13 +75,13 @@
 }
 @media(max-width:680px){
   :root{--page-edge:18px;--ui-gutter:14px;--bar:48px}
-  .calendar-bar{padding-inline:16px 10px}
-  .calendar-bar h1{font-size:16px}
-  .calendar-bar .desk-actions{gap:1px}
-  .calendar-bar .quiet-action{padding-inline:5px}
-  .calendar-canvas{padding-inline:15px;min-width:0;max-width:100%}
-  .calendar-canvas>header h2{font-size:15px;letter-spacing:0}
-  .calendar-canvas>header{min-height:65px}
+  .calendar-bar{padding-inline:14px 10px;gap:8px}
+  .calendar-bar h2{font-size:16px}
+  .calendar-heading{gap:6px}
+  .calendar-heading .today-jump{padding:2px 8px;font-size:12px}
+  .calendar-bar .desk-actions{gap:2px}
+  .calendar-bar .quiet-action{padding-inline:6px;font-size:13px}
+  .calendar-pane{padding-inline:14px;min-height:auto;padding-bottom:12px}
   .calendar-period .quiet-action{width:42px}
   .calendar-period .icon-button{width:26px}
   .calendar-segments summary{padding-inline:4px}
@@ -151,7 +156,7 @@
   dialog{width:calc(100vw - 24px);border-radius:13px}
 }
 @media(max-width:440px){
-  .calendar-canvas>header h2{max-width:45%;text-wrap:balance;font-size:14px}
+  .calendar-bar h2{font-size:14px}
   .calendar-year-grid{grid-template-columns:minmax(0,1fr);grid-auto-rows:260px}
   .desk-tabs{gap:22px}
   .desk-nav .icon-button{width:31px}

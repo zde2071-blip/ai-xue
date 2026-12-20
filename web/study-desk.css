@@ -4,7 +4,7 @@
 .text-preview:has(iframe){height:100%}
 .original-document .text-preview>article,.original-document .text-preview>pre{margin:auto;max-width:850px;padding-block:48px}
 .original-document iframe{display:block;width:100%;height:100%;border:0}
-.desk-directory .icon-button[aria-expanded=true],.desk-directory .has-filter{background:var(--selection);color:var(--ink)}
+.desk-directory .icon-button[aria-expanded=true]{background:var(--selection);color:var(--ink)}
 .directory-search{flex:none;display:flex;align-items:center;gap:8px;margin:4px 3px 10px;padding:0 8px;height:35px;border-radius:7px}
 .directory-search svg{color:#898989;width:15px;height:15px}
 .side-directory .directory-search input[type=search]{flex:1;min-width:0;margin:0;background:none;padding:6px 2px;border:none;box-shadow:none;font-size:13px}
@@ -19,13 +19,6 @@
 .file-order button span{display:grid;place-items:center;width:20px;height:20px;border-radius:5px;color:#777;font-size:11px}
 .file-order button[aria-pressed=true] span{color:#555;background:#eee}
 .file-order button span svg{width:12px;height:12px}
-.directory-filters{overflow-y:auto;max-height:44%;flex:none;border-bottom:1px solid var(--line);padding:0 3px 14px}
-.directory-filters label,.filter-heading{display:flex;align-items:center;font-size:12px;color:var(--sub);gap:10px}
-.filter-heading{margin:15px 0 8px;font-weight:500;justify-content:space-between}
-.filter-heading button{color:var(--muted);font-weight:400}
-.directory-filters label{margin-top:6px}
-.directory-filters label span{width:60px;flex:none}
-.directory-filters select{flex:1;padding:4px 6px;border-radius:6px;background:#fff}
 .tree-scroll{overflow:auto;flex:1;min-height:0;padding:17px 0 28px}
 .tree-folder>summary,.tree-file{display:flex;align-items:center;gap:8px;font-size:13px;min-height:34px;width:100%;border-radius:6px;color:#515151;padding:6px 8px}
 .tree-folder>summary{font-weight:500;color:#393939}
@@ -45,9 +38,14 @@
 .tree-empty{font-size:13px;color:var(--muted);padding:10px}
 .study-library{flex:1;min-width:0;overflow:auto}
 :is([data-study-drop],[data-paper-drop]).is-dragging{outline:1px dashed #999999;outline-offset:-10px;background:#fafafa}
+.note-kind-group{display:inline-flex;align-items:center;gap:4px;margin-right:6px}
 .note-kind{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-right:6px}
+.note-kind-group .note-kind{margin-right:0}
 .note-kind select{width:auto;max-width:15vw;padding:5px 6px;background:#fff;color:var(--sub);border:1px solid var(--line);border-radius:7px;font-size:13px}
 .note-kind select:hover{border-color:#d0d0d0;color:var(--ink)}
+.note-kind-manage{width:28px;min-height:28px;height:28px;color:var(--muted);border-radius:7px;flex:none}
+.note-kind-manage:hover{color:var(--ink)}
+.note-kind-manage svg{width:14px;height:14px}
 .recent-empty{padding:22px 0;font-size:13px;color:var(--muted)}
 .desk-recent{position:relative;display:flex;align-items:center;gap:15px;padding:15px 4px;width:100%;border-bottom:1px solid var(--hair);isolation:isolate}
 .desk-recent:before{content:"";position:absolute;inset:2px -9px;border-radius:8px;z-index:-1}
@@ -152,9 +150,6 @@ button.status-step:hover,.status-step.current{background:#f4f4f4;color:var(--ink
 .review-active .note-metadata{display:none}
 
 /* One lesson and its confirmed progress, within the current exam. */
-.lesson-directory .directory-filters{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:2px 5px 8px;padding:2px 0 10px}
-.lesson-directory .directory-filters select{flex:1 1 calc(50% - 6px);min-width:0;font-size:12px;padding:6px 4px;color:var(--sub)}
-.lesson-directory .directory-filters .icon-button{flex:none}
 .lesson-directory .tree-scroll{padding:1px 0 25px}
 .side-directory .tree-folder>summary{color:var(--sub);font-weight:450;gap:7px;padding:8px 4px}
 .side-directory .tree-folder>summary svg{flex:none;transition:transform .12s;margin:0}
@@ -190,7 +185,24 @@ button.status-step:hover,.status-step.current{background:#f4f4f4;color:var(--ink
 .lesson-focus footer{margin-top:36px;gap:18px}
 .lesson-focus footer .primary{padding:9px 17px;gap:13px}
 .lesson-focus footer .primary svg{width:15px;height:15px}
-.lesson-focus footer .note-kind{order:1}
+.lesson-focus footer .note-kind,.lesson-focus footer .note-kind-group{order:1}
+#modal:has(#template-modal){width:min(860px,94vw)}
+#modal:has(#template-modal .with-ai){width:min(1100px,96vw)}
+#template-modal .template-pages{display:flex;align-items:center;gap:24px;margin:0 0 18px;border-bottom:1px solid var(--line)}
+#template-modal .prompt-toolbar{padding-bottom:16px}
+#template-modal #learning-template-form{padding:16px 20px 8px}
+#template-modal .template-prompt-flow{min-height:220px}
+#template-modal .template-prompt{padding:4px 0}
+#template-modal .template-prompt:focus{border:none!important;box-shadow:none}
+#template-modal .template-prompt-size,#template-modal .template-prompt{line-height:1.85}
+#template-modal .template-stage-switch{border-radius:10px;background:#f4f4f4;padding:3px}
+#template-modal .template-stage-switch button{min-height:28px;border-radius:7px}
+#template-modal .template-save-area{position:sticky;margin-top:10px;bottom:-1px;background:white}
+#template-modal .template-rule-row{padding-block:12px;border-color:var(--hair)}
+#template-modal .template-rule-row select{padding:6px 10px;font-size:13px}
+#template-modal .template-rule-head{border-color:var(--line)}
+#template-modal .template-rule-row:last-child{border:0}
+#template-modal fieldset{margin:0;border:0;padding:0;min-width:0}
 .lesson-scope-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;font-size:13px}
 #lesson-scope .choose-questions{max-height:clamp(150px,40dvh,390px)}
 #lesson-scope .choose-questions small{white-space:normal;max-width:35%;text-align:right}

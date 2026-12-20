@@ -75,22 +75,74 @@
     return start.slice(0,4)+' 年 '+label(start)+' – '+
       (start.slice(0,4)===end.slice(0,4)?'':end.slice(0,4)+' 年 ')+label(end);
   };
+  function calendarHeader(D,today){
+    const mode=D.mode||'four',anchor=D.anchor||today;
+    const actions=!D.data.exams.length
+      ?`<div class="desk-actions first-exam">
+          <button class="quiet-action" data-desk="check">${icon('refresh-cw')}从学校同步</button>
+          <button class="primary" data-desk="add">${icon('plus')}添加考试</button>
+        </div>`
+      :`<div class="desk-actions">
+          <button class="quiet-action" data-desk="check" ${D.data.exams.some(e=>e.reminders?.length)?'data-alert="true"':''}>${icon('refresh-cw')}检查更新</button>
+          <button class="outline-button" data-desk="add">${icon('plus')}添加考试</button>
+        </div>`;
+    return `<header class="desk-bar calendar-bar">
+      <div class="calendar-heading">
+        <h2 aria-live="polite">${titleFor(anchor,mode)}</h2>
+        <button class="quiet-action today-jump" data-desk="today">今天</button>
+      </div>
+      ${actions}
+    </header>`;
+  }
+  function sidebarEntry(exam,today){
+    const [count,days]=counts(exam,today);
+    const detail=[exam.date_end?`${label(exam.date)} – ${label(exam.date_end)}`:shortDay(exam.date),exam.start].filter(Boolean).join('  ');
+    const progressHint=exam.progress?.practice?.mode==='skip'?'已设置无需练习，只统计本次已复习的笔记':'课程复习和练习复盘各占一半';
+    return `<div class="sidebar-exam-item">
+      <button class="sidebar-exam-open" title="${esc(pathLabel(exam))} · ${progressHint}" data-desk="open" data-exam="${esc(exam.id)}">
+        <span class="sidebar-exam-top">
+          <strong class="sidebar-exam-title">${esc(pathLabel(exam))}</strong>
+        </span>
+        <span class="sidebar-exam-meta">
+          <time>${esc(detail)}</time>
+          ${days?badge(days):count?`<span class="days-left">${count}</span>`:''}
+        </span>
+        ${exam.reminders?.length?`<span class="check-label">${icon('bell')}待核对更新</span>`:''}
+        ${meter(exam.progress?.percent??0,'复习完成度')}
+      </button>
+      <button type="button" class="icon-button sidebar-exam-info" data-desk="info" data-exam="${esc(exam.id)}" aria-label="${esc(pathLabel(exam))} 考试详情与调整" title="考试详情与调整">${icon('info')}</button>
+    </div>`;
+  }
+  function sidebar(D,today){
+    const {groups,past}=root.ExamPreparation.agendaGroups(D.data.exams,today);
+    const upcoming=Array.from(groups.values()).flat();
+    const undated=upcoming.filter(e=>!e.date).length;
+    const list=!D.data.exams.length
+      ?`<div class="sidebar-empty"><p>还没有考试安排</p><p class="sidebar-empty-hint">可从学校同步课表与考试，或点击右上角手动添加。</p></div>`
+      :`${upcoming.length
+          ?`<div class="sidebar-exam-list">${upcoming.map(e=>sidebarEntry(e,today)).join('')}</div>`
+          :'<p class="sidebar-empty-hint">近期没有待考科目</p>'}
+        ${past.length?`<details class="past-exams"><summary>${icon('chevron-right')}已结束<span>${past.length}</span></summary><div class="sidebar-exam-list">${past.map(e=>sidebarEntry(e,today)).join('')}</div></details>`:''}`;
+    return `<aside class="exam-sidebar" aria-label="考试列表" data-agenda>
+      <div class="exam-sidebar-head">
+        <h3>考试列表</h3>
+        ${upcoming.length?`<span class="sidebar-count">${upcoming.length} 场${undated?` · ${undated} 待定`:''}</span>`:''}
+        <button type="button" class="icon-button sidebar-help" data-desk="formula" aria-label="复习完成度说明" title="复习完成度说明">${icon('circle-help')}</button>
+      </div>
+      <div class="exam-sidebar-body">${list}</div>
+    </aside>`;
+  }
   function calendar(D,today){
     const mode=D.mode||'four',anchor=D.anchor||today;
-    const step={day:'天',week:'周',four:'周',month:'个月',year:'年'}[mode];
     const body=['month','four'].includes(mode)?monthGrid(D,today):mode==='year'?yearGrid(D,anchor,today):timeline(D,mode,anchor,today);
     return `<section class="calendar-canvas" aria-label="考试日历" data-calendar-mode="${mode}">
-      <header><h2 aria-live="polite">${titleFor(anchor,mode)}</h2>
-        <div class="calendar-period" role="group" aria-label="日期翻页">
-          ${control('period','上一'+step,'chevron-left','data-step="-1"')}
-          <button class="quiet-action today-jump" data-desk="today">今天</button>
-          ${control('period','下一'+step,'chevron-right','data-step="1"')}
-        </div>
-        <details class="calendar-segments desk-menu">
-          <summary aria-label="日历视图">${modes[mode]}${icon('chevron-down')}</summary>
-          <div>${Object.entries(modes).map(([key,name])=>`<button data-desk="calendar-mode" data-mode="${key}" aria-pressed="${mode===key}">${name}${mode===key?icon('check'):''}</button>`).join('')}</div>
-        </details>
-      </header>${body}</section>`;
+      ${calendarHeader(D,today)}
+      ${D.data.warning?`<p class="notice">${esc(D.data.warning)}</p>`:''}
+      <div class="calendar-split">
+        <div class="calendar-pane">${body}</div>
+        ${sidebar(D,today)}
+      </div>
+    </section>`;
   }
   const examAttrs=e=>`data-desk="open" data-exam="${esc(e.id)}"
     aria-label="${esc([pathLabel(e),e.date,e.start].filter(Boolean).join(' '))}" title="${esc([pathLabel(e),e.start,e.location].filter(Boolean).join(' · '))}"`;
@@ -253,7 +305,7 @@
     </button>`;
   }
   function home(D){
-    return `<main class="calendar-home">${D.data.warning?`<p class="notice">${esc(D.data.warning)}</p>`:''}${calendar(D,day())}</main>`;
+    return `<main class="calendar-home">${calendar(D,day())}</main>`;
   }
   function agenda(D){
     const today=day(),{groups,past}=root.ExamPreparation.agendaGroups(D.data.exams,today);
@@ -368,8 +420,8 @@
         // student has already opened the next editor in the same dialog.
         if(modal.open)return;
         modal.removeEventListener('close',returnToDetails);
-        const current=root.StudyDesktop.current();
-        if(!dialog.isConnected&&current?.id===exam.id)details(current,state);
+        const updated=root.StudyDesktop.data.data.exams.find(e=>e.id===exam.id);
+        if(!dialog.isConnected&&updated)details(updated,state);
       });
     });
   }
@@ -436,7 +488,8 @@
     return tips;
   }
   function noticeList(exam){
-    const notices=sources('notice');
+    const code=root.ExamPreparation.code(exam.course);
+    const notices=(root.StudyDesktop.data.data.resources||[]).filter(r=>r.kind==='notice'&&root.ExamPreparation.code(r.course)===code);
     const related=notices.filter(n=>n.exam_id===exam.id);
     const other=notices.filter(n=>n.exam_id!==exam.id);
     const tips=extractTeacherTips(exam,related);
@@ -449,7 +502,7 @@
       <summary><span><strong>${esc(notice.title)}</strong><small>${esc(postedAt(notice.updated))}</small></span>${icon('chevron-down')}</summary>
       ${notice.module?`<div class="notice-meta">${esc(notice.module)}</div>`:''}
       <p>${esc(notice.body||'正文尚未同步，请重新检查更新。')}</p>
-      ${notice.body?`<button class="quiet-action" data-desk="evidence" data-id="${esc(notice.id)}">提取考试要求${icon('arrow-up-right')}</button>`:''}
+      ${notice.body?`<button class="quiet-action" data-desk="evidence" data-exam="${esc(exam.id)}" data-id="${esc(notice.id)}">提取考试要求${icon('arrow-up-right')}</button>`:''}
     </details>`;
     return tipsBlock+related.map(post).join('')+(other.length?`<details class="other-notices" data-item="other">
       <summary>${icon('chevron-right')}本课程其他通知<span>${other.length}</span></summary>
@@ -464,14 +517,14 @@
     const time=exam.start?[exam.start,exam.end].filter(Boolean).join(' – '):exam.end?'结束 '+exam.end:'时间待确认';
     const reminder=exam.reminders?.length?`<div class="reminder-row">
       <span>${icon('bell')}请核对考试安排与通知</span>
-      <button class="quiet-action" data-desk="checked">我已核对</button></div>`:'';
+      <button class="quiet-action" data-desk="checked" data-exam="${esc(exam.id)}">我已核对</button></div>`:'';
     return `<div class="exam-info">
       ${exam.module_title?`<p class="exam-course">${esc(exam.module_title)}</p>`:''}
       <div class="exam-detail-bar">
         <div role="tablist" aria-label="考试详情">${detailTabs.map(([id,name],i)=>
           `<button type="button" id="exam-tab-${id}" role="tab" data-detail-tab="${id}" aria-controls="exam-panel-${id}" aria-selected="${!i}" tabindex="${i?-1:0}"${i?'':' autofocus'}>${name}</button>`).join('')}</div>
-        <button class="quiet-action" data-desk="edit">${icon('pencil')}编辑</button>
-        <button class="quiet-action" data-desk="evidence" aria-label="导入通知或手册" title="导入通知或手册" hidden>${icon('file-input')}导入</button>
+        <button class="quiet-action" data-desk="edit" data-exam="${esc(exam.id)}">${icon('pencil')}编辑</button>
+        <button class="quiet-action" data-desk="evidence" data-exam="${esc(exam.id)}" aria-label="导入通知或手册" title="导入通知或手册" hidden>${icon('file-input')}导入</button>
       </div>
       <section id="exam-panel-schedule" role="tabpanel" aria-labelledby="exam-tab-schedule" tabindex="0">
         <div class="exam-schedule-stack">

@@ -21,8 +21,8 @@
  const settingsCategories=[['calendar','校历'],['timetable','课表'],['courses','课程'],['exam','考试']];
  const categoryForMode=mode=>mode==='calendar'||mode==='exam'||mode==='courses'?mode:'timetable';
  if(typeof module!=='undefined'&&module.exports){module.exports={draftOf,changed,promptMarkup,choicesMarkup,historyFor,navigationMarkup,pageNavigationMarkup,actionMenuMarkup,defaultTypeFor,suggestDefault};return;}
- let installed=false,recognizer=null;
- const editingHere=()=>S.view==='templates'||root.DesktopSettings?.tab()==='templates';
+ let installed=false,recognizer=null,inModal=false;
+ const editingHere=()=>S.view==='templates'||inModal||root.DesktopSettings?.tab()==='templates';
  const V={mode:'calendar',stage:'learning_prompt',owner:null,data:null,selected:'concepts',draft:null,saving:false,loading:false,error:'',notice:'',aiOpen:false,chats:{},undo:null};
  const typeRules={settings:null,draft:null};
  const selected=()=>V.data?.templates.find(row=>row.id===V.selected);
@@ -126,7 +126,11 @@
  }
  function paint(){
   const input=document.activeElement?.closest('[data-template-field]');const field=input?.dataset.templateField,start=input?.selectionStart,end=input?.selectionEnd;
-  if(root.DesktopSettings)root.DesktopSettings.showTemplates();else render();
+  if(inModal){
+   const body=document.getElementById('template-modal');
+   if(body){body.innerHTML=modalBody();icons();}
+  }else if(root.DesktopSettings)root.DesktopSettings.showTemplates();
+  else render();
   if(field){const next=document.querySelector(`[data-template-field="${field}"]`);next?.focus({preventScroll:true});if(Number.isInteger(start))next?.setSelectionRange(start,end);}
  }
  function fail(message){V.error=message;const el=document.getElementById('template-error');if(el){el.hidden=!message;el.textContent=message;}else toast(message);}
@@ -135,14 +139,35 @@
   const notice=document.querySelector('.template-notice');if(notice)notice.hidden=true;
  }
  function stopVoice(){if(recognizer){try{recognizer.stop();}catch{}}}
- function desktopPage(){
+ function modalBody(){
   const rules=V.mode==='rules';
-  return `<h2>讲法与笔记模板</h2>
-    <div class="template-pages" role="group" aria-label="模板设置">
-      <button data-template-action="desktop-prompts" aria-pressed="${!rules}">编辑模板</button>
-      <button data-template-action="desktop-rules" aria-pressed="${rules}">课堂默认讲法</button>
-    </div>
-    ${rules?`<p class="school-help">新课件会按课堂类型选用模板。已开始学习的课件保留原来的选择。</p>${rulesPage()}`:promptPage()}`;
+  return `<div class="template-pages" role="group" aria-label="模板设置">
+    <button type="button" data-template-action="desktop-prompts" aria-pressed="${!rules}">编辑模板</button>
+    <button type="button" data-template-action="desktop-rules" aria-pressed="${rules}">课堂默认讲法</button>
+   </div>
+   ${rules?`<p class="school-help">新课件会按课堂类型选用模板。已开始学习的课件保留原来的选择。</p>${rulesPage()}`:promptPage()}`;
+ }
+ function desktopPage(){
+  return `<h2>讲法与笔记模板</h2>${modalBody()}`;
+ }
+ async function openModal(mode='prompts'){
+  if(working()||S.busy||S.threadBusy||root.StudyDesktop?.data?.pending){toast('请等当前操作完成。');return false;}
+  if(!inModal&&typeof modal!=='undefined'&&modal?.open)return false;
+  const owner=S.user?.id,nextMode=mode==='rules'?'rules':'prompts';
+  V.loading=true;
+  try{
+   const [doc,settings]=await Promise.all([api('/api/templates'),api('/api/learning-settings')]);
+   if(S.user?.id!==owner)return false;
+   if(V.owner!==owner){V.owner=owner;V.selected='concepts';V.chats={};V.aiOpen=false;}
+   V.data=doc;rememberChoices(doc);V.mode=nextMode;resetRules(settings);
+   if(!selected())V.selected=doc.templates[0].id;
+   V.draft=draftOf(selected());V.stage='learning_prompt';V.aiOpen=false;V.error='';V.notice='';V.undo=null;
+  }catch(error){toast(error.message);return false;}
+  finally{V.loading=false;}
+  inModal=true;
+  if(document.getElementById('template-modal')&&typeof modal!=='undefined'&&modal?.open)paint();
+  else modalContent('讲法与笔记模板',`<section id="template-modal" class="template-modal">${modalBody()}</section>`);
+  return true;
  }
  function allowLeave(){
   if(working()||chat().recording){fail('请等待整理完成，或结束口述。');return false;}
@@ -203,7 +228,7 @@
   const base={notePage,header,statusPanel,canLeave};
   notePage=function(){return S.view==='templates'?page():base.notePage();};header=function(){return S.view==='templates'?'':base.header();};statusPanel=function(){return S.view==='templates'?'':base.statusPanel();};
   canLeave=function(){
-   if(root.DesktopSettings&&editingHere())return allowLeave();
+   if((inModal||root.DesktopSettings)&&editingHere())return allowLeave();
    if(S.view==='templates'){
     if(calendarSurface(V.mode)&&!root.StudySchedule.canLeave())return false;
     if(working()||chat().recording){fail('请等待整理完成，或结束口述。');return false;}
@@ -212,6 +237,18 @@
    }
    return base.canLeave();
   };
+  document.addEventListener('click',event=>{
+   if(!inModal||!event.target.closest('[data-action="close-modal"]'))return;
+   if(!allowLeave()){event.preventDefault();event.stopImmediatePropagation();}
+  },true);
+  if(typeof modal!=='undefined'&&modal?.addEventListener){
+   modal.addEventListener('cancel',event=>{if(inModal&&!allowLeave())event.preventDefault();});
+   modal.addEventListener('close',()=>{
+    if(!inModal)return;
+    inModal=false;stopVoice();V.aiOpen=false;
+    root.StudyDesk?.updateKindPicker();
+   });
+  }
   document.addEventListener('click',async event=>{
    const node=event.target.closest('[data-settings-action]');if(!node||working())return;
    event.preventDefault();event.stopImmediatePropagation();
@@ -242,6 +279,18 @@
     else event.target.previousElementSibling.textContent=event.target.value+'\n';
    }
   });
+  document.addEventListener('click',event=>{
+   if(!inModal||!event.target.closest('[data-action="close-modal"]'))return;
+   if(!allowLeave()){event.preventDefault();event.stopImmediatePropagation();}
+  },true);
+  if(typeof modal!=='undefined'&&modal?.addEventListener){
+   modal.addEventListener('cancel',event=>{if(inModal&&!allowLeave())event.preventDefault();});
+   modal.addEventListener('close',()=>{
+    if(!inModal)return;
+    inModal=false;stopVoice();V.aiOpen=false;
+    root.StudyDesk?.updateKindPicker();
+   });
+  }
   document.addEventListener('click',async event=>{
    const button=event.target.closest('[data-template-action]');if(!button)return;
    event.preventDefault();event.stopImmediatePropagation();const action=button.dataset.templateAction;button.closest('.settings-action-menu')?.removeAttribute('open');
@@ -255,7 +304,8 @@
    try{
     if(action==='desktop-prompts'||action==='desktop-rules'){
      if(!allowLeave())return;
-     return await open(action==='desktop-prompts'?'prompts':'rules');
+     const target=action==='desktop-prompts'?'prompts':'rules';
+     return await (inModal?openModal(target):open(target));
     }
     if(action==='manual-edit')document.querySelector('.template-prompt')?.focus();
     else if(action==='edit-ai'){V.aiOpen=true;paint();document.querySelector('[data-template-field="message"]')?.focus();}
@@ -323,7 +373,7 @@
     catch(error){V.error=error.message;}
     finally{V.saving=false;paint();}
     if(!V.error){
-     if(root.StudyDesktop&&S.view==='original'){
+     if(root.StudyDesktop&&['original','materials'].includes(S.view)){
       try{await root.StudyDesktop.studyData();root.StudyDesk.updateKindPicker();}
       catch{toast('默认讲法已保存，重新打开课件后生效。');return;}
      }
@@ -347,5 +397,5 @@
   },true);
   window.addEventListener('beforeunload',event=>{if(editingHere()&&(working()||(calendarSurface(V.mode)&&(root.StudySchedule.dirty()||root.StudySchedule.busy()))||dirty()||rulesDirty()||chat().recording||chat().message.trim()||chat().files.length)){event.preventDefault();event.returnValue='';}});
  }
- root.StudyTemplates={install,open,prepare,allowLeave,desktopPage,defaultTypeFor,options,suggestImport,templateName,actionMenuMarkup};
+ root.StudyTemplates={install,open,openModal,prepare,allowLeave,desktopPage,defaultTypeFor,options,suggestImport,templateName,actionMenuMarkup};
 })(typeof window==='undefined'?{}:window);
