@@ -81,8 +81,13 @@
     const list=rows.filter(r=>r.area===area);
     if(area==='custom')return [...list.filter(r=>r.p),...list.filter(r=>!r.p)];
     const rank={past:0,sample:1,quiz:2};
-    return list.sort((a,b)=>rank[a.type]-rank[b.type]||(parseInt(b.year)||0)-(parseInt(a.year)||0));
+    // A refreshed activity keeps its old storage key even if a teacher
+    // moved it. Use the position in Learning Mall, never the activity title.
+    const position=r=>Number.isInteger(r.link?.order)?r.link.order:Number.MAX_SAFE_INTEGER;
+    return list.sort((a,b)=>rank[a.type]-rank[b.type]||(a.type==='quiz'
+      ?position(a)-position(b):(parseInt(b.year)||0)-(parseInt(a.year)||0)));
   }
+  const quizSection=r=>r.type==='quiz'?(r.link?.section_path?.[0]||r.link?.section?.split(' / ')[0]||''):'';
   function reset(){filter='';}
   function enter(id){
     const rows=entries(),last=saved(),changed=currentExam!==desk.data.examId;
@@ -120,7 +125,7 @@
     const drafts=new Map((R.data.drafts||[]).map(d=>[d.paper_id,d]));
     if(active()&&R.draft)drafts.set(R.draft.paper_id,R.draft);
     const completed=new Set(attempts().map(a=>a.paper_id));
-    const filtered=list.filter(r=>matches([r.name,sitting(r.material||r.link),(r.material||r.link)?.matched_code].join(' '),filter));
+    const filtered=list.filter(r=>matches([r.name,quizSection(r),sitting(r.material||r.link),(r.material||r.link)?.matched_code].join(' '),filter));
     function item(row){
       const {p,name,year,key,link}=row;
       const draft=drafts.get(key),submitted=draft?.has_attempt||completed.has(key);
@@ -137,6 +142,17 @@
     return ['past','sample','quiz'].map(type=>{
       const group=filtered.filter(r=>r.type===type);
       if(!group.length&&(filter||type==='quiz'||type==='sample'&&!desk.sources('material').length))return '';
+      if(type==='quiz'){
+        // Mark consecutive sections in place. Combining repeated headings
+        // into one bucket would change the school's order.
+        let last='';
+        return sectionTitle(type)+group.map(row=>{
+          const section=quizSection(row);
+          const heading=section&&section!==last?`<h4 class="quiz-section" title="${esc(section)}">${esc(section)}</h4>`:'';
+          last=section;
+          return heading+item(row);
+        }).join('');
+      }
       return sectionTitle(type)+(group.map(item).join('')||`<p class="tree-empty">暂无${labels[type]}</p>`);
     }).join('');
   }

@@ -311,6 +311,26 @@ test('ETD follows the iView login card and opens the exact Past Exam Papers tile
   assert.deepEqual(attempted,['login','papers']);
 });
 
+test('an explicit roster skips open communities but a timetable alone cannot hide Learning Mall courses',async()=>{
+  const courses=[{id:2,shortname:'EXT008 open community'},{id:1,shortname:'MAT101 Term 1'}];
+  const root=page([node('Quiz 10',{href:'/mod/quiz/view.php?id=77'}),
+    node('Quiz 2',{href:'/mod/quiz/view.php?id=5'}),node('Quiz 10',{href:'/mod/quiz/view.php?id=77'})],true);
+  for(const roster of [['MAT101'],[]]){
+    const endpoints=new Map([
+      ['/lib/ajax/service.php',{body:JSON.stringify([{data:{courses}}])}],
+      ['/course/view.php?id=1',{body:'root'}],['/course/view.php?id=2',{body:'root'}],
+      ['root',{document:root}],
+    ]);
+    const {run,window,routes}=fixture(readers,page([]),endpoints);
+    window.M={cfg:{sesskey:'local-test-session'}};
+    const result=await untilRead(step=>run(step,{ebridge:{modules:['MAT101'],roster}}),'lm');
+    assert.equal(result.state,'done');
+    assert.deepEqual(result.data.courses.map(c=>c.id),roster.length?['1']:['1','2']);
+    assert.equal(routes.includes('/course/view.php?id=2'),!roster.length);
+    assert.deepEqual(result.data.courses[0].materials.map(r=>r.title),['Quiz 10','Quiz 2']);
+  }
+});
+
 test('Moodle keeps every discovered section item and exposes a nested folder inventory for later download',async()=>{
   const anchor=(title,href)=>node(title,{href});
   const entries=Array.from({length:301},(_,index)=>anchor('Lecture '+(index+1),'/mod/resource/view.php?id='+(100+index)));

@@ -287,9 +287,10 @@ class Exams:
 
     def view(self, today=None):
         import school_etd
-        from school_review import summary
+        from school_review import incomplete, report_view, summary
         from school_discovery import school_id
         doc, rows, etag, warning = self.read()
+        report = report_view(doc)
         resources = [resource_view(r) for r in doc['resources'].values()]
         # Link notices on read so old imports and later edits to the exam list
         # use the same matching rule without changing the stored school data.
@@ -329,10 +330,10 @@ class Exams:
                 'etd_settings': school_etd.view(doc, rows),
                 'etag': etag, 'progress_tag': revision, 'warning': warning + status,
                 'school': school_id(doc.get('school', '')), 'last_check': doc.get('last_check', ''),
-                'school_report': doc.get('school_report'),
-                'school_review': summary(doc),
+                'school_report': report,
+                'school_review': summary(doc, rows, report),
                 'preferred_school': school_id(doc.get('preferred_school','')), 'school_name': doc.get('school_name',''),
-                'check_partial': bool(doc.get('check_partial'))}
+                'check_partial': incomplete(report) if report and doc.get('school_stage') else bool(doc.get('check_partial'))}
 
     def show_resits(self):
         # The desktop service can restart on a different port. Keep this local

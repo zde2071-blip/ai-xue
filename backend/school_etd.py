@@ -114,13 +114,14 @@ def retry_codes(doc, records):
 
 def _retry(app, store, doc, records, etag, data):
     from school_intake import _analysis_status, _keep_history
+    from school_review import report_view
     from school_sync import queue_retry
     stage = doc.get('school_stage', {})
     if not stage or stage.get('cancelled') or stage['id'] != data.get('stage'):
         raise Problem('本次同步已更新，请重新核对。', 409)
     report = doc['school_report']
     if data['action'] == 'retry-downloads':
-        errors = report.get('downloads', {}).get('errors', [])
+        errors = report_view(doc).get('downloads', {}).get('errors', [])
         ids = {r['id'] for r in errors if r.get('id')}
         # Older receipts contain only a title and course. Restrict these to
         # the same failed course activity, not every file in the library.

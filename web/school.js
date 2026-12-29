@@ -292,7 +292,7 @@
     const state=supported?(desktop?status().replace(/^西浦 · /,''):'请在桌面端同步'):'手动导入';
     const consent=firstSync()&&aiReady();
     const report=desk.data.data.school_report;
-    const review=pending()?.pending||syncResult&&!syncResult.error&&preview&&!preview.confirmed;
+    const review=pending()?.pending||syncResult&&!syncResult.error&&preview?.changes.length&&!preview.confirmed;
     const syncLabel=review?'核对更新':!aiReady()?'连接 AI':consent?'同意并同步':'从学校同步';
     settingsBody(`<div class="school-connection">
       <div class="preference-title"><h2>学校连接</h2>
@@ -374,11 +374,11 @@
     }
     if(occupied())return;
     if(syncResult?.error&&!check)return failure(syncResult.error);
-    if(preview&&syncResult&&(!check||!preview.confirmed)){
+    if(preview&&syncResult&&(!check||preview.changes.length&&!preview.confirmed)){
       if(preview.stage&&preview.etag!==desk.data.data.etag&&pending())return resume(true);
       return reviewUI.draw(preview);
     }
-    if(pending()?.pending||(!check&&pending()?.retry))return resume();
+    if(pending()?.pending||(!check&&pending()))return resume();
     if(check&&!bridge.available())return browserHelp();
     if(check&&!aiReady())return setupAI();
     if(!check||!selection()||selection()!==xjtlu)return root.DesktopSettings.open('school',{check});
@@ -857,7 +857,7 @@
   const paperTools=root.SchoolPapers?.create({desk,dialog,display,local,siteIssue,agreement,searchCourse,refreshMaterials,
     readProgramme,canReadProgramme:()=>selection()===xjtlu&&bridge.available()&&!sample(),
     revision:()=>revision,live,available:()=>bridge.available()&&!sample(),
-    busy:()=>!!(syncView||bridge.busy()||pending()?.pending||syncResult&&!syncResult.error&&preview&&!preview.confirmed)});
+    busy:()=>!!(syncView||bridge.busy()||pending()?.pending||syncResult&&!syncResult.error&&preview?.changes.length&&!preview.confirmed)});
   async function resource(id,download=false){
     if(sample()){toast('示例题录不连接学校，试试题库里的本地练习。');return;}
     const row=desk.data.data.resources.find(r=>r.id===id);

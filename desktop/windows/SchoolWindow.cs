@@ -334,9 +334,14 @@ namespace AiXue {
             busy=true;
             try {
                 object modules=null;
-                if (snapshot.TryGetValue("ebridge",out var raw) && raw is Dictionary<string,object> table)
+                var roster=new string[0];
+                if (snapshot.TryGetValue("ebridge",out var raw) && raw is Dictionary<string,object> table) {
                     table.TryGetValue("modules",out modules);
-                var ebridge=new { modules };
+                    if (Step=="lm" && table.TryGetValue("enrollments",out var rows) && rows is System.Collections.IEnumerable values)
+                        roster=values.OfType<Dictionary<string,object>>().Where(r=>r.ContainsKey("course"))
+                            .Select(r=>r["course"] as string).Where(c=>!String.IsNullOrEmpty(c)).ToArray();
+                }
+                var ebridge=new { modules, roster };
                 var input = new { ebridge, origin=Origins[index], request=Job.request, step=Step,
                                   programme=Job.type=="programme", programmeChoice=Job.programmeChoice,
                                   courses=Job.courses, url=Job.url, redirects=redirects,

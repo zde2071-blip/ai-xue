@@ -1,6 +1,7 @@
 """Evidence-based document classification. No dates are converted to teaching weeks."""
 import re
 from pathlib import Path
+from unicodedata import normalize
 
 KINDS={'originals','notes','exercises'}
 ROLES={'material','timetable','syllabus'}
@@ -12,6 +13,36 @@ def school_document(name):
 
 def school_media(name):
     return bool(re.search(r'\.(?:mp4|mov|m4v|webm|avi|mkv|mp3|wav|ogg|m4a|flac|wmv)(?:$|[?#])', name, re.I))
+
+
+_WELCOME = re.compile(r'^(?:welcome(?![a-z])|欢迎|课程介绍|课程信息|基本信息)', re.I)
+_WEEK_HEADING = re.compile(r'^(?:(?:weeks?|wk|w)\s*[-_: #]*(\d{1,2})(?!\d)|第?\s*(\d{1,2}|[零一])\s*周)', re.I)
+
+
+def _heading(value):
+    return re.sub(r'^(?:select section\s+)?[\s·•-]*', '', normalize('NFKC', value).strip(), flags=re.I)
+
+
+def section_week(path):
+    """Only section labels establish the start. A file named Week 1 is not a section."""
+    for label in path:
+        match = _WEEK_HEADING.match(_heading(label))
+        if match:
+            value = match[1] or match[2]
+            return int(value) if value.isdecimal() else int(value == '一')
+    return None
+
+
+def lesson_path(row):
+    """None marks a Welcome folder, [] is an activity without a directory."""
+    path = row.get('section_path') or [s.strip() for s in (row.get('section') or '').split(' / ') if s.strip()]
+    # Some older imports stored Welcome as a parent of the actual week.
+    # Keep the real week, but never show the administrative heading.
+    for i, label in enumerate(path):
+        if _WELCOME.match(_heading(label)):
+            return next((list(path[j:]) for j in range(i+1, len(path))
+                         if section_week([path[j]]) is not None), None)
+    return list(path)
 
 
 _CLASS_PATTERNS = (

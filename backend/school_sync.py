@@ -4,7 +4,7 @@ from datetime import datetime
 import json
 import re
 import exam_evidence
-from material_metadata import school_document, school_media
+from material_metadata import lesson_path, school_document, school_media
 from original_inputs import SCHOOL_MAX_BYTES
 
 from calendar_store import course_identity, course_label
@@ -289,6 +289,8 @@ def parse_lm(payload, coverage=None, course_ids=None, *, original_tree=False):
                 section = text(item.get('section', ''), 1200)
                 # A bilingual Moodle heading may itself contain " / ".
                 path = [text(s, 120) for s in coverage.rows(item.get('section_path', []), 32)]
+                if not section and path and all(path):
+                    section = text(' / '.join(path), 1200)
                 context = {'section_path': path} if path and all(path) and ' / '.join(path) == section else {}
                 if fullname:
                     context['module_name'] = fullname
@@ -456,6 +458,10 @@ def download_queue(app, entries):
         paper = entry['kind'] == 'paper'
         if entry['kind'] != 'material' and not paper:
             continue
+        # Handbooks have a dedicated evidence reader. The Welcome area is
+        # not a lesson download, including retries of older school imports.
+        if not paper and lesson_path(entry) is None:
+            continue
         if paper and entry['access'] == 'catalog':
             entry['download'] = 'catalog'
             continue
@@ -597,7 +603,8 @@ def download_report(app, data):
             doc.pop('etd_run')
         else:
             if retry:
-                previous = doc['school_report']['downloads']
+                from school_review import report_view
+                previous = report_view(doc)['downloads']
                 failed.extend(r for r in previous.get('errors', []) if r.get('id') not in retry)
                 counts = {k: previous.get(k, 0) + v for k, v in counts.items()}
                 counts['failed'] = len(failed)

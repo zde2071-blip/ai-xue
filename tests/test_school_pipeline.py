@@ -104,6 +104,65 @@ class Pipeline(unittest.TestCase):
         self.assertFalse(self.store.read()[1])
         self.ask.assert_not_called()
 
+    def test_only_mall_listed_community_is_not_a_course_decision(self):
+        raw = packet()
+        raw['lm']['courses'].append({'id': 7, 'shortname': 'EXT008 Open course',
+            'materials': [{'id': 38, 'kind': 'quiz', 'title': 'Not part of the degree'}]})
+        matches = self.post('matches', snapshot=raw)
+        self.assertEqual(matches['choices'], [])
+        self.assertEqual([c['code'] for c in matches['available']], ['MAT101'])
+        result = self.stage(raw)
+        self.assertEqual(result['pending'], [])
+        self.assertNotIn('EXT008', str(self.store.read()[0]))
+        # A missing roster is different from a known non-enrollment.
+        raw['ebridge'].pop('enrollments')
+        choices = self.post('matches', snapshot=raw)['choices']
+        self.assertEqual({c['course'] for c in choices}, {'MAT101','EXT008'})
+        self.ask.assert_not_called()
+
+    def test_study_starts_at_a_real_week_and_keeps_later_labs_and_quizzes(self):
+        raw = packet()
+        course = raw['lm']['courses'][0]
+        course['materials'] = [
+            {'id': 81, 'kind': 'folder', 'title': 'Important links', 'section': 'Welcome!'},
+            {'id': 82, 'kind': 'quiz', 'title': 'Try it first', 'section': 'Welcome!'},
+            {'id': 83, 'kind': 'resource', 'title': 'Week 1 task sheet', 'section': 'Assessments'},
+            {'id': 84, 'kind': 'resource', 'title': 'Lecture 0', 'section': 'Week 0 : Logistics'},
+            {'id': 85, 'kind': 'resource', 'title': 'Zebra', 'section': 'Week 1 / Lecture'},
+            {'id': 86, 'kind': 'resource', 'title': 'Alpha', 'section': 'Lab 1'},
+            {'id': 87, 'kind': 'resource', 'title': 'Updates', 'section_path': ['Welcome to MAT101!', 'General']},
+        ]
+        stage = self.stage(raw)
+        downloads = [r['title'] for r in stage['downloads']]
+        self.assertNotIn('Important links', downloads)
+        self.assertNotIn('Updates', downloads)
+        self.assertIn('Lecture 0', downloads)
+        doc = self.store.read()[0]
+        self.assertEqual(next(r['title'] for r in doc['resources'].values() if r['kind']=='quiz'), 'Try it first')
+        from exam_progress import catalog, project
+        def view(resources):
+            return project({'course': 'MAT101'}, catalog(vars(app), resources), {})
+        for exclude, expected in [((), ['Lecture 0','Zebra','Alpha']), (('Lecture 0',), ['Zebra','Alpha'])]:
+            materials = [r for r in doc['resources'].values() if r['title'] not in exclude]
+            result = view(list(reversed(materials)))
+            self.assertEqual([r['title'] for r in result['lessons']], expected)
+            self.assertEqual(result['knowledge']['total'], len(expected))
+        self.ask.assert_not_called()
+
+    def test_older_downloads_and_unlettered_topic_courses_skip_only_welcome(self):
+        from exam_progress import catalog, project
+        labels = ['Select section Welcome! Collapse Expand Welcome! Collapse all Expand all',
+                  'Topic 3', 'Topic 1', 'Welcome to the module!', 'Revision']
+        materials = [dict(id=str(i), course='MAT101', kind='material', original_tree=True, order=i,
+                          title='Document '+str(i), activity='resource', section=label)
+                     for i, label in enumerate(labels)]
+        local = [dict(id='local-'+r['id'],filename='saved.pdf',course='MAT101',kind='originals',
+                      school_source={'id':r['id'],'origin':'learning_mall'}) for r in materials]
+        host = {'course_records':lambda:[], 'library_items':lambda _:local}
+        result = project({'course':'MAT101'}, catalog(host,materials), {})
+        self.assertEqual([r['section'] for r in result['lessons']], ['Topic 3','Topic 1','Revision'])
+        self.assertTrue(all(not r['remote'] for r in result['lessons']))
+
     def test_preview_confirm_repeat_and_protected_manual_values(self):
         review = self.proposals()
         self.assertEqual(len(self.store.read()[1]), 0)
@@ -356,7 +415,7 @@ class Pipeline(unittest.TestCase):
         lessons = exam['progress']['lessons']
         self.assertEqual([r['source'] for r in lessons], ids)
         self.assertEqual([r['directory'] for r in lessons],
-            [['Welcome', 'Week 0', 'Creative Reading', last] for last in ('Lab', 'Tutorial')])
+            [['Week 0', 'Creative Reading', last] for last in ('Lab', 'Tutorial')])
         self.assertTrue(all(r['title'] == 'Problem.pdf' and not r['type'] for r in lessons))
         rounds = Rounds(vars(app))
         paper, = rounds.view(exam['id'])['materials']

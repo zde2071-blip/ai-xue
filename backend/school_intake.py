@@ -105,6 +105,11 @@ def candidates(snapshot):
                 raise Problem('课程结构错误。')
             label = text(row.get('shortname'))
             item = {'id': number(row.get('id')), 'name': label, 'code': code(label, shortname=True)}
+            # Learning Mall also lists optional reading and open communities.
+            # They are not enrollment decisions. Keep the explicit picker when
+            # the roster is unavailable or e-Bridge itself supplies evidence.
+            if roster and item['code'] not in roster and item['code'] not in current:
+                continue
             available.append(item)
             by_course[item['code']].append(item)
     matched, choices = {}, []
@@ -234,10 +239,8 @@ def _analysis_status(doc):
     report = doc['school_report']
     report['awaiting_ai'] = [r['course'] for r in report['courses']
                              if r['has_sources'] and not (r['ready'] or r.get('analyzed'))]
-    doc['check_partial'] = bool(report['awaiting_ai'] or report['issues'] or report['pending']
-                                or report.get('downloads', {}).get('failed')
-                                or any(report[k]['partial'] for k in ('ebridge', 'lm', 'etd'))
-                                or any(r.get('warnings') for r in report['courses']))
+    from school_review import incomplete, report_view
+    doc['check_partial'] = incomplete(report_view(doc))
 
 
 def stage(app, data):
@@ -248,7 +251,8 @@ def stage(app, data):
     bridge_read, lm_read, etd_read = ReadCoverage(), ReadCoverage(), ReadCoverage()
     bridge = raw.get('ebridge', {})
     bridge_read.partial = not bridge or bool(bridge.get('partial'))
-    _, terms, guides = bridge_extras(bridge, bridge_read)
+    bridge_courses, terms, guides = bridge_extras(bridge, bridge_read)
+    bridge_courses.update(row['course'] for row in guides)
     table = _course_table(bridge, bridge_read)
     calendar = _calendar(bridge, bridge_read)
     lm, complete = parse_lm({'courses': lm_rows, 'partial': raw.get('lm', {}).get('partial', False)}, lm_read, original_tree=True)
@@ -279,6 +283,7 @@ def stage(app, data):
         if terms:
             doc['enrollments'] = terms
         session = {'id': uid(), 'courses': {}, 'pending': pending, 'calendar': calendar, 'timetable': table}
+        session['bridge_courses'] = sorted(bridge_courses.intersection(pending))
         session['paper_ids'] = [k for k, r in entries.items() if r['kind'] == 'paper']
         session['original_tables'] = [_course_table(t, bridge_read)
             for t in bridge_read.rows(bridge.get('original_tables', []), 40) if isinstance(t, dict)]

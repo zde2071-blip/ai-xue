@@ -111,7 +111,7 @@
     const sync=empty
       ?`<button class="quiet-action" data-desk="check" ${checking?'aria-busy="true"':''}>${icon('refresh-cw')}从学校同步</button>`
       :`<button type="button" class="resit-filter" data-desk="resits" role="switch" aria-checked="${!!D.data.show_resits}">显示补考<i aria-hidden="true"></i></button>
-        <button class="icon-button" data-desk="check" aria-label="检查更新" title="${checking?'正在检查更新，点击查看进度':'检查更新'}" ${checking?'aria-busy="true"':''} ${rows.some(e=>e.reminders?.length)?'data-alert="true"':''}>${icon('refresh-cw')}</button>`;
+        <button class="icon-button" data-desk="check" aria-label="检查更新" title="${checking?'正在检查更新，点击查看进度':'检查更新'}" ${checking?'aria-busy="true"':''} ${D.data.school_review?.pending?'data-alert="true"':''}>${icon('refresh-cw')}</button>`;
     return `<header class="desk-bar calendar-bar">
       <div class="calendar-heading">
         <h2 aria-live="polite"${compact?` aria-label="${caption}"`:''}>${compact?short:caption}</h2>
@@ -136,7 +136,6 @@
           <time>${esc(detail)}</time>
           ${days?badge(days):exam.date&&count?`<span class="days-left">${count}</span>`:''}
         </span>
-        ${exam.reminders?.length?`<span class="check-label">${icon('bell')}待核对更新</span>`:''}
         ${meter(exam.progress?.percent??0,'复习完成度')}
       </button>
       <button type="button" class="icon-button sidebar-exam-info" data-desk="info" data-exam="${esc(exam.id)}"${slotAttr(exam)} aria-label="${esc(entryName(exam))} 考试详情与调整" title="考试详情与调整">${icon('info')}</button>
@@ -331,8 +330,7 @@
     const progressHint=exam.progress?.practice?.mode==='skip'?'已设置无需练习，只统计本次已复习的笔记':'课程复习和练习复盘各占一半';
     return `<button class="countdown-entry" title="${esc(entryName(exam))} · ${progressHint}" data-desk="open" data-exam="${esc(exam.id)}"${slotAttr(exam)}>
       <span class="subject-marker" aria-hidden="true"></span>
-      <span class="countdown-main"><strong>${esc(entryName(exam))}</strong><time>${esc(detail)}</time>
-      ${exam.reminders?.length?`<span class="check-label">${icon('bell')}待核对更新</span>`:''}</span>
+      <span class="countdown-main"><strong>${esc(entryName(exam))}</strong><time>${esc(detail)}</time></span>
       ${days?badge(days):count?`<span class="days-left">${count}</span>`:''}
       ${meter(exam.progress?.percent??0,'复习完成度')}
     </button>`;

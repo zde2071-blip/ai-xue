@@ -324,10 +324,12 @@ final class SchoolWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
             checkSession(step)
             return
         }
-        let modules = (snapshot["ebridge"] as? [String:Any])?["modules"] as? [String] ?? []
+        let bridge = snapshot["ebridge"] as? [String:Any]
+        let modules = bridge?["modules"] as? [String] ?? []
+        let roster = (bridge?["enrollments"] as? [[String:Any]] ?? []).compactMap { $0["course"] as? String }
         var job: [String:Any] = ["origin":origin,"step":kind,"request":command.request,
                                  "authenticationHosts":Sites.authenticationHosts,"courses":command.courses,
-                                 "ebridge":["modules":modules],"url":command.destination,
+                                 "ebridge":["modules":modules, "roster":kind == "lm" ? roster : []],"url":command.destination,
                                  "offset":command.offset ?? 0,"paperTitle":command.paperTitle ?? "","only":command.only ?? []]
         if command.type == "programme" {
             job["programme"] = true

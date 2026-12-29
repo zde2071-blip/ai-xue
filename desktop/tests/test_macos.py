@@ -215,6 +215,7 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/lm-only-lookup':
             return self.reply(b'', 'text/plain', 204)
         if path=='/course/view.php' and query.get('id')==['2']:
+            self.server.routes.append('/unlisted-course')
             html='<div id="region-main">Course without a scheduled final</div>'
         if 'hidden' in query:
             return self.reply(b'Wrong sign-in link', 'text/plain', 400)
@@ -306,7 +307,9 @@ def run():
             for state in ('timeout', 'closed', 'network', 'preview', 'settings'):
                 name = f'school-{state}.png'
                 shutil.copyfile(temp/name, output/name)
-        assert all(set(s.routes) <= set(s.pages) | {'/lib/ajax/service.php','/lm-only-lookup'} for s in servers)
+        for s in servers:
+            unexpected = set(s.routes) - set(s.pages) - {'/lib/ajax/service.php','/lm-only-lookup'}
+            assert not unexpected, unexpected
         assert servers[0].routes.count('/university-login') >= 2
         assert '/never-submit' not in servers[0].routes
         assert servers[0].routes.count('/urd/sits.urd/run/SIW_FILE_LOAD.start_url') >= 2
@@ -314,7 +317,7 @@ def run():
         assert servers[1].routes.count('/auth/saml2/login.php') >= 1
         assert servers[1].routes.count('/lib/ajax/service.php') >= 2
         assert servers[1].routes.count('/mod/forum/discuss.php') >= 4
-        # BIO102 was deferred in the picker. It must not be queried on ETD.
+        # BIO102 was outside the roster. It must not be queried on ETD.
         assert set(servers[2].routes) == set(servers[2].pages), servers[2].routes
         assert all(servers[2].routes.count(p)==1 for p in servers[2].pages if p.endswith('.pdf'))
         vault = temp/'知识库'

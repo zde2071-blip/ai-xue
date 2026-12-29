@@ -10,20 +10,66 @@ from unicodedata import normalize
 
 from exam_identity import aliases, attempt, notice_ids, title_identity
 from exam_store import LIMITS
+from material_metadata import lesson_path
 from school_sync import signature
 
 
-def summary(doc):
-    """A pointer only. Opening the bottom bar replays the versioned stage
-    without signing in, querying the AI, or writing to the exam store."""
-    stage, report = doc.get('school_stage') or {}, doc.get('school_report') or {}
+def report_view(doc):
+    """Apply today's directory rules to a previous run without editing its originals."""
+    report = doc.get('school_report')
+    if not report or not doc.get('school_stage'):
+        return report
+    bridge = report.get('ebridge') or {}
+    roster = {r['course'] for r in (bridge.get('enrollments') or []) if r.get('course')}
+    if roster and report.get('pending'):
+        from school_intake import _for_course
+        stage = doc.get('school_stage', {})
+        table = stage.get('timetable') or {'headers': [], 'rows': []}
+        active = roster.union(stage.get('bridge_courses', []))
+        pending = [c for c in report['pending'] if c in active or any(_for_course(table, c))]
+        report = {**report, 'pending': pending, 'unmatched': len(pending)}
+    downloads = report.get('downloads') or {}
+    errors = downloads.get('errors') or []
+    if not errors:
+        return report
+    resources = doc.get('resources', {})
+    # Older errors have no ID. Never suppress an ambiguous title shared
+    # with a real lesson or paper.
+    legacy = {}
+    for row in resources.values():
+        if row.get('kind') in ('material', 'paper') and row.get('download') in ('pending', 'failed'):
+            legacy.setdefault((row['course'], row['title']), []).append(row)
+
+    def welcome(error):
+        rows = ([resources.get(error['id'], {})] if error.get('id') else
+                legacy.get((error.get('course'), error.get('title'))))
+        return rows and all(r.get('kind') == 'material' and lesson_path(r) is None for r in rows)
+
+    kept = [error for error in errors if not welcome(error)]
+    count = max(len(kept), downloads.get('failed', len(errors)) - len(errors) + len(kept))
+    return {**report, 'downloads': {**downloads, 'errors': kept, 'failed': count}}
+
+
+def incomplete(report):
+    return bool(report.get('cancelled') or report.get('awaiting_ai') or report.get('issues') or report.get('pending')
+                or (report.get('downloads') or {}).get('failed')
+                or any((report.get(k) or {}).get('partial') for k in ('ebridge', 'lm', 'etd'))
+                or any(r.get('warnings') for r in report.get('courses', [])))
+
+
+def summary(doc, records, report):
+    """A failed transfer or a routine reminder is not an exam change."""
+    from school_assessments import proposals
+    stage = doc.get('school_stage') or {}
+    report = report or {}
     if not stage.get('id') or stage.get('cancelled') or not stage.get('courses'):
         return None
-    retry = bool(report.get('awaiting_ai') or report.get('downloads', {}).get('failed')
-                 or report.get('etd', {}).get('partial'))
+    retry = bool(report.get('awaiting_ai') or (report.get('downloads') or {}).get('failed')
+                 or (report.get('etd') or {}).get('partial'))
     if stage.get('confirmed') and not retry:
         return None
-    return {'stage': stage['id'], 'pending': not stage.get('confirmed'), 'retry': retry}
+    pending = not stage.get('confirmed') and bool(proposals(doc, records)[0])
+    return {'stage': stage['id'], 'pending': pending, 'retry': retry}
 
 
 def _text(value):

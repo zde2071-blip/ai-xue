@@ -35,6 +35,8 @@
 .view-papers>main{grid-area:1/2/-1/3;min-height:0;min-width:0}
 .paper-tree-list h3{font-size:12px;color:var(--muted);font-weight:500;padding:15px 10px 5px}
 .paper-tree-list h3:first-child{padding-top:7px}
+.paper-tree-list .quiz-section{flex:none;margin:10px 10px 2px;color:var(--muted);font-size:12px;font-weight:500;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.paper-tree-list h3+.quiz-section{margin-top:2px}
 .paper-tree-list{overscroll-behavior:contain}
 .paper-tree-list>button>span:first-of-type{min-width:0}
 .paper-blank{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:15px;overflow:auto;font-size:14px;color:var(--muted)}

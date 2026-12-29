@@ -1,5 +1,6 @@
 """School review decisions, including retries against stored originals."""
 from pathlib import Path
+from datetime import date
 import base64
 import io
 import tempfile
@@ -133,6 +134,7 @@ class ReviewRound(unittest.TestCase):
 
     def test_only_incomplete_courses_can_be_retried_after_confirmation(self):
         self.stage()
+        self.assertFalse(self.store.view()['school_review']['pending'])
         view = self.post('preview', **self.state())
         self.assertEqual(view['school_report']['awaiting_ai'], ['MAT101'])
         result = self.post('merge', **view, selected=[])
@@ -148,6 +150,51 @@ class ReviewRound(unittest.TestCase):
         view = self.post('preview', **self.state())
         self.assertTrue(view['changes'])
         self.assertFalse(view['school_report']['awaiting_ai'])
+
+    def test_expired_paper_session_cannot_keep_verified_exam_in_the_update_queue(self):
+        raw = packet()
+        raw['etd'].update(catalog='/SearchDetail/exams', partial=True, lookups={'MAT099':'done', 'MAT101':'session'})
+        self.stage(raw)
+        self.post('ai-analyze', course='MAT101', **self.state())
+        review = self.post('preview', **self.state())
+        self.assertTrue(self.store.view()['school_review']['pending'])
+        selection = [r['options'][0]['id'] if r.get('options') else r['id'] for r in review['changes']]
+        today = date(2027, 1, 9)
+        with patch('school_assessments.date') as clock:
+            clock.today.return_value = today
+            self.post('merge', **review, selected=selection)
+        view = self.store.view(today)
+        final = next(r for r in view['exams'] if r.get('assessment_key') == 'final')
+        self.assertEqual(final['reminders'], [])
+        self.assertTrue(view['check_partial'])
+        self.assertTrue(view['school_review']['retry'])
+        self.assertFalse(view['school_review']['pending'])
+        self.stage(raw)
+        self.assertFalse(self.post('preview', **self.state())['changes'])
+        self.assertFalse(self.store.view(today)['school_review']['pending'])
+
+    def test_legacy_report_skips_only_unlisted_course_and_unambiguous_welcome_downloads(self):
+        from copy import deepcopy
+        from school_review import report_view
+        def entry(key, section, title):
+            return {'id': key, 'kind': 'material', 'course': 'MAT101', 'title': title,
+                    'section': section, 'download': 'failed'}
+        resources = {'a': entry('a', 'Welcome!', 'Links'), 'b': entry('b', 'Welcome!', 'Notes'),
+                     'c': entry('c', 'Week 1', 'Notes'), 'd': entry('d', 'Week 2', 'Slides')}
+        errors = [{'course':'MAT101','title':title} for title in ('Links','Notes','Slides')]
+        errors.append({'course':'MAT101','title':'Notes','id':'b'})
+        doc = {'resources':resources, 'school_stage':{'id':'stage', 'bridge_courses':['CHE101']},
+               'school_report':{'ebridge':{'enrollments':[{'course':'MAT101'}]},
+                   'pending':['MAT101','EXT008','CHE101'], 'unmatched':3,
+                   'downloads':{'errors':errors,'failed':4, 'saved':20}}}
+        original = deepcopy(doc)
+        report = report_view(doc)
+        self.assertEqual(report['pending'], ['MAT101','CHE101'])
+        self.assertEqual(report['unmatched'], 2)
+        self.assertEqual(report['downloads'], {'errors':errors[1:3],'failed':2,'saved':20})
+        self.assertEqual(doc, original)
+        doc['school_report']['ebridge'] = None
+        self.assertEqual(report_view(doc)['pending'], ['MAT101','EXT008','CHE101'])
 
     def test_retry_cancellation_leaves_previous_choices_available(self):
         self.stage()

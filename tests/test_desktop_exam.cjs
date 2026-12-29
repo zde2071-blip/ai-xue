@@ -55,16 +55,30 @@ test('calendar is the entire home with a single top-level header row and a right
   assert.equal((sidebar.match(/role="progressbar"/g)||[]).length,1);
   assert.doesNotMatch(html,/考试倒计时|class="countdowns"|class="exam-now"/);
   assert.match(pane,/aria-current="date"/);
-  assert.match(html,/data-alert="true"/);
+  assert.doesNotMatch(html,/data-alert=|待核对更新|check-label/);
   assert.match(html,/data-desk="school"/);
-  assert.match(pane,/<button class="icon-button" data-desk="check" aria-label="检查更新" title="检查更新"[^>]*data-alert="true"[^>]*><i data-lucide="refresh-cw"[^>]*><\/i><\/button>/);
+  assert.match(pane,/<button class="icon-button" data-desk="check" aria-label="检查更新" title="检查更新"[^>]*><i data-lucide="refresh-cw"[^>]*><\/i><\/button>/);
   assert.doesNotMatch(pane,/检查更新<\/button>/);
   assert.match(html,/Final &lt;script&gt;/);
   assert.doesNotMatch(html,/exam-rail|课表|周表|教学周|API Key|手机|<script>/);
   assert.doesNotMatch(file('index.html'),/campus\.js|learning-home|academic-workspace|onboarding|mobile|schedule\.js/);
 });
 
-test('the same resit filter applies to the calendar, agenda, counts, reminders and day menu',()=>{
+test('only unsettled school differences light up the calendar check action',()=>{
+  const {desk,entry,render}=fixture();
+  for(const days of [7,14]){
+    entry.reminders=[days];
+    desk.data.data.school_review={pending:false,retry:true};
+    assert.doesNotMatch(render('calendar',false),/data-alert=|待核对更新/);
+    desk.data.data.school_review.pending=true;
+    const changed=render('calendar',false);
+    assert.equal((changed.match(/data-alert="true"/g)||[]).length,1);
+    assert.match(changed,/data-desk="check"[^>]*data-alert="true"/);
+    assert.doesNotMatch(changed,/待核对更新/);
+  }
+});
+
+test('the same resit filter applies to the calendar, agenda, counts and day menu',()=>{
   const {desk,cal,entry,render,ctx}=fixture(),D=desk.data;
   entry.reminders=[];
   const resit={...entry,id:'again',title:'期末',attempt:'resit',reminders:[7]};
@@ -86,7 +100,7 @@ test('the same resit filter applies to the calendar, agenda, counts, reminders a
     assert.match(on,/sidebar-count">5 场 · 1 待定/);
     assert.match(on,/MAT101 期末（补考）/);
     assert.match(on,/data-exam="old"/);
-    assert.match(on,/data-alert="true"/);
+    assert.doesNotMatch(on,/data-alert=|待核对更新/);
     assert.doesNotMatch(on,/课程补考（笔试）（补考）/);
     assert.match(on.split('<aside class="exam-sidebar"')[0], /data-exam="again"|class="day-more"/);
   }
@@ -675,6 +689,34 @@ test('untimed practice shows question tools and handwritten answers count',()=>{
   assert.match(html,/不限时/);assert.doesNotMatch(html,/role="timer"/);
   assert.match(html,/is-code/);assert.match(html,/添加手写答案/);assert.match(html,/已答 1 \/ 1/);
   assert.match(html,/data-part="prompt"/);
+});
+
+test('quizzes follow the current Learning Mall activity positions, including zero and ties',()=>{
+  const {room,window,render,desk,entry}=fixture();
+  room.R.data={drafts:[],attempts:[],review:[],materials:[],shelf:[],papers:[]};
+  const quiz=(id,title,order,section)=>({id,course:entry.course,kind:'quiz',title,order,section});
+  const links=[
+    quiz('old','Quiz 2',23,'Week 2'),
+    quiz('ten','Quiz 10',0,'Week 1'),
+    quiz('a','Quiz 1',9,'Week 1'),
+    quiz('z','Quiz 9',23,'Week 2'),
+    quiz('late','Quiz 3',31,'Week 1'),
+    quiz('unknown','Unnumbered Z'), quiz('another','Unnumbered A')];
+  desk.data.data.resources=links;
+  desk.data.examId=entry.id;
+  const dir=window.PaperDirectory;
+  dir.enter('school');
+  const ids=html=>Array.from(html.matchAll(/data-room="selectPaper" data-id="school-([^"]+)"/g),m=>m[1]);
+  let html=render('papers');
+  assert.deepEqual(ids(html),['ten','a','old','z','late','unknown','another']);
+  assert.match(html,/school-ten"[^>]+aria-current="page"/);
+  assert.match(html,/Week 1[\s\S]*Quiz 10[\s\S]*Quiz 1[\s\S]*Week 2[\s\S]*Quiz 2[\s\S]*Week 1[\s\S]*Quiz 3/);
+  links[0].order=5;
+  links[0].section_path=['Week A <b>','Quiz'];
+  html=render('papers');
+  assert.deepEqual(ids(html),['ten','old','a','z','late','unknown','another']);
+  assert.match(html,/Week A &lt;b&gt;/);
+  assert.doesNotMatch(html,/Week A <b>/);
 });
 
 test('practice separates school papers and custom work and only creates inside the custom view',()=>{

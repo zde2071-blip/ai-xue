@@ -936,10 +936,14 @@ function readSchool(job){
       if(!available.size)throw error;
     }
     const enrolled=new Set(job.ebridge?.modules||[]);
-    const allCourses=[...available.values()];
+    // Open communities also appear under "in progress". Only restrict the
+    // reader when Program and Module actually returned enrollment records.
+    const roster=new Set(job.ebridge?.roster||[]);
+    const allCourses=[...available.values()].filter(row=>!roster.size||
+      roster.has(code(row.shortname))||enrolled.has(code(row.shortname)));
     snapshot.courses=allCourses.sort((a,b)=>
       Number(enrolled.has(code(b.shortname)))-Number(enrolled.has(code(a.shortname)))).slice(0,100);
-    if(available.size>100)snapshot.partial=true;
+    if(allCourses.length>100)snapshot.partial=true;
     // Keep the original order in the snapshot while readers take the next
     // course as soon as their current one finishes.
     const queue=snapshot.courses.values();

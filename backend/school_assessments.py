@@ -340,8 +340,19 @@ def preview(doc, records):
     return changes, bindings, warnings
 
 
-def review(app, data, commit=False):
+def proposals(doc, records):
+    """Only actionable, unsettled differences are calendar updates."""
     from school_review import organize
+    stage = doc['school_stage']
+    changes, bindings, warnings = preview(doc, records)
+    changes, record, finals = organize(doc, records, changes, bindings)
+    settled = set(stage.get('settled', []))
+    changes = [] if stage.get('confirmed') else [c for c in changes if c['id'] not in settled]
+    return changes, bindings, warnings, record, finals
+
+
+def review(app, data, commit=False):
+    from school_review import report_view
     from school_etd import retry_codes
     store = Exams(vars(app))
     with app.LOCK:
@@ -350,10 +361,7 @@ def review(app, data, commit=False):
         if (not stage or stage.get('cancelled') or stage['id'] != data.get('stage') or data.get('etag') != etag
                 or (commit and stage.get('confirmed'))):
             raise Problem('本机考试或学校资料已更新，请重新核对。', 409)
-        changes, bindings, warnings = preview(doc, records)
-        changes, record, finals = organize(doc, records, changes, bindings)
-        settled = set(stage.get('settled', []))
-        changes = [] if stage.get('confirmed') else [c for c in changes if c['id'] not in settled]
+        changes, bindings, warnings, record, finals = proposals(doc, records)
         revision = signature([etag, changes])
         if not commit:
             uncertain = []
@@ -368,7 +376,7 @@ def review(app, data, commit=False):
             return {'changes': changes, 'etag': etag, 'revision': revision, 'stage': stage['id'],
                     'uncertain': uncertain, 'record': record, 'finals': finals,
                     'confirmed': bool(stage.get('confirmed')), 'etd_retry': retry_codes(doc, records),
-                    'school_report': doc['school_report'], 'warnings': warnings}
+                    'school_report': report_view(doc), 'warnings': warnings}
         if data.get('revision') != revision:
             raise Problem('请重新打开核对结果。', 409)
         def selection(name):
@@ -391,7 +399,7 @@ def review(app, data, commit=False):
             if len(options) > 1:
                 raise Problem('同一场考核只能选一个时间。')
             if not options and c['id'] not in selected:
-                if key and not c.get('locked'):
+                if key and (not c.get('locked') or c['id'] in postponed):
                     deferred.add(key)
                 continue
             if c['kind'] == 'notice':
@@ -440,6 +448,14 @@ def review(app, data, commit=False):
                     row.pop('school_resolution', None)
             row['manual'] = sorted(manual)
             doc['exams'][key] = task
+        # A failed paper download, an unrelated course or an expired ETD
+        # session says nothing about this course's assessment verification.
+        report = doc['school_report']
+        problems = [*report.get('issues', []), *warnings]
+        verified = {r['course'] for r in report.get('courses', [])
+                    if (r.get('ready') or r.get('analyzed')) and not r.get('warnings')
+                    and r['course'] not in report.get('awaiting_ai', [])
+                    and not any(s.startswith(r['course'] + ' · ') for s in problems)}
         for key in bindings.keys() & doc['exams'].keys():
             row = doc['exams'][key]
             validate(index[key])
@@ -450,14 +466,14 @@ def review(app, data, commit=False):
                     and installment(binding['assessment_key']) is None):
                 binding = {'school_term': binding['school_term']}
             row.update(binding)
-            if key not in deferred and not doc['check_partial']:
+            if key not in deferred and row['course'] in verified:
                 for slot in row.get('arrangements', [row]):
                     for window in reminders(slot, date.today()):
                         slot.setdefault('checked', {})[str(window)] = slot['date']
         doc['last_check'] = now()
         stage['confirmed'] = not postponed
         # A retry against these originals must not re-select declined items.
-        stage['settled'] = sorted(settled | {c['id'] for c in changes if c['id'] not in postponed})
+        stage['settled'] = sorted(set(stage.get('settled', [])) | {c['id'] for c in changes if c['id'] not in postponed})
         stage['id'] = signature([stage['id'], revision, sorted(selected)])[:24]
         store.write(doc, etag)
         return {**store.view(), 'applied': len(selected)}
