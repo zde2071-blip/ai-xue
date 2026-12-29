@@ -73,9 +73,13 @@ class ServerArchitectureTests(unittest.TestCase):
                     self.assertEqual(writer.call_args.args[0], config.with_name('agent.json'))
 
     def test_verification_uses_live_cli(self):
+        clients = {'codex': '/fake/codex'}
+        self.enterContext(patch.object(server.ai_services, 'executable', side_effect=clients.get))
+        self.enterContext(patch.object(server.ai_services, 'logged_in', return_value=True))
         with tempfile.TemporaryDirectory() as tmp, patch.multiple(
             server, CONFIG=Path(tmp) / 'provider.json', AI_REVISION=0
         ), patch.object(server.ai_services,'chat_messages',return_value='OK') as ask:
             self.assertEqual(server.route_post('/api/ai/connect', {'agent':'codex'})['agent'],'codex')
             ask.assert_called_once()
+            self.assertEqual(ask.call_args.args[0]['agent'], 'codex')
             self.assertEqual(server.AI_REVISION, 1)

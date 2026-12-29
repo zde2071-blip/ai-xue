@@ -111,6 +111,10 @@ class RevisionTests(unittest.TestCase):
             self.assertEqual(self.conflict(result.result), 'AI 设置已更改，请重新操作。')
 
     def test_concurrent_agent_changes(self):
+        # Keep the revision race independent of installed CLIs and login probe latency.
+        clients = {'codex': '/fake/codex', 'claude': '/fake/claude'}
+        self.enterContext(patch.object(app.ai_services, 'executable', side_effect=clients.get))
+        self.enterContext(patch.object(app.ai_services, 'logged_in', return_value=True))
         for path in ('connect','disconnect'):
             self.race(('/api/ai/connect',{'agent':'claude'}),
                       ('/api/ai/'+path,{'agent':'codex'}))
