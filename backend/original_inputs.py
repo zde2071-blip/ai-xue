@@ -5,6 +5,21 @@ from pathlib import Path
 
 MIMES={'.pdf':'application/pdf','.pptx':'application/vnd.openxmlformats-officedocument.presentationml.presentation','.docx':'application/vnd.openxmlformats-officedocument.wordprocessingml.document','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif'}
 MAX_BYTES=15*1024*1024
+SCHOOL_MAX_BYTES=64*1024*1024
+
+
+def local_limit(item):
+    return SCHOOL_MAX_BYTES if item and item.get('school_source') else MAX_BYTES
+
+
+def check_original(item, raw):
+    """A local edit after sync must not silently change the file sent to AI."""
+    from hashlib import sha256
+    from storage_core import Problem
+    stamp = (item.get('school_source') or {}).get('digest')
+    if stamp and sha256(raw).hexdigest() != stamp:
+        raise Problem('这份学校原件已在外部修改，请核对后重新选择。', 409)
+
 
 
 def attach(cfg,messages,originals,fail):
@@ -13,13 +28,24 @@ def attach(cfg,messages,originals,fail):
     for file in originals:
         name=Path(file['filename']).name;raw=file['raw'];suffix=Path(name).suffix.lower()
         total+=len(raw)
-        if not raw or len(raw)>MAX_BYTES or total>30*1024*1024:
+        # Only the internal local-original paths can set this marker. Chat
+        # uploads keep their normal single-file and aggregate limits.
+        limit = SCHOOL_MAX_BYTES if file.get('school_original') else MAX_BYTES
+        if not raw or len(raw)>limit or total>max(limit,30*1024*1024):
             raise fail('原件为空或过大，请缩小关联材料范围后重试。')
         heading='原件：'+name+('；原件页码：'+file['pages'] if file.get('pages') else '')
         if suffix in ('.md','.txt'):
             try:text=raw.decode('utf-8-sig')
             except UnicodeError:raise fail('文字原件需要 UTF-8 编码。') from None
             parts.append({'type':'text','text':heading+'\n'+text});continue
+        if suffix in ('.doc', '.ppt'):
+            import source_preview
+            try:
+                raw,_=source_preview.preview_bytes(name,raw)
+            except ValueError as error:
+                raise fail(str(error)) from None
+            name=Path(name).with_suffix('.pdf').name
+            suffix='.pdf'
         mime=MIMES.get(suffix)
         if not mime:raise fail('当前尚不支持直传这种原件格式，请使用 PDF、PPTX、DOCX、图片或文字文件。')
         if cfg.get('agent') in ('claude', 'copilot', 'gemini', 'qwen', 'kimi', 'api') or (cfg.get('agent')=='ollama' and not cfg.get('vision')):

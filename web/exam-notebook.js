@@ -170,7 +170,7 @@
   function directory(){
     if(!book||book.exam_id!==desk.current()?.id)return '';
     return `<aside class="book-directory desk-directory side-directory" aria-label="笔记目录">
-      <header><h2>笔记</h2>${files.menu('notes')}${btn('organize','AI 整理','sparkles','icon-button')}${btn('folderAdd','新建文件夹','folder-plus','icon-button')}${btn('new','新建笔记','plus','icon-button')}</header>
+      <header><h2>笔记</h2><details class="file-order book-add"><summary class="icon-button" aria-label="新建" title="新建">${icon('plus')}</summary><div role="menu" aria-label="新建笔记或文件夹">${btn('new','新建笔记','file-plus','text-button')}${btn('folderAdd','新建文件夹','folder-plus','text-button')}</div></details>${files.menu('notes',{icon:'ellipsis',label:'更多选项',extra:`<button type="button" data-order-extra data-book="organize">${icon('sparkles')}AI 整理</button>`})}${S.view==='note'?desk.control('tree','收起目录','panel-left','aria-expanded="true"'):''}</header>
       ${files.search('notebook-search','搜索笔记',query)}
       <div class="book-folders" id="notebook-files">${treeRows()}</div>
       </aside>`;

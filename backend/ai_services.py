@@ -13,7 +13,7 @@ from contextlib import contextmanager
 AGENTS = {'codex': 'Codex CLI', 'claude': 'Claude Code', 'copilot': 'GitHub Copilot CLI',
           'gemini': 'Gemini CLI', 'qwen': 'Qwen Code', 'kimi': 'Kimi CLI', 'ollama': 'Ollama'}
 VERIFY_ON_CONNECT = ('copilot', 'gemini', 'qwen', 'kimi')
-_SLOTS = threading.BoundedSemaphore(2)
+_SLOTS = threading.BoundedSemaphore(8)
 
 
 _children = set()

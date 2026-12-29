@@ -150,8 +150,10 @@ class Units:
             if item.get('note_id'):raise self.h['Problem']('这份笔记已经属于一个学习单元，请直接复习。')
             path=self.call('library_path',item['relative_path'])
             if not path.is_file():raise self.h['Problem']('文件已移走，请检查原路径。',404)
-            if path.stat().st_size>15*1024*1024:raise self.h['Problem']('文件超过 15 MB。')
+            from original_inputs import local_limit, check_original
+            if path.stat().st_size>local_limit(item):raise self.h['Problem']('文件过大，请检查原件。')
             raw=path.read_bytes()
+            check_original(item, raw)
             owner=self.call('get_course',item['course_id']) if item.get('course_id') else None
             tags={'course':self.tags(owner)['course'] if owner else '', 'weeks':item.get('weeks') or ([item['week']] if item.get('week') else []),'class_type':item.get('class_type',''),'topic':item.get('topic',''),'chapter':item.get('chapter',''),'custom':[]}
             tags=item.get('tags') or tags

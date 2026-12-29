@@ -22,6 +22,18 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
     let main = NSWindow(contentRect:NSRect(x:0,y:0,width:1320,height:830),
                         styleMask:[.titled,.resizable,.closable,.miniaturizable], backing:.buffered,defer:false)
     let service = LocalService()
+    #if AIXUE_UPDATES
+    private lazy var updates = AppUpdates { [weak self] payload in
+        guard let self, self.workspace else { return }
+        self.view.callAsyncJavaScript("""
+            if (window === top && location.origin === site && location.pathname === '/')
+                window.StudyUpdates?.receive(payload)
+            """, arguments:["site":self.service.origin, "payload":payload], in:nil, in:.page, completionHandler:nil)
+    }
+    @objc private func checkUpdates() {
+        if workspace { updates.command("check") }
+    }
+    #endif
     var view: WKWebView!
     var school: SchoolWindow?
     var temporary: WKWebsiteDataStore?
@@ -61,6 +73,9 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
         config.preferences.inactiveSchedulingPolicy = .none
         #if !AIXUE_SAMPLE
         config.userContentController.add(self,name:"studySchool")
+        #if AIXUE_UPDATES
+        config.userContentController.add(self,name:"studyUpdates")
+        #endif
         #endif
         #if AIXUE_TEST || AIXUE_SAMPLE
         config.websiteDataStore = .nonPersistent()
@@ -70,7 +85,6 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
         #else
         main.title = "AI 学"
         #endif
-        main.minSize = NSSize(width:1060,height:690)
         main.isReleasedWhenClosed = false
         main.delegate = self
         view = WKWebView(frame:main.contentView!.bounds,configuration:config)
@@ -88,6 +102,9 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
         #if !AIXUE_TEST
         installMenus()
         main.setFrameAutosaveName("AI Xue Workspace")
+        #endif
+        updateWindowLimits()
+        #if !AIXUE_TEST
         main.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps:true)
         #endif
@@ -104,10 +121,35 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
         #endif
     }
 
+    // The usable workspace excludes the title bar. Reapply after restoring a
+    // saved frame and when the window moves to a smaller or larger display.
+    private func updateWindowLimits() {
+        guard !main.styleMask.contains(.fullScreen), let screen = main.screen ?? NSScreen.main else { return }
+        let visible = screen.visibleFrame
+        let available = main.contentRect(forFrameRect:visible).size
+        let minimum = NSSize(width:min(1160,available.width),height:min(720,available.height))
+        main.contentMinSize = minimum
+        let required = main.frameRect(forContentRect:NSRect(origin:.zero,size:minimum)).size
+        var frame = main.frame
+        let top = frame.maxY
+        frame.size.width = min(visible.width,max(required.width,frame.width))
+        frame.size.height = min(visible.height,max(required.height,frame.height))
+        if frame.size != main.frame.size {
+            frame.origin.y = top - frame.height
+            main.setFrame(main.constrainFrameRect(frame,to:screen),display:true)
+        }
+    }
+    func windowDidChangeScreen(_ notification: Notification) { updateWindowLimits() }
+    func windowDidExitFullScreen(_ notification: Notification) { updateWindowLimits() }
+    func applicationDidChangeScreenParameters(_ notification: Notification) { updateWindowLimits() }
+
     private func installMenus() {
         let menu = NSMenu(), app = NSMenu()
         menu.addItem(withTitle:"AI 学",action:nil,keyEquivalent:"").submenu = app
         app.addItem(withTitle:"关于 AI 学",action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
+        #if AIXUE_UPDATES
+        app.addItem(withTitle:"检查软件更新…",action:#selector(checkUpdates),keyEquivalent:"").target = self
+        #endif
         app.addItem(.separator())
         app.addItem(withTitle:"打开资料目录",action:#selector(showData),keyEquivalent:"").target = self
         app.addItem(withTitle:"隐藏 AI 学",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
@@ -141,6 +183,9 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
                                  arguments:[:],in:nil,in:.page) { [weak self] result in
             self?.shuttingDown = false
             if case let .success(canLeave) = result, let allowed = canLeave as? Bool {
+                #if AIXUE_UPDATES
+                if !allowed { self?.updates.stayedOpen() }
+                #endif
                 sender.reply(toApplicationShouldTerminate:allowed)
             } else {
                 let alert = NSAlert()
@@ -148,7 +193,11 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
                 alert.informativeText = "退出可能丢失最新输入。"
                 alert.addButton(withTitle:"继续学习")
                 alert.addButton(withTitle:"仍然退出")
-                sender.reply(toApplicationShouldTerminate:alert.runModal() == .alertSecondButtonReturn)
+                let allowed = alert.runModal() == .alertSecondButtonReturn
+                #if AIXUE_UPDATES
+                if !allowed { self?.updates.stayedOpen() }
+                #endif
+                sender.reply(toApplicationShouldTerminate:allowed)
             }
         }
         return .terminateLater
@@ -156,6 +205,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
     func applicationWillTerminate(_ notification: Notification) {
         releaseSchool()
         view.configuration.userContentController.removeScriptMessageHandler(forName:"studySchool")
+        view.configuration.userContentController.removeScriptMessageHandler(forName:"studyUpdates")
         service.stop()
     }
     private func failed(_ message: String) {
@@ -179,21 +229,32 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
         school = nil
         temporary = nil
     }
-    private func clearProfile(_ completion: @escaping () -> Void) {
+    private func clearProfile(_ completion: @escaping (Bool) -> Void) {
         releaseSchool()
         clearing = true
         remember = false
+        UserDefaults.standard.removeObject(forKey:SchoolWindow.approvalKey(storeID))
         let store = savedSchoolProfile
         store.removeData(ofTypes:WKWebsiteDataStore.allWebsiteDataTypes(),modifiedSince:.distantPast) { [weak self] in
-            self?.clearing = false
-            completion()
+            guard let self else { return }
+            Task { @MainActor in
+                let removed = await SchoolPassword.clear(self.storeID)
+                self.clearing = false
+                completion(removed)
+            }
         }
     }
     func userContentController(_ controller: WKUserContentController, didReceive event: WKScriptMessage) {
         let origin = event.frameInfo.securityOrigin
-        guard event.name == "studySchool", event.webView === view, event.frameInfo.isMainFrame, workspace,
-              origin.protocol == "http", origin.host == "127.0.0.1", origin.port == view.url?.port,
-              let job = Command.decode(event.body) else { return }
+        guard event.webView === view, event.frameInfo.isMainFrame, workspace,
+              origin.protocol == "http", origin.host == "127.0.0.1", origin.port == view.url?.port else { return }
+        #if AIXUE_UPDATES
+        if event.name == "studyUpdates", let action = event.body as? String {
+            updates.command(action)
+            return
+        }
+        #endif
+        guard event.name == "studySchool", let job = Command.decode(event.body) else { return }
         let index = document
         if job.type == "release" { releaseSchool(); return }
         if job.type == "cancel" {
@@ -207,13 +268,16 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
             return send(job,"preferences",index,["remember":remember])
         }
         if job.type == "forget" {
-            return clearProfile { [weak self] in self?.send(job,"forgot",index) }
+            return clearProfile { [weak self] removed in
+                self?.send(job,removed ? "forgot" : "failed",index,removed ? [:] : ["reason":"keychain"])
+            }
         }
         if job.type == "connect", job.useSaved != true, !job.remember, remember {
             // Closing the dialog while WebKit clears the store cancels this launch too.
             let expected = schoolGeneration + 1
-            return clearProfile { [weak self] in
+            return clearProfile { [weak self] removed in
                 guard let self, self.schoolGeneration == expected else { return }
+                guard removed else { return self.send(job,"failed",index,["reason":"keychain"]) }
                 self.begin(job,index)
             }
         }
@@ -232,12 +296,16 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
             temporary = store
         }
         let child = SchoolWindow(job,reader:reader,store:store)
+        child.passwordSaveFailed = { [weak self] in
+            guard let self, self.workspace else { return }
+            self.view.evaluateJavaScript("toast('学校登录成功，但未能保存到本机钥匙串。')",completionHandler:nil)
+        }
         school = child
         child.deliver = { [weak self,weak child] kind, data in
             guard let self, let child, self.school === child else { return }
             if kind != "progress" {
                 self.school = nil
-                if job.type == "open" || kind == "cancelled" || (kind == "failed" && !["fetch","etd"].contains(job.type)) { self.temporary = nil }
+                if job.type == "open" || kind == "cancelled" || (kind == "failed" && !["fetch","etd","programme"].contains(job.type)) { self.temporary = nil }
                 #if !AIXUE_TEST
                 if NSApp.isActive { self.main.makeKeyAndOrderFront(nil) }
                 #endif
@@ -314,7 +382,12 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         ready = Sites.same(webView.url,service.origin) && webView.url?.path == "/"
     }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { spinner.stopAnimation(nil) }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        spinner.stopAnimation(nil)
+        #if AIXUE_UPDATES
+        if workspace { updates.start() }
+        #endif
+    }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         if (error as NSError).code != NSURLErrorCancelled { failed("工作区载入失败，请重新打开应用。") }
     }

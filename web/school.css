@@ -14,6 +14,9 @@
 .school-option svg{color:var(--muted)}
 .school-option>span{display:grid;line-height:1.7}
 .school-option strong{font-size:14px;font-weight:500}
+.school-option b{flex:none;margin-left:auto;color:var(--ink);font-size:13px;font-weight:550}
+.school-option b+svg:last-child{margin-left:0}
+.etd-terms a{color:var(--sub);text-underline-offset:3px}
 .school-option small,.school-site small{color:var(--muted);font-size:12px}
 .school-option svg:last-child,.school-brand .text-button{margin-left:auto}
 .school-brand{padding-bottom:16px;font-size:16px}
@@ -30,7 +33,7 @@
 .change-intro{justify-content:space-between;margin:8px 0;font-size:13px;color:var(--sub)}
 .school-change{display:flex;gap:13px;padding:15px 5px;border-top:1px solid var(--hair);cursor:pointer}
 .school-change input{margin-top:4px}
-.school-change.locked{cursor:default;color:var(--muted)}
+.school-change.locked{cursor:pointer}
 .change-description{display:flex;flex-direction:column;align-items:flex-start;gap:5px;overflow-wrap:anywhere;min-width:0;font-size:13px;color:var(--sub)}
 .change-description strong{color:var(--ink);font-weight:500;font-size:14px;line-height:1.7}
 .change-description strong span{display:inline-block;padding:2px 6px;margin-right:8px;font-size:11px;background:#f4f4f4;color:#5f5f5f;border-radius:5px}
@@ -84,7 +87,43 @@
 .school-links .outline-button{margin-left:auto}
 #school-settings .agent-guide{margin-top:20px}
 #school-settings-message{margin-top:18px;font-size:13px;color:var(--sub)}
+#school-settings .school-option{text-align:left;gap:14px;padding:13px 10px}
+#school-settings .school-option .service-icon{margin:0;place-items:center}
+#school-settings .school-option .service-icon svg{margin:0}
+#school-settings .school-option .service-name{line-height:1.5}
+#school-settings .school-option strong{font-size:15px;font-weight:550}
+#school-settings .school-input{margin-top:0;padding-block:2px}
+#school-settings .school-input svg{width:16px;height:16px}
+#school-settings .school-caption,.school-disclosure,.school-explanation{color:var(--sub);font-size:13px;line-height:1.75;overflow-wrap:anywhere}
+.school-disclosure{margin:0 0 15px 56px}
+.school-scope{border-block:1px solid var(--line);margin:20px 0}
+.school-scope .school-info+.school-info{border-top:1px solid var(--hair)}
+.school-info summary svg:last-child{margin-left:auto;color:var(--muted)}
+.school-explanation{display:grid;gap:8px;padding:0 0 16px 25px}
+.school-info .school-report{border:none;padding:0 0 18px 25px;gap:10px}
+.school-info .school-report>div>span:last-child{min-width:0;overflow-wrap:anywhere}
+#school-settings .remember-school{justify-content:space-between;margin:0;gap:16px}
+#school-settings .remember-school strong{font-size:14px}
+#remember-school{position:relative;appearance:none;-webkit-appearance:none;height:23px;width:39px;border-radius:15px;background:#bec1c6;transition:background .15s}
+#remember-school:checked{background:var(--accent)}
+#remember-school:before{display:block;content:"";position:absolute;left:3px;top:3px;width:17px;height:17px;border-radius:50%;background:white;box-shadow:0 1px 3px #0002;transition:transform .15s}
+#remember-school:checked:before{transform:translateX(16px)}
+#remember-school:focus-visible{outline:2px solid #929292;outline-offset:3px}
+.school-session-settings .text-button{margin:9px 0 0 -7px;color:var(--muted)}
+.school-session-settings .text-button:hover:not(:disabled){color:var(--red);background:#fdf4f3}
+#school-settings-message:empty{display:none}
 #school-settings-message.error-message{color:var(--red)}
+@media(max-width:540px){
+  #school-settings .school-option{gap:9px;padding-inline:4px}
+  #school-settings .school-option strong{font-size:14px}
+  #school-settings .school-option small{line-height:1.5}
+  #school-settings .school-option b{font-size:12px}
+  #school-settings .school-option:has(b)>svg:last-child{display:none}
+  .school-disclosure,.school-info .school-report,.school-explanation{margin-left:0;padding-left:0}
+  .school-scope{margin:16px 0}
+  #school-settings .connection-row .primary{padding-inline:10px}
+  .setup-connect{flex-wrap:wrap}
+}
 #sync-hint{min-height:24px;text-align:center}
 
 .guide-quote{max-width:100%;font-size:13px;color:var(--sub)}
@@ -112,3 +151,76 @@
   .school-dates>div:first-of-type label{padding:9px 6px;gap:5px}
   .school-dates strong{font-size:13px}
 }
+
+.setup-steps{display:grid;gap:24px;margin:8px 0 24px}
+.setup-steps>div{display:grid;grid-template-columns:24px 1fr;gap:14px}
+.setup-steps svg{width:21px;height:21px;color:var(--sub)}
+.setup-steps strong,.setup-connect strong{font-size:15px}
+.setup-steps p,.setup-connect p{line-height:1.7;color:var(--sub);font-size:13px;margin:5px 0 0}
+.setup-connect{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 0 20px;margin-bottom:18px;border-bottom:1px solid var(--line)}
+.setup-connect:has([data-continue-school]){justify-content:flex-end;border:0;border-top:1px solid var(--line);padding:18px 0 0;margin:14px 0 0}
+.course-matches label{display:grid;grid-template-columns:1fr auto;gap:8px;border-bottom:1px solid var(--line);padding:16px 0}
+.course-matches label>span,.course-matches small{font-size:12px;color:var(--muted);font-weight:400}
+.course-matches select{grid-column:1/-1;max-width:100%;width:100%;height:38px;border-radius:8px;border:1px solid var(--line);padding:0 9px;background:white;font:inherit;font-size:13px}
+.school-dates label>span{min-width:0;overflow-wrap:anywhere}
+.school-dates>div:first-of-type label{align-items:flex-start}
+.school-dates input{margin-top:3px}
+.school-dates q{display:block;white-space:pre-wrap;max-height:112px;overflow:auto;font-size:12px;color:var(--sub);line-height:1.6;margin-top:8px}
+.school-dates q::before,.school-dates q::after{content:none}
+.school-dates small{line-height:1.6}
+.school-dates strong{font-size:14px}
+.school-dates>div:first-of-type label:has(input:checked){background:#f6faf8;border-color:#458769}
+.school-change .change-description{overflow-wrap:anywhere;min-width:0}
+
+.school-uncertain summary{cursor:pointer;color:var(--sub);padding:9px 0}
+.school-uncertain summary small{color:var(--muted)}
+.school-uncertain details p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;font-size:13px;margin:3px 0 12px;color:var(--sub)}
+
+/* Course-level ETD settings, directory corrections and answer originals. */
+.etd-list{margin-bottom:18px}
+.etd-code{display:flex;align-items:center;gap:8px;font-size:13px;min-height:46px;border-bottom:1px solid var(--line)}
+.etd-code>span{font-size:12px;color:var(--muted);min-width:32px}
+.etd-code strong{font-variant-numeric:tabular-nums;font-size:14px;font-weight:550;overflow-wrap:anywhere}
+.etd-code small{min-width:0;text-align:right;flex:1;color:var(--sub);font-size:12px;line-height:1.5}
+.etd-code .icon-button{width:28px;height:28px;min-height:28px;flex:none}
+.etd-code svg,.school-categories svg{width:15px;height:15px}
+.etd-add{display:flex;align-items:center;gap:8px;margin:6px 0 8px}
+.etd-add input{flex:1;min-width:0;font-size:14px}
+.etd-add button{flex:none}
+.school-categories{display:grid;gap:4px}
+.school-categories button{font-size:14px;display:flex;align-items:center;justify-content:space-between;padding:10px;border-radius:7px}
+.school-categories button:hover,.paper-reference [aria-pressed=true]{background:var(--hover)}
+#school-dialog:has(.paper-reference){width:min(960px,94vw)}
+.paper-reference nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.paper-reference iframe{display:block;width:100%;height:min(72vh,1000px);border:0}
+@media(max-width:520px){
+  .etd-code{gap:4px}
+  .etd-code small{font-size:11px}
+  .etd-code strong{max-width:38%}
+  .etd-add input{font-size:13px}
+}
+
+/* Alternate ETD codes stay in the course's search settings. */
+.programme-history:not(:empty){margin:14px 0 18px}
+.programme-head,.programme-option,.paper-tree-list .programme-link{display:flex;align-items:center;gap:8px;font-size:13px}
+.programme-head{justify-content:space-between;flex-wrap:wrap}
+.programme-head strong,.programme-option strong,.programme-proof b{font-weight:550}
+.programme-head .text-button,.paper-tree-list .programme-link{min-height:28px;font-size:12px;padding:3px 5px}
+.paper-tree-list .programme-link svg{width:15px;height:15px}
+.programme-history .school-caption{margin:1px 0 6px;overflow-wrap:anywhere}
+.programme-history select{width:100%;max-width:100%}
+.programme-option{position:relative;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--line)}
+.programme-option details{min-width:0;flex:1;line-height:1.6;overflow-wrap:anywhere}
+.programme-option summary{cursor:pointer;padding:5px 0;color:var(--sub);list-style:none}
+.programme-option summary::-webkit-details-marker{display:none}
+.programme-option summary::before{content:"▸";color:var(--muted);margin-right:6px}
+.programme-option details[open]>summary::before{content:"▾"}
+.programme-option>details>summary{padding-right:82px}
+.programme-option>button,.programme-option>small{position:absolute;right:0;top:7px}
+.programme-option strong{color:var(--ink);margin-right:4px}
+.programme-option .outline-button{font-size:12px;padding:5px 10px;min-height:32px;flex:none}
+.programme-option small{color:var(--muted);font-size:12px}
+.programme-option>small{line-height:32px}
+.programme-proof{font-size:12px;padding:1px 12px;background:var(--soft,#f6f6f6);border-radius:8px}
+.programme-proof p{margin:9px 0}
+.programme-proof .programme-sources{margin:-7px 0 6px}

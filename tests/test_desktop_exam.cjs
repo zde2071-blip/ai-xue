@@ -10,12 +10,12 @@ function fixture(storage={}){
   const root={innerHTML:''},window={addEventListener(){}};
   const document={querySelector:()=>null,addEventListener(){},title:''};
   const S={view:'calendar',resources:[],courses:[],settings:{},user:{id:'test'}};
-  const ctx=vm.createContext({window,document,S,localStorage:{getItem:k=>storage[k]??null,setItem:(k,v)=>{storage[k]=v;}},performance,structuredClone,clearTimeout,clearInterval,
+  const ctx=vm.createContext({window,document,S,URL,localStorage:{getItem:k=>storage[k]??null,setItem:(k,v)=>{storage[k]=v;}},performance,structuredClone,clearTimeout,clearInterval,
     selectionAnchor:null,noteEditor:null,history:{replaceState(){}},$:(s)=>s==='#app'?root:null,
     icons(){},StudyMarkdown:{mount(){}},md:value=>String(value).replaceAll('<','&lt;')});
   vm.runInContext(file('app.js').match(/^const esc = .*$/m)[0]+'\n'+file('app.js').match(/^const icon = .*$/m)[0],ctx);
   for(const path of ['desktop.js','exam-calendar.js','exam-preparation.js','classified-navigation.js','exam-files.js','study-desk.js',
-    'exam-room.js','paper-directory.js','practice-answer.js','exam-attempt.js','exam-library.js','exam-review.js'])vm.runInContext(file(path),ctx);
+    'exam-room.js','paper-directory.js','course-picker.js','paper-composer.js','practice-answer.js','exam-attempt.js','exam-library.js','exam-review.js'])vm.runInContext(file(path),ctx);
   window.StudyUnits={previewText:()=>false};
   const desk=window.StudyDesktop,cal=window.ExamCalendar,room=window.ExamRoom;
   desk.data.month=desk.day().slice(0,7);
@@ -57,16 +57,84 @@ test('calendar is the entire home with a single top-level header row and a right
   assert.match(pane,/aria-current="date"/);
   assert.match(html,/data-alert="true"/);
   assert.match(html,/data-desk="school"/);
-  assert.match(pane,/<button class="quiet-action" data-desk="add" aria-label="添加考试">[^]*?添加<\/button>/);
+  assert.match(pane,/<button class="icon-button" data-desk="check" aria-label="检查更新" title="检查更新"[^>]*data-alert="true"[^>]*><i data-lucide="refresh-cw"[^>]*><\/i><\/button>/);
+  assert.doesNotMatch(pane,/检查更新<\/button>/);
   assert.match(html,/Final &lt;script&gt;/);
   assert.doesNotMatch(html,/exam-rail|课表|周表|教学周|API Key|手机|<script>/);
   assert.doesNotMatch(file('index.html'),/campus\.js|learning-home|academic-workspace|onboarding|mobile|schedule\.js/);
 });
 
-test('an empty calendar keeps the full add exam label',()=>{
+test('the same resit filter applies to the calendar, agenda, counts, reminders and day menu',()=>{
+  const {desk,cal,entry,render,ctx}=fixture(),D=desk.data;
+  entry.reminders=[];
+  const resit={...entry,id:'again',title:'期末',attempt:'resit',reminders:[7]};
+  D.data.exams.push(resit,{...resit,id:'tbd',date:'',title:'课程补考（笔试）'},
+    {...entry,id:'old',title:'Final (Re-sit)',date:cal.moveDate(entry.date,-2)},
+    {...entry,id:'legacy',title:'期末补考',date:cal.moveDate(entry.date,1)},
+    {...entry,id:'regular',title:'正常考试',requirements:'补考另行通知',attempt:'normal'});
+  for(const mode of ['four','month','week','day','year']){
+    D.mode=mode;
+    D.data.show_resits=false;
+    const html=render('calendar',false);
+    assert.match(html,/role="switch" aria-checked="false"[^>]*>显示补考/);
+    assert.match(html,/sidebar-count">2 场</);
+    assert.doesNotMatch(html,/data-exam="(?:again|old|legacy|tbd)"|data-alert=|class="past-exams"/);
+    assert.match(html,/data-exam="regular"/);
+    D.data.show_resits=true;
+    const on=render('calendar',false);
+    assert.match(on,/role="switch" aria-checked="true"/);
+    assert.match(on,/sidebar-count">5 场 · 1 待定/);
+    assert.match(on,/MAT101 期末（补考）/);
+    assert.match(on,/data-exam="old"/);
+    assert.match(on,/data-alert="true"/);
+    assert.doesNotMatch(on,/课程补考（笔试）（补考）/);
+    assert.match(on.split('<aside class="exam-sidebar"')[0], /data-exam="again"|class="day-more"/);
+  }
+  let html;
+  ctx.modalContent=(_,body)=>{html=body;};
+  ctx.modal={querySelectorAll:()=>[]};
+  for(const show of [true,false]){
+    D.data.show_resits=show;
+    cal.dayMenu(D,entry.date);
+    assert.equal(html.includes('data-exam="again"'),show);
+    cal.agenda(D);
+    assert.equal(html.includes('data-exam="tbd"'),show);
+    assert.equal(html.includes('data-exam="old"'),show);
+    assert.equal(cal.weekMarkup(D,entry.date,cal.firstDay(entry.date),entry.date).includes('class="day-more"'),show);
+  }
+  assert.equal(D.data.exams.length,6);
+});
+
+test('a resits-only calendar stays connected and the filter remains reachable',()=>{
+  const {entry,render}=fixture();
+  entry.attempt='resit';
+  const html=render('calendar',false);
+  assert.match(html,/显示补考/);
+  assert.doesNotMatch(html,/还没有考试安排|从学校同步|data-exam="first"|data-alert=/);
+});
+
+test('an exact timetable slot keeps the generic exam week in sources and protects manual timing',()=>{
+  const {cal,entry}=fixture();
+  const source='e-Bridge · Programme Assessment Calendar';
+  Object.assign(entry,{origin:'ebridge',timing:'期末考试周（12月28日至1月3日）',
+    field_sources:{timing:source},references:{timing:{source,evidence:'Final exam week'}}});
+  assert.doesNotMatch(cal.info(entry),/期末考试周/);
+  assert.match(cal.sourceDetails(entry),/Final exam week/);
+  entry.manual=['timing'];
+  assert.match(cal.info(entry),/期末考试周/);
+  entry.manual=[];
+  delete entry.date;
+  assert.match(cal.info(entry),/期末考试周/);
+});
+
+test('the calendar has one accessible plus with no visible label before and after adding exams',()=>{
   const {desk,render}=fixture();
-  desk.data.data.exams=[];
-  assert.match(render('calendar',false),/<button class="primary" data-desk="add">[^]*?添加考试<\/button>/);
+  for(const exams of [desk.data.data.exams,[]]){
+    desk.data.data.exams=exams;
+    const header=render('calendar',false).match(/<header class="desk-bar calendar-bar">([\s\S]*?)<\/header>/)[1];
+    assert.equal((header.match(/data-desk="add"/g)||[]).length,1);
+    assert.match(header,/<button [^>]*data-desk="add"[^>]*aria-label="添加考试"[^>]*><i data-lucide="plus"><\/i><\/button>/);
+  }
 });
 
 test('vertical calendar keeps a Monday window across New Year and ignores an obsolete anchor',()=>{
@@ -151,64 +219,81 @@ test('exam details have local tabs without adding a fourth work area',()=>{
   Object.assign(entry,{end:'11:00',duration:'120 分钟',admission:'08:30',timing:'提前 30 分钟入场',
     location:'FB 123',seat:'B14',area:'Zone A',entrance:'South Gate',
     weight:'60%',scope:'Lecture 1–6',requirements:'No books'});
-  desk.data.data.resources=[{id:'m',kind:'notice',course:entry.course,title:'Final reminder',body:'Bring your ID'}];
+  desk.data.data.resources=[{id:'m',kind:'notice',exam_id:entry.id,course:entry.course,title:'Final reminder',body:'Bring your ID'}];
   const details=cal.info(entry);
-  assert.deepEqual([...details.matchAll(/role="tab"[^>]+>([^<]+)<\/button>/g)].map(m=>m[1]),['时间地点','考纲要求','老师提醒']);
+  assert.deepEqual([...details.matchAll(/role="tab"[^>]+>([^<]+)</g)].map(m=>m[1]),['考试大纲','老师提醒']);
   assert.equal((details.match(/aria-selected="true"/g)||[]).length,1);
   const panels=[...details.matchAll(/<section id="exam-panel-(\w+)"([^>]*)>([\s\S]*?)<\/section>/g)];
-  assert.deepEqual(panels.map(p=>p[1]),['schedule','assessment','notices']);
-  assert.deepEqual(panels.map(p=>p[2].includes('hidden')),[false,true,true]);
+  assert.deepEqual(panels.map(p=>p[1]),['assessment','notices']);
+  assert.deepEqual(panels.map(p=>p[2].includes('hidden')),[false,true]);
   for(const [,key,attrs] of panels){
     assert.ok(details.includes('aria-controls="exam-panel-'+key+'"'));
     assert.ok(attrs.includes('aria-labelledby="exam-tab-'+key+'"'));
   }
-  const timeCard=panels[0][3].match(/data-schedule-section="time"[\s\S]*?(?=data-schedule-section="place")/)[0];
-  const placeCard=panels[0][3].match(/data-schedule-section="place"[\s\S]*$/)[0];
-  assert.match(timeCard,/09:00 – 11:00[\s\S]*120 分钟[\s\S]*08:30[\s\S]*提前 30 分钟入场/);
+  const overview=details.split('<div class="exam-detail-bar">')[0];
+  const [timeCard,placeCard]=overview.split('data-schedule-section="place"');
+  assert.match(timeCard,/60%[\s\S]*data-schedule-section="time"[\s\S]*calendar-days[\s\S]*clock[\s\S]*09:00 – 11:00[\s\S]*120 分钟[\s\S]*08:30/);
   assert.doesNotMatch(timeCard,/FB 123|B14|Zone A|South Gate/);
-  assert.match(placeCard,/FB 123[\s\S]*B14[\s\S]*Zone A[\s\S]*South Gate/);
-  assert.doesNotMatch(placeCard,/120 分钟|提前 30 分钟入场/);
-  assert.doesNotMatch(panels[0][3],/Lecture 1–6|60%|Final reminder/);
-  assert.match(panels[1][3],/Lecture 1–6[\s\S]*60%[\s\S]*No books/);
-  assert.doesNotMatch(panels[1][3],/B14|Final reminder/);
-  assert.match(panels[2][3],/Final reminder[\s\S]*Bring your ID/);
-  assert.doesNotMatch(panels[2][3],/B14|Lecture 1–6/);
+  assert.match(placeCard,/map-pin[\s\S]*FB 123[\s\S]*armchair[\s\S]*B14/);
+  assert.doesNotMatch(placeCard,/120 分钟|Zone A|South Gate|区域|入口/);
+  assert.doesNotMatch(details,/post-count/);
+  assert.doesNotMatch(cal.sourceDetails({...entry,origin:'ebridge'}),/区域|入口/);
+  for(const label of ['查看信息来源','编辑考试','重新同步学校信息'])assert.ok(overview.includes('aria-label="'+label+'"'));
+  assert.match(overview,/提前 30 分钟入场/);
+  assert.doesNotMatch(overview,/Lecture 1–6|Final reminder/);
+  assert.match(panels[0][3],/Lecture 1–6[\s\S]*No books/);
+  assert.doesNotMatch(panels[0][3],/B14|60%|Final reminder/);
+  assert.match(panels[1][3],/Final reminder[\s\S]*Bring your ID/);
+  assert.doesNotMatch(panels[1][3],/B14|Lecture 1–6/);
   assert.doesNotMatch(details,/data-desk="(?:info|materials|papers|notebook)"/);
   desk.data.data.resources=[];
-  assert.match(cal.info(entry),/暂无老师通知/);
+  assert.match(cal.info(entry),/还没有与本场考核相关的公告/);
 });
 
-test('teacher tips highlight structured tips first and fall back to local extraction for related notices',()=>{
-  const {cal,entry,desk,render}=fixture();
+test('only notes for this sitting appear, latest open with the original alongside the full translation',()=>{
+  const {cal,entry,desk}=fixture();
+  const source={kind:'notice',course:entry.course,exam_ids:[entry.id,'resit'],review_status:'related',body:'Bring your ID',zh:'请携带学生证'};
   desk.data.data.resources=[
-    {id:'n-rel',exam_id:entry.id,kind:'notice',course:entry.course,title:'Exam tips',
-      body:'Welcome everyone.\n请务必携带学生证和无编程功能计算器。\nFocus on Lecture 3 to 6 for revision.\nFocus on Lecture 3 to 6 for revision.'},
-    {id:'n-other',exam_id:'other-exam',kind:'notice',course:entry.course,title:'Midterm note',
-      body:'Bring a red pen for midterm.'}
-  ];
-  render('materials');
-  const fallbackPanel=cal.info(entry).match(/<section id="exam-panel-notices"[^>]*>([\s\S]*?)<\/section>/)[1];
-  const tipsCard=fallbackPanel.match(/class="teacher-tips-card"[\s\S]*?<\/ul>\s*<\/div>/)[0];
-  assert.match(tipsCard,/老师重点提醒与建议/);
-  assert.match(tipsCard,/请务必携带学生证和无编程功能计算器/);
-  assert.equal((tipsCard.match(/Focus on Lecture 3 to 6 for revision\./g)||[]).length,1);
-  assert.doesNotMatch(tipsCard,/red pen/);
-  assert.ok(fallbackPanel.indexOf('teacher-tips-card')<fallbackPanel.indexOf('class="teacher-post"'));
-
-  entry.teacher_tips=['带官方非编程计算器','闭卷考试，禁止携带词典'];
-  const structuredPanel=cal.info(entry).match(/<section id="exam-panel-notices"[^>]*>([\s\S]*?)<\/section>/)[1];
-  const structuredCard=structuredPanel.match(/class="teacher-tips-card"[\s\S]*?<\/ul>\s*<\/div>/)[0];
-  assert.match(structuredCard,/带官方非编程计算器[\s\S]*闭卷考试，禁止携带词典/);
-  assert.doesNotMatch(structuredCard,/Focus on Lecture 3 to 6/);
-
-  delete entry.teacher_tips;
-  desk.data.data.resources[0].teacher_tips=[{text:'请提前 20 分钟到场签到',kind:'logistics',url:'https://core.xjtlu.edu.cn/mod/forum/discuss.php?d=6'}];
-  const noticeTipsPanel=cal.info(entry).match(/<section id="exam-panel-notices"[^>]*>([\s\S]*?)<\/section>/)[1];
-  const noticeTipsCard=noticeTipsPanel.match(/class="teacher-tips-card"[\s\S]*?<\/ul>\s*<\/div>/)[0];
-  assert.match(noticeTipsCard,/请提前 20 分钟到场签到/);
-  assert.doesNotMatch(noticeTipsCard,/Focus on Lecture 3 to 6/);
+    {...source,id:'early',title:'First note',updated:'2026-11-22'},
+    {...source,id:'recent',title:'Latest note',updated:'2026-12-06'},
+    {...source,id:'other',title:'Other exam',exam_ids:['else']},
+    {...source,id:'skip',title:'No target',review_status:'uncertain'}];
+  const html=cal.info(entry);
+  assert.match(html,/class="notice-list"[\s\S]*data-notice-id="recent" aria-current="true"[\s\S]*Latest note[\s\S]*First note[\s\S]*class="teacher-post"/);
+  assert.match(html,/查看原文[\s\S]*请携带学生证[\s\S]*Bring your ID/);
+  assert.equal((html.match(/class="teacher-post" id="teacher-post-\d+" hidden/g)||[]).length,1);
+  assert.doesNotMatch(html,/Other exam|No target|本课程其他通知|提取考试要求/);
 });
-
+test('Chinese reminders translate missing titles and bodies and retain the original',()=>{
+  const {cal,entry,desk,document}=fixture();
+  const notice={id:'legacy',kind:'notice',exam_id:entry.id,course:entry.course,title:'Exam reminder',body:'Bring identification'};
+  desk.data.data.resources=[notice];
+  const html=cal.info(entry);
+  assert.match(html,/class="teacher-post"[^>]*data-translate/);
+  assert.match(html,/<p data-en hidden>Bring identification/);
+  assert.match(file('exam-calendar.js'),/api\('\/api\/exams\/notice-translation'/);
+  assert.doesNotMatch(file('exam-calendar.js'),/api\/reading\/translate/);
+  assert.match(html,/查看原文/);
+  notice.review_status='related';notice.zh='请携带证件';
+  assert.match(cal.info(entry),/<p data-zh>请携带证件<\/p>/);
+  document.documentElement={lang:'en'};
+  assert.doesNotMatch(cal.info(entry),/data-translate|请携带证件|查看原文/);
+  document.documentElement.lang='zh-CN';
+  Object.assign(notice,{title:'考试提醒',body:'带好证件',zh:''});
+  assert.doesNotMatch(cal.info(entry),/data-translate|查看原文/);
+});
+test('deadline details and calendar order use the actual due time instead of the release',()=>{
+  const {cal,entry}=fixture();
+  const report={...entry,title:'报告 2',time_type:'deadline',release_date:'2026-12-08',period_days:'14',
+    date:'2026-12-22',due_time:'10:30',submission:'Learning Mall',seat:'B41',location:'Exam room'};
+  const html=cal.info(report);
+  assert.match(html,/10:30 截止[\s\S]*期限 14 天[\s\S]*Learning Mall[\s\S]*报告要求/);
+  assert.match(html,/Exam room[\s\S]*B41/);
+  assert.doesNotMatch(html,/开考|复习完成度/);
+  const final={...entry,start:'11:00',date:report.date};
+  assert.equal(cal.onDate([final,report],report.date)[0].title,report.title);
+  assert.equal(cal.onDate([final,report],report.release_date).length,0);
+});
 test('learning toolbar places source and progress at opposite ends and groups secondary actions',()=>{
   const {render,window,S,desk,ctx,document}=fixture();
   Object.assign(S,{course:{id:'lecture/5',title:'Lecture 5',learning_kind:'custom'}});
@@ -248,7 +333,7 @@ test('course library groups by week without redundant filters, exposes template 
   desk.data.data.resources=[{id:'r',kind:'material',course:entry.course,title:'Official lecture'}];
   window.StudyTemplates={options:()=>'<option value="concepts">知识点总结</option>',openModal:async()=>true};
   const list=render('materials');
-  assert.match(list,/课件目录/);assert.match(list,/搜索课件或笔记/);assert.match(list,/aria-label="目录分类"/);
+  assert.match(list,/课件目录/);assert.match(list,/搜索课件或笔记/);assert.doesNotMatch(list,/aria-label="目录分类"/);
   assert.doesNotMatch(list,/最近笔记|最近学习|total-count|desk-drop|导入课件|data-study="filters"|aria-label="筛选"|directory-filters/);
   assert.equal(list.match(/data-desk="import"/g).length,1);
   assert.doesNotMatch(file('study-desk.js'),/data-study="filters"|function filters\(/);
@@ -266,23 +351,25 @@ test('course library groups by week without redundant filters, exposes template 
   assert.doesNotMatch(render('original'),/class="review-file-tree|exam-rail|data-desk="tree"/);
 });
 
-test('note directory toggle lives with left navigation and reports open and closed states',()=>{
+test('note directory toggle lives with the notebook directory and reports open and closed states',()=>{
   const {render,window,S,ctx,document}=fixture();
   const headerActions='<div class="review-header-actions">note tools</div>';
   document.createElement=()=>({content:{querySelector:selector=>selector==='.review-header-actions'?{outerHTML:headerActions}:null}});
   const select=ctx.$;
   ctx.$=selector=>selector==='.content-scroll'?{}:select(selector);
   Object.assign(ctx,{header:()=>headerActions,readingToolbar:()=>'',notePage:()=>'',mountEditor(){},applyMarks(){},syncReadingTools(){}});
-  Object.assign(window,{ExamNotebook:{directory:()=>'<aside>note directory</aside>'},AgentChat:{mount(){}}});
+  Object.assign(window,{ExamNotebook:{directory:()=>'<aside><header><h2>笔记</h2><button data-desk="tree" aria-label="收起目录" aria-expanded="true"></button></header></aside>'},AgentChat:{mount(){}}});
   Object.assign(S,{course:{id:'a'},note:{id:'b'}});
+  const examSwitch=html=>html.match(/<div class="exam-switch">([\s\S]*?)<\/div>/)?.[1]||'';
   const closed=render('note');
-  assert.match(closed,/<div class="exam-switch">[^]*?data-desk="tree" aria-label="展开目录"[^>]*aria-expanded="false"[^]*?<\/div>/);
+  assert.doesNotMatch(examSwitch(closed),/data-desk="tree"/);
+  assert.match(closed,/data-desk="tree" aria-label="展开目录"[^>]*aria-expanded="false"/);
   assert.match(closed,/<div class="desk-actions"><div class="review-header-actions">note tools/);
-  assert.doesNotMatch(closed,/note directory/);
+  assert.doesNotMatch(closed,/<header><h2>笔记<\/h2>/);
   window.StudyDesk.expand();
   const open=render('note');
-  assert.match(open,/data-desk="tree" aria-label="收起目录"[^>]*aria-expanded="true"/);
-  assert.match(open,/note directory/);
+  assert.doesNotMatch(examSwitch(open),/data-desk="tree"/);
+  assert.match(open,/<aside><header><h2>笔记<\/h2>[^]*?data-desk="tree" aria-label="收起目录"[^>]*aria-expanded="true"/);
 });
 
 test('practice clock rounds upward and never becomes negative',()=>{
@@ -445,15 +532,16 @@ test('settings and statuses have a dedicated compact footer with no duplicates a
 test('exam details keep evidence, long messages, editing and field sources in the current workspace',()=>{
   const {entry,desk,cal,render}=fixture();
   Object.assign(entry,{evidence:'Legacy evidence',scope:'Units 1–4',field_sources:{scope:'Learning Mall · Revision'}});
-  desk.data.data.resources=[{id:'n1',kind:'notice',course:entry.course,module:'MAT101',title:'Notice',
+  desk.data.data.resources=[{id:'n1',exam_id:entry.id,kind:'notice',course:entry.course,module:'MAT101',title:'Notice',
     body:'<script>hello</script>\n'+'长'.repeat(24000)+' Last line',url:'https://example.invalid/'}];
   render('materials');const info=cal.info(entry);
-  assert.match(info,/Legacy evidence/);
-  assert.match(info,/依据 · Learning Mall · Revision/);
+  assert.match(cal.sourceDetails(entry),/Legacy evidence/);
+  assert.match(cal.sourceDetails(entry),/Learning Mall · Revision/);
   assert.match(info,/&lt;script&gt;hello&lt;\/script&gt;\n长{24000} Last line/);
   assert.doesNotMatch(info,/href=|data-school-read|校方原文|打开学校|<script>/);
   assert.match(info,/data-desk="edit"/);
-  assert.match(info,/data-desk="evidence"/);
+  assert.match(info,/data-exam-sources/);
+  assert.doesNotMatch(info,/data-desk="(?:formula|evidence|ai-extract)"|复习完成度|AI 提取/);
   assert.doesNotMatch(info,/exam-step|exam-next/);
 });
 test('completed and pending materials share one row per lecture, suppressing downloaded duplicates',()=>{
@@ -559,7 +647,7 @@ test('agenda has a single combined meter per exam, including repeat assessments 
   assert.match(sidebar,/aria-valuenow="65"/);
   assert.match(sidebar,/MAT101 Quiz 2/);
 });
-test('a note becomes the default destination of a finished lecture and a receipt can be undone',()=>{
+test('a finished lecture still previews its original and keeps its note and reversible receipt',()=>{
   const {render,entry,S,window}=fixture();
   S.resources=[{kind:'originals',id:'source-a',unit_id:'a',title:'Lecture',tags:{course:entry.course,weeks:[1]},available:true}];
   entry.progress={weeks:[1],knowledge:{done:1,total:1,percent:100},lessons:[
@@ -569,7 +657,8 @@ test('a note becomes the default destination of a finished lecture and a receipt
   assert.match(html,/data-study="file" data-id="note-a-b"/);
   assert.match(html,/标为未复习/);
   assert.match(html,/查看原课件/);
-  assert.match(html,/Lecture · 已学过/);
+  assert.match(html,/data-study="select" data-id="source-a"/);
+  assert.match(html,/class="lesson-document"><iframe[^>]*source-a\/preview\?flow=1/);
   assert.doesNotMatch(html,/data-filter="course"/);
   Object.assign(S,{view:'note',course:{id:'a'},note:{id:'b'}});
   const menu=window.StudyDesk.reviewMenuItems();
@@ -588,42 +677,76 @@ test('untimed practice shows question tools and handwritten answers count',()=>{
   assert.match(html,/data-part="prompt"/);
 });
 
-test('the chooser filters by source while the directory keys papers by ID',()=>{
-  const {room,window,render}=fixture();
+test('practice separates school papers and custom work and only creates inside the custom view',()=>{
+  const {room,window,render,desk,entry}=fixture();
+  const dir=window.PaperDirectory;
+  const questions=[{id:'q1',type:'single',options:['A','B'],prompt:'question',answer:[1]},
+    {id:'q2',type:'written',prompt:'Second prompt',explanation:'secret solution'}];
   room.R.data={drafts:[],attempts:[],review:[],materials:[],shelf:[],
-    papers:['past','past','sample','sample','classroom','classroom','simulation','simulation'].map((category,i)=>({
-      id:'p'+i,category,title:'同名卷',questions:[{id:'q'+i,type:'single',options:['A','B'],prompt:'question',answer:[1]}]}))};
+    papers:['past','past','sample','sample','classroom','classroom','simulation','mistakes'].map((category,i)=>({
+      id:'p'+i,category,title:'同名卷',questions}))};
+  desk.data.data.resources=[{id:'q',course:entry.course,kind:'quiz',title:'Practice Quiz'},
+    {id:'lecture',course:entry.course,kind:'material',title:'Ordinary Lecture'}];
   const blank=render('papers');
-  assert.equal((blank.match(/class="source-choice"/g)||[]).length,5);
-  assert.equal((blank.match(/<small>2 套/g)||[]).length,4);
-  assert.doesNotMatch(blank,/selectPaper|data-room="manual"|data-room="generate"/);
+  assert.match(blank,/学校试卷[\s\S]*自建试卷/);
+  assert.match(blank,/在线测验[\s\S]*Practice Quiz/);
+  assert.doesNotMatch(blank,/课程练习|添加试卷|Ordinary Lecture|data-room="newPaper"|compose-text|data-room="manual"/);
+  dir.enter('custom');
+  const create=render('papers');
+  assert.match(create,/新建试卷[\s\S]*今天想练习什么[\s\S]*AI 仿真卷[\s\S]*错题组卷[\s\S]*compose-text/);
+  assert.doesNotMatch(create,/compose-turn|在线测验/);
   room.R.data.shelf=['p0','p3','p5','p2','p1','p4','p6','p7'];
-  window.PaperDirectory.enter('p3');
+  dir.enter('p3');
   const full=render('papers');
-  assert.equal((full.match(/data-room="selectPaper"/g)||[]).length,8);
-  assert.equal((full.match(/data-room="addPaper"/g)||[]).length,1);
+  assert.equal((full.match(/data-room="selectPaper"/g)||[]).length,5);
+  assert.doesNotMatch(full,/data-room="newPaper"|compose-text|secret solution|正确答案/);
+  assert.match(full,/历年真题[\s\S]*老师样卷/);
   assert.match(full,/data-room="selectPaper" data-id="p3"[^>]+aria-current="page"/);
-  assert.match(full,/data-room="quick"[^>]*>[^]*?开始作答<\/button>/);
+  assert.match(full,/data-room="quick"[^>]*>开始作答<\/button>/);
   assert.match(full,/data-room="start"[^>]*>[^]*?限时<\/button>/);
   assert.match(full,/paper-state is-new/);
+  assert.match(full,/第 1 题[\s\S]*第 2 题[\s\S]*Second prompt/);
   for(const [has_attempt,state] of [[false,'started'],[true,'redo']]){
     room.R.data.drafts=[{id:'d',paper_id:'p3',paper:room.R.data.papers[3],index:0,has_attempt}];
     const resume=render('papers');
     assert.match(resume,new RegExp('paper-state is-'+state));
     assert.match(resume,/继续作答/);
-    assert.match(resume,/第 1 题 · 共 1 题/);
+    assert.match(resume,/第 1 题 · 共 2 题/);
     assert.doesNotMatch(resume,/开始作答|重做整卷/);
   }
   room.R.data.drafts=[];
-  assert.doesNotMatch(full,/bank-switch|练习题库|正确答案/);
-  assert.equal(window.PaperDirectory.group({title:'2024 Sample Paper',category:'past'}),'sample');
-  assert.equal(window.PaperDirectory.group({title:'2024 Sample Paper',category:'past',origin:'manual'}),'past');
-  room.R.data.shelf=[];
-  room.R.data.attempts=[{paper_id:'p3',id:'a'}];
-  const archived=render('papers');
-  assert.match(archived,/data-room="compileMistakes"[^>]*>错题组卷/);
-  assert.doesNotMatch(archived,/empty-history|data-desk="(?:history|mistakes)"/);
-  assert.doesNotMatch(archived,/data-room="selectPaper"/);
+  dir.enter('p6');
+  const custom=render('papers');
+  assert.equal((custom.match(/data-room="selectPaper"/g)||[]).length,4);
+  assert.match(custom,/data-room="newPaper"/);
+  assert.doesNotMatch(custom,/compose-text|在线测验/);
+  dir.enter('new');
+  assert.match(render('papers'),/compose-text/);
+  dir.enter('school');
+  dir.enter('custom');
+  assert.match(render('papers'),/data-id="p6"[^>]+aria-current="page"/);
+  // A title alone cannot overrule a confirmed classification.
+  assert.equal(dir.group({title:'2024 Sample Paper',category:'past'}),'past');
+  assert.equal(dir.group({title:'Revision 02',category:'sample',origin:'learning_mall'}),'sample');
+  assert.equal(dir.group({title:'2024 Sample Paper',category:'past',origin:'manual'}),'past');
+});
+test('school labels, path and saved documents agree in learning, paper previews and source selection',()=>{
+  const {entry,S,room,render,window,desk}=fixture();
+  S.resources=[{kind:'originals',id:'asset',filename:'KLMnaturals_26_27.pdf',tags:{course:entry.course},available:true}];
+  entry.progress={lessons:[{id:'asset',source:'asset',weeks:[],title:'Lecture',original_tree:true,
+    directory:['Week 2','Lecture'],notes:[]}],weeks:[]};
+  const html=render('materials');
+  assert.match(html,/Week 2[\s\S]*Lecture[\s\S]*data-study="begin"[^>]*>开始学习<\/button>\s*<\/header>[\s\S]*\/api\/library\/asset\/preview\?flow=1/);
+  assert.doesNotMatch(html,/KLMnaturals|查看总览/);
+  const m={kind:'past',origin:'etd',year:'2025',school_id:'etd',id:'file',title:'Discrete Maths',filename:'raw.pdf'};
+  desk.data.data.resources=[{id:'etd',course:entry.course,kind:'paper',title:'Duplicate listing'}];
+  room.R.data={papers:[],materials:[m],drafts:[],shelf:[],attempts:[],review:[]};
+  const papers=render('papers');
+  assert.match(papers,/2025 · Discrete Maths/);
+  assert.match(papers,/files\/file\/preview\?flow=1/);
+  assert.doesNotMatch(papers,/Duplicate listing|raw.pdf|新建试卷/);
+  assert.equal(window.CoursePicker.sources()[0].name,'Lecture');
+  assert.equal(window.CoursePicker.sources()[0].directory.join('/'),'课程课件/Week 2/Lecture');
 });
 
 test('choice review marks the actual options only and keeps the explanation',()=>{
@@ -671,8 +794,7 @@ test('desktop settings excludes profile and templates, remembers connected cloud
         ]};
       }
       return {};
-    },
-    accountAIHome:()=>`<div>${(ctx.accountAI?.agents||[]).map(a=>a.id).join(',')}</div>`});
+    }});
   vm.runInContext(file('desktop-settings.js'),ctx);
   await win.DesktopSettings.open('profile');
   assert.equal(win.DesktopSettings.tab(),'');
@@ -685,8 +807,10 @@ test('desktop settings excludes profile and templates, remembers connected cloud
   assert.equal(aiCalls,0);
   assert.doesNotMatch(page.innerHTML,/个人资料|data-preference="profile"|讲法与笔记模板|data-preference="templates"|正在检测/);
   assert.match(page.innerHTML,/data-preference="ai"[\s\S]*data-preference="school"/);
-  assert.match(content.innerHTML,/Codex CLI · 已连接/);
-  assert.doesNotMatch(content.innerHTML,/Claude Code|使用 API Key/);
+  assert.match(content.innerHTML,/Codex CLI<\/strong>[\s\S]*已连接/);
+  assert.equal((content.innerHTML.match(/<strong>Codex CLI<\/strong>/g)||[]).length,1);
+  assert.match(content.innerHTML,/data-preference="ai-add"[^>]*aria-label="添加 AI"[^>]*>\[plus\]<\/button>/);
+  assert.doesNotMatch(content.innerHTML,/Claude Code|ai-key-form|ai-routes/);
   assert.doesNotMatch(content.innerHTML,/ollama/);
 
   // Explicit refresh calls /api/ai, filters out ollama, and caches the cloud-only list
@@ -696,9 +820,11 @@ test('desktop settings excludes profile and templates, remembers connected cloud
   assert.equal(ctx.accountAI.agents.some(a=>a.id==='ollama'),false);
 
   const press=(preference,id)=>click({target:{closest:()=>({dataset:{preference,id}})},preventDefault(){}});
-  press('ai-switch');
+  await press('ai-add');
   assert.match(content.innerHTML,/Claude Code/);
-  assert.match(content.innerHTML,/使用 API Key…/);
+  assert.match(content.innerHTML,/data-preference="ai-api"[^>]*>.*API Key/);
+  assert.doesNotMatch(content.innerHTML,/Codex CLI|已添加/);
+  assert.match(content.innerHTML,/class="ai-more"\s*>/);
   assert.doesNotMatch(content.innerHTML,/npm install/);
   press('ai-guide','claude');
   assert.match(content.innerHTML,/npm install -g @anthropic-ai\/claude-code/);
@@ -714,7 +840,7 @@ test('desktop settings excludes profile and templates, remembers connected cloud
   win.DesktopSettings.hide(true);
   S.settings={agent:null,connected:false};
   await win.DesktopSettings.open('ai');
-  assert.match(content.innerHTML,/未连接/);
+  assert.match(content.innerHTML,/<h2>添加 AI<\/h2>/);
   assert.match(content.innerHTML,/GitHub Copilot CLI/);
   assert.equal(aiCalls,1);
 });
@@ -732,7 +858,7 @@ test('malformed location hash falls back to calendar instead of aborting boot',a
     icons(){},render(){},toast(){},StudyMarkdown:{mount(){}},md:v=>String(v),api:async()=>({exams:[],resources:[],etag:'e',agents:[]})});
   vm.runInContext(file('app.js').match(/^const esc = .*$/m)[0]+'\n'+file('app.js').match(/^const icon = .*$/m)[0],ctx);
   for(const path of ['desktop.js','exam-calendar.js','exam-preparation.js','classified-navigation.js','exam-files.js','study-desk.js',
-    'exam-room.js','paper-directory.js','practice-answer.js','exam-attempt.js','exam-library.js','exam-review.js'])vm.runInContext(file(path),ctx);
+    'exam-room.js','paper-directory.js','course-picker.js','paper-composer.js','practice-answer.js','exam-attempt.js','exam-library.js','exam-review.js'])vm.runInContext(file(path),ctx);
   window.StudyUnits={previewText:()=>false};
   await window.StudyDesktop.init();
   assert.equal(S.view,'calendar');
@@ -778,9 +904,80 @@ test('StudyTemplates.openModal opens templates in modal and refreshes StudyDesk 
   assert.equal(pickerRefreshed,2);
 });
 
-test('desktop AI lists six cloud CLIs and connects with an editable API model preset',async()=>{
+test('accountAIHome offers actionable install and login guides for cloud CLIs instead of dead disabled buttons',()=>{
+  const appSource=file('app.js');
+  const start=appSource.indexOf('let accountAI=null');
+  const end=appSource.indexOf('function renderAccount(');
+  const ctx=vm.createContext({
+    navigator:{},document:{createElement:()=>({style:{},select(){},remove(){}})},
+    esc:s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),
+    icon:n=>`[${n}]`,toast(){},S:{settings:{}}
+  });
+  vm.runInContext(appSource.slice(start,end),ctx);
+  vm.runInContext(`accountAI=${JSON.stringify({
+    agent:null,model:'',connected:false,
+    agents:[
+      {id:'codex',name:'Codex CLI',installed:false,logged_in:false},
+      {id:'claude',name:'Claude Code',installed:true,logged_in:false},
+      {id:'copilot',name:'GitHub Copilot CLI',installed:true,logged_in:false}
+    ]
+  })}`,ctx);
+  const collapsed=ctx.accountAIHome();
+  assert.match(collapsed,/ChatGPT \/ OpenAI 订阅/);
+  assert.match(collapsed,/data-action="agent-guide" data-id="codex"[^>]*>安装指引<\/button>/);
+  assert.match(collapsed,/data-action="agent-guide" data-id="claude"[^>]*>登录指引<\/button>/);
+  assert.match(collapsed,/data-action="agent-connect"[^>]*data-id="copilot"/);
+  assert.doesNotMatch(collapsed,/disabled>安装指引/);
+
+  vm.runInContext(`expandedAIGuide='codex'`,ctx);
+  const expanded=ctx.accountAIHome();
+  assert.match(expanded,/npm install -g @openai\/codex/);
+  assert.match(expanded,/codex login/);
+  assert.match(expanded,/data-action="copy-command"/);
+});
+
+test('onboarding shows only for unconfigured non-sample workspaces and remembers dismissal',async()=>{
+  function setup({sample=false,exams=[],school='',done=''}={}){
+    const storage={};
+    if(done)storage['ai-xue-onboarding-done']=done;
+    let shownTitle='',shownHtml='';
+    const modal={open:false,dataset:{},addEventListener(){},close(){this.open=false;}};
+    const win={
+      navigator:{userAgent:sample?'AiXueSample/2':'AiXueDesktop/2'},
+      StudyDesktop:{data:{data:{exams,preferred_school:school,school:'',etag:'e1'}},updateStatus(){}},
+      StudySchool:{status:()=>'未连接学校',open:async()=>{}},
+      DesktopSettings:{open:async()=>{}}
+    };
+    const doc={getElementById:()=>({open:false}),addEventListener(){}};
+    const ctx=vm.createContext({
+      window:win,document:doc,modal,
+      localStorage:{getItem:k=>storage[k]??null,setItem:(k,v)=>{storage[k]=v;}},
+      esc:s=>String(s),icon:n=>`[${n}]`,toast(){},
+      modalContent(t,b){shownTitle=t;shownHtml=b;modal.open=true;},
+      accountAI:{agent:null,agents:[{id:'codex',name:'Codex CLI',installed:false,logged_in:false}]},
+      accountAIHome:()=>'<div>AI</div>',
+      api:async()=>({agent:null,agents:[{id:'codex',name:'Codex CLI',installed:false,logged_in:false}]})
+    });
+    vm.runInContext(file('setup-guide.js'),ctx);
+    return {onboard:win.StudyOnboarding,storage,modal,getTitle:()=>shownTitle,getHtml:()=>shownHtml};
+  }
+  const fresh=setup();
+  assert.equal(fresh.onboard.maybeShow(),true);
+  assert.match(fresh.getTitle(),/欢迎使用 AI 学/);
+  assert.match(fresh.getHtml(),/1 · 连接 AI/);
+  assert.match(fresh.getHtml(),/2 · 连接学校/);
+  assert.match(fresh.getHtml(),/西交利物浦大学/);
+
+  assert.equal(setup({sample:true}).onboard.maybeShow(),false);
+  assert.equal(setup({done:'1'}).onboard.maybeShow(),false);
+  assert.equal(setup({school:'03zmrmn05'}).onboard.maybeShow(),false);
+  assert.equal(setup({exams:[{id:'e'}]}).onboard.maybeShow(),false);
+});
+
+test('first visit detects cloud CLIs without a manual refresh and retries API verification without losing the form',async()=>{
   const events={};
   const cache={};
+  let probes=0,attempts=0;
   const page={hidden:true,innerHTML:''};
   const content={innerHTML:''};
   const agents=[
@@ -802,17 +999,22 @@ test('desktop AI lists six cloud CLIs and connects with an editable API model pr
     aiOperation:async(_label,callback)=>callback(),
     updateAIState:async result=>{ctx.accountAI=result;S.settings=result;},
     api:async(path,data)=>{
-      if(path==='/api/ai')return {agent:null,connected:false,agents};
+      if(path==='/api/ai'){
+        probes++;
+        return {agent:null,connected:false,agents};
+      }
       assert.equal(path,'/api/ai/connect');
       assert.deepEqual(JSON.parse(JSON.stringify(data)),{
         agent:'api',preset:'deepseek',base_url:'https://api.deepseek.com/v1',
         model:'deepseek-chat',api_key:'test-only-credential'
       });
+      if(++attempts===1)throw Error('verification failed');
       return {agent:'api',preset:'deepseek',model:'deepseek-chat',connected:true,has_key:true,agents};
     }
   });
   vm.runInContext(file('desktop-settings.js'),ctx);
-  await win.DesktopSettings.open('ai',{refresh:true});
+  await win.DesktopSettings.open('ai');
+  assert.equal(probes,1);
   for(const name of ['Codex CLI','Claude Code','GitHub Copilot CLI','Gemini CLI','Qwen Code','Kimi CLI']){
     assert.ok(content.innerHTML.includes(name));
   }
@@ -820,7 +1022,7 @@ test('desktop AI lists six cloud CLIs and connects with an editable API model pr
     assert.ok(content.innerHTML.includes('>'+name+'</option>'));
   }
   assert.doesNotMatch(content.innerHTML,/Ollama|暂未开放|npm install|uv tool install/);
-  assert.match(content.innerHTML,/data-method="connect" data-id="gemini">验证并使用/);
+  assert.match(content.innerHTML,/data-method="connect" data-id="gemini">验证并连接/);
   events.click({target:{closest:()=>({dataset:{preference:'ai-guide',id:'kimi'}})},preventDefault(){}});
   assert.equal((content.innerHTML.match(/class="ai-command"/g)||[]).length,1);
   assert.match(content.innerHTML,/uv tool install --python 3.13 kimi-cli/);
@@ -841,10 +1043,70 @@ test('desktop AI lists six cloud CLIs and connects with an editable API model pr
   select.value='deepseek';
   events.change({target:select});
   key.value='test-only-credential';
+  await assert.rejects(events.submit({target:form,preventDefault(){}}),/verification failed/);
+  assert.equal(key.value,'test-only-credential');
+  assert.equal(S.settings.connected,false);
+  assert.doesNotMatch(JSON.stringify(cache)+content.innerHTML,/test-only-credential/);
   await events.submit({target:form,preventDefault(){}});
   assert.equal(key.value,'');
-  assert.match(content.innerHTML,/DeepSeek · 已连接/);
-  assert.match(content.innerHTML,/data-action="agent-disconnect">断开/);
-  assert.doesNotMatch(content.innerHTML,/test-only-credential|使用 API Key/);
+  assert.match(content.innerHTML,/DeepSeek<\/strong>[\s\S]*已连接/);
+  assert.match(content.innerHTML,/data-action="agent-disconnect" data-id="api:deepseek:deepseek-chat"/);
+  assert.doesNotMatch(content.innerHTML,/test-only-credential|ai-key-form/);
   assert.doesNotMatch(JSON.stringify(cache),/test-only-credential|deepseek-chat/);
+});
+
+test('a deadline quiz still has an exam outline, independent location and only supported fields',()=>{
+  const {cal,entry}=fixture();
+  const quiz={...entry,assessment_type:'考试',time_type:'deadline',due_time:'15:40',
+    release_note:'开课即发布',duration:'45 分钟',location:'EB441',submission:'Learning Mall',
+    online_url:'https://example.edu/quiz?attempt=1&lang=zh',seat:'-',weight:'5%',
+    question_types:'选择题 10 道',scope:'第 2 章',requirements:'可查阅纸质笔记，仅限第一题。',
+    scoring:'分数说明',instructions:'复习建议',teacher_tips:[{text:'旧摘要'}]};
+  const html=cal.info(quiz);
+  assert.match(html,/15:40 截止[\s\S]*45 分钟[\s\S]*开课即发布[\s\S]*EB441[\s\S]*Learning Mall/);
+  assert.match(html,/href="https:\/\/example.edu\/quiz\?attempt=1&amp;lang=zh"/);
+  assert.match(html,/考试大纲[\s\S]*题型与题量[\s\S]*考试范围[\s\S]*考试规则[\s\S]*仅限第一题/);
+  assert.doesNotMatch(html,/旧摘要|分数说明|复习建议|座位 -|作业要求|考纲要求/);
+  const missing=cal.info({...quiz,requirements:'',online_url:'javascript:alert(1)'});
+  assert.doesNotMatch(missing,/考试规则|javascript:|打开入口/);
+  assert.match(cal.info({...entry,submission:'在线会议',seat:'N\/A'}),/09:00 开始[\s\S]*在线会议/);
+});
+
+test('multiple appointments lead to one task and retain their own facts and sources',()=>{
+  const {cal,desk,entry}=fixture();
+  const task={id:'project',title:'课程项目',course:entry.course,assessment_type:'项目',
+    requirements:'附说明文档',weight:'20%',references:{weight:{source:'手册',evidence:'Project 20%'}},
+    arrangements:[
+      {key:'proposal',label:'提交选题',time_type:'deadline',date:entry.date,due_time:'14:00',submission:'线上提交'},
+      {key:'defence',label:'现场答辩',time_type:'fixed',date:entry.date,start:'11:00',location:'Room 1',
+       references:{location:{source:'课程公告',evidence:'Oral in Room 1'}}},
+      {key:'report',label:'提交报告',time_type:'deadline',timing:'第 8 周'}]};
+  desk.data.data.exams=[task,{...task,id:'resit',attempt:'resit'}];
+  const rows=cal.visibleExams(desk.data);
+  assert.equal(rows.length,3);
+  assert.ok(rows.every(s=>s.id==='project'));
+  assert.equal(cal.onDate(rows,entry.date)[0].slotKey,'defence');
+  const calendar=cal.home(desk.data);
+  assert.match(calendar,/data-exam="project" data-slot="proposal"/);
+  assert.match(calendar,/data-exam="project" data-slot="defence"/);
+  assert.doesNotMatch(calendar,/data-exam="resit"/);
+  const html=cal.info(task,'defence');
+  assert.match(html,/现场答辩[\s\S]*第 2 \/ 3 次安排[\s\S]*提交选题[\s\S]*提交报告/);
+  assert.match(html,/11:00 开始[\s\S]*Room 1[\s\S]*项目要求[\s\S]*附说明文档/);
+  assert.doesNotMatch(html,/线上提交/);
+  const source=cal.sourceDetails(cal.slotView(task,'defence'));
+  assert.match(source,/Project 20%/);assert.match(source,/Oral in Room 1/);
+  const single=cal.info({...task,arrangements:task.arrangements.slice(0,1)});
+  assert.doesNotMatch(single,/查看全部|第 1 \/ 1 次安排/);
+  assert.match(single,/14:00 截止[\s\S]*线上提交/);
+  assert.doesNotMatch(cal.info(task,'proposal'),/Room 1/);
+  assert.equal(task.date,undefined);
+  assert.equal(desk.data.data.exams.length,2);
+});
+
+test('a series total is identified as a total, without a fictional per-quiz percentage',()=>{
+  const {entry,cal}=fixture();
+  const html=cal.info({...entry,component:'每周测验',component_weight:'20%',component_rule:'取最高六次。'});
+  assert.match(html,/每周测验合计 20%[\s\S]*取最高六次/);
+  assert.doesNotMatch(html,/本次 20%|占比 20%/);
 });

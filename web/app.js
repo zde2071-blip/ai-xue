@@ -423,7 +423,7 @@ document.addEventListener('click',async event=>{
     }
   }catch(error){toast(error.message);}
 });
-let accountAI=null,aiBusy=false;
+let accountAI=null,aiBusy=false,expandedAIGuide='';
 function closeAccountMenu(){const root=$('#account-menu-root');if(root)root.innerHTML='';$('.profile-button')?.setAttribute('aria-expanded','false');}
 function showAccountMenu(){
  if(S.demonstration){modalContent('示例模式','<p class="modal-description">这里使用示例课程，不会修改你的资料。</p><a class="primary" href="/">返回我的学习资料</a>');return;}
@@ -431,33 +431,74 @@ function showAccountMenu(){
  root.innerHTML=`<div class="account-menu" role="menu" aria-label="设置"><button role="menuitem" data-action="settings">${icon('settings-2')}AI 服务设置</button></div>`;
  $('.profile-button')?.setAttribute('aria-expanded','true');icons();
 }
+const AI_CLI_META={
+ codex:{sub:'ChatGPT / OpenAI 订阅',install:'npm install -g @openai/codex',login:'codex login',hint:'需要 Node.js；安装后运行登录命令并选择 ChatGPT 账号登录。',caps:'文字与图片'},
+ claude:{sub:'Claude Pro / Max 订阅',install:'npm install -g @anthropic-ai/claude-code',login:'claude auth login',hint:'需要 Node.js；安装后运行登录命令并授权 Claude 账号。',caps:'文字与文档提取'},
+ copilot:{sub:'GitHub Copilot 订阅',install:'npm install -g @github/copilot',login:'copilot login',hint:'需要 Node.js；安装后运行登录命令并授权 GitHub 账号。',caps:'文字与文档提取'},
+ ollama:{sub:'本机模型',install:'',login:'ollama serve',hint:'仅使用本机 Ollama 服务。',caps:'仅使用本机模型'}
+};
+function copyCommandText(cmd){
+ const done=()=>toast('已复制命令，请粘贴到终端运行');
+ if(navigator.clipboard?.writeText){
+  navigator.clipboard.writeText(cmd).then(done).catch(()=>fallbackCopy(cmd,done));
+  return;
+ }
+ fallbackCopy(cmd,done);
+}
+function fallbackCopy(cmd,done){
+ const input=document.createElement('textarea');
+ input.value=cmd;input.style.position='fixed';input.style.opacity='0';
+ document.body.append(input);input.select();
+ try{document.execCommand('copy');done();}catch{toast('请手动复制：'+cmd);}
+ finally{input.remove();}
+}
+function agentSetupGuide(a){
+ const meta=AI_CLI_META[a.id];
+ if(!meta)return '';
+ const steps=[];
+ if(!a.installed&&meta.install){
+  steps.push(`<div class="agent-setup-step"><span>1. 安装命令行工具</span><div class="agent-cmd-row"><code>${esc(meta.install)}</code><button type="button" class="text-button" data-action="copy-command" data-cmd="${esc(meta.install)}">复制</button></div></div>`);
+ }
+ if(meta.login){
+  const n=!a.installed&&meta.install?'2. ':'';
+  steps.push(`<div class="agent-setup-step"><span>${n}登录对应账号</span><div class="agent-cmd-row"><code>${esc(meta.login)}</code><button type="button" class="text-button" data-action="copy-command" data-cmd="${esc(meta.login)}">复制</button></div></div>`);
+ }
+ return `<div class="agent-setup">${steps.join('')}<p>${esc(meta.hint)}完成后点击上方「重新检测」。</p></div>`;
+}
 function accountAIHome(){
- const login={codex:'codex login',claude:'claude auth login',copilot:'copilot login',ollama:'ollama serve'};
  const choices=accountAI.agents.map(a=>{
   const chosen=a.installed&&a.id===accountAI.agent;
   const local=a.id==='ollama',copilot=a.id==='copilot',models=a.models||[];
-  const status=!a.installed?'未检测到':local?(!a.running?'未启动':!models.length?'未找到本地模型':chosen&&models.includes(accountAI.local_model)?'已选用':'本地可用')
+  const meta=AI_CLI_META[a.id]||{sub:'',caps:'文字与文档提取'};
+  const status=!a.installed?'未安装 CLI':local?(!a.running?'未启动':!models.length?'未找到本地模型':chosen&&models.includes(accountAI.local_model)?'已选用':'本地可用')
     :copilot?(chosen?'上次验证通过':'待验证'):!a.logged_in?'请先登录':chosen?'已选用':'已登录';
-  const capabilities=local?'仅使用本机模型':a.id==='codex'?'文字与图片':'文字与文档提取';
+  const capabilities=local?'仅使用本机模型':meta.caps;
   const ready=a.installed&&(local?models.length>0:copilot||a.logged_in);
   const test=copilot||chosen&&!local;
-  const info=a.installed&&(!a.logged_in&&(!local||!a.running))&&!(chosen&&copilot);
-  return `<div class="agent-choice">
+  const needsGuide=!local&&(!a.installed||(!copilot&&!a.logged_in));
+  const open=expandedAIGuide===a.id;
+  const action=ready
+   ?`<button type="button" class="outline-button" data-action="agent-connect" data-method="${test?'connect':'select'}" data-id="${esc(a.id)}">${test?(chosen?'测试连接':'验证并使用'):chosen?'更新选择':'使用'}</button>`
+   :needsGuide
+    ?`<button type="button" class="outline-button" data-action="agent-guide" data-id="${esc(a.id)}" aria-expanded="${open}">${a.installed?(open?'收起登录':'登录指引'):(open?'收起指引':'安装指引')}</button>`
+    :`<button type="button" class="outline-button" disabled>${local?'未就绪':'不可用'}</button>`;
+  const label=meta.sub?`${esc(a.name)} <span class="agent-sub">${esc(meta.sub)}</span>`:esc(a.name);
+  return `<div class="agent-choice-wrap"><div class="agent-choice">
    <span class="agent-icon">${icon(local?'cpu':a.id==='claude'?'asterisk':'square-terminal')}</span>
-   <div class="agent-description"><strong>${esc(a.name)}</strong><small><span class="${chosen&&ready?'agent-active':''}">${esc(status)}</span> · ${capabilities}</small>
+   <div class="agent-description"><strong>${label}</strong><small><span class="${chosen&&ready?'agent-active':''}">${esc(status)}</span> · ${capabilities}</small>
    ${local&&models.length?`<select id="local-model" aria-label="选择 Ollama 模型">${models.map(m=>`<option value="${esc(m)}" ${accountAI.local_model===m?'selected':''}>${esc(m)}</option>`).join('')}</select>`:''}
-   ${info&&login[a.id]?`<details class="agent-guide"><summary>登录方法 ${icon('chevron-down')}</summary><p>在终端运行 <code>${esc(login[a.id])}</code> 后重新检测。</p></details>`:''}</div>
-   <button type="button" class="outline-button" data-action="agent-connect" data-method="${test?'connect':'select'}" data-id="${esc(a.id)}" ${ready?'':'disabled'}>${test?(chosen?'测试连接':'验证并使用'):chosen?'更新选择':'使用'}</button></div>`;
+   </div>${action}</div>${needsGuide&&open?agentSetupGuide(a):''}</div>`;
  }).join('');
  return `<div class="settings-page-title"><h2>本机 AI 服务</h2><button class="text-button" data-action="account-refresh">${icon('refresh-cw')}重新检测</button></div>
+ <p class="agent-copy agent-help">有 ChatGPT / Claude / GitHub Copilot 订阅但还没装 CLI？点击对应项的「安装指引」，复制命令到终端运行后再点「重新检测」。</p>
  <div class="agent-list">${choices}</div>
  <p class="agent-copy agent-help">云端 CLI 会收到你选择的资料，按对应账号计费。</p>
  <details class="agent-guide"><summary>连接与资料处理 ${icon('chevron-down')}</summary><p>重新检测只检查本机。测试连接、验证并使用会发送测试消息。云端服务遵循账号的记录设置，文档提取只发送可读取的文字。</p></details>
  <div id="modal-error" role="status" class="error-message"></div>
  ${accountAI.agent?'<button class="text-button agent-disconnect" data-action="agent-disconnect">断开 AI 学连接</button>':''}`;
 }
-function renderAccount(){
- if(window.DesktopSettings)return window.DesktopSettings.showAccount();
+function renderAccount(finished=false){
+ if(window.DesktopSettings)return window.DesktopSettings.showAccount(finished);
 
  modalContent('设置',`<div class="account-settings"><section class="account-settings-content">${accountAIHome()}</section></div>`);
 }
@@ -713,19 +754,33 @@ document.addEventListener('click',async e=>{
     else if(action==='settings')await showSettings();
     else if(action==='account-menu')showAccountMenu();
     else if(action==='account-ai'){renderAccount();}
+    else if(action==='agent-guide'){
+      expandedAIGuide=expandedAIGuide===button.dataset.id?'':button.dataset.id;
+      renderAccount();
+    }
+    else if(action==='copy-command'){
+      if(button.dataset.cmd)copyCommandText(button.dataset.cmd);
+    }
     else if(action==='account-refresh'){
       await aiOperation('正在检测本机 Agent…',async()=>{
-        await updateAIState(await api('/api/ai'));renderAccount();toast('已重新检测本机 Agent');
+        await updateAIState(await api('/api/ai'));
+        renderAccount();
+        toast('已重新检测本机 Agent');
       });
     }
     else if(action==='agent-connect'||action==='agent-disconnect'){
       const connect=action==='agent-connect';
+      if(!connect&&button.dataset.id?.startsWith('api:')&&!confirm('移除后会清除这个服务的 API Key，确定移除？'))return;
       const method=connect?button.dataset.method:'disconnect';
-      const data=connect?{agent:button.dataset.id}:{};
+      const data=connect
+        ?{agent:button.dataset.id,...(button.dataset.addOnly==='1'?{add_only:true}:{})}
+        :(button.dataset.id?{id:button.dataset.id}:{});
       if(data.agent==='ollama')data.local_model=$('#local-model')?.value;
       await aiOperation(connect?'正在连接…':'正在断开…',async()=>{
         const result=await api('/api/ai/'+method,data);
-        await updateAIState(result);renderAccount();toast(connect?'已连接 '+result.model:'已断开');
+        await updateAIState(result);
+        renderAccount(true);
+        toast(connect?(button.dataset.addOnly==='1'?'已添加 AI 服务':'已连接 '+result.model):'已移除');
       });
     }
     else if(action==='close-modal'&&!modal.dataset.working)modal.close();

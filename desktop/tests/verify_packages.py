@@ -1,5 +1,7 @@
 """Check release artifacts without installing or opening a visible window."""
 import argparse
+import platform
+import plistlib
 from filecmp import cmp
 from pathlib import Path
 import subprocess
@@ -10,7 +12,8 @@ from backend_smoke import check
 
 DESKTOP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DESKTOP))
-from resources import OUT, ROOT, PYTHON_SOURCES, copy_assets, python_source_path
+from resources import OUT, ROOT, PYTHON_SOURCES, VERSION, copy_assets, python_source_path
+from updates import mac_settings
 
 
 def verify_assets(app):
@@ -55,7 +58,7 @@ def verify_bundle(local, mounted):
 
 
 def mac():
-    image, = OUT.glob('AI-Xue-*-macOS-*.dmg')
+    image = OUT / f'AI-Xue-{VERSION}-macOS-{platform.machine()}.dmg'
     subprocess.run(['hdiutil', 'verify', '-quiet', image], check=True)
     with tempfile.TemporaryDirectory() as temp:
         mount = Path(temp)/'mounted'
@@ -66,6 +69,10 @@ def mac():
             app = mount/'AI 学.app'
             subprocess.run(['codesign', '--verify', '--deep', '--strict', app], check=True)
             subprocess.run(['plutil', '-lint', app/'Contents/Info.plist'], check=True)
+            metadata = plistlib.loads((app/'Contents/Info.plist').read_bytes())
+            assert metadata['CFBundleVersion'] == VERSION
+            assert mac_settings(platform.machine()).items() <= metadata.items()
+            assert (app/'Contents/Frameworks/Sparkle.framework/Sparkle').is_file()
             verify_bundle(OUT/app.name, app)
             verify_files(app/'Contents/Resources')
             verify_assets(app/'Contents/Resources/service/_internal')
@@ -77,7 +84,7 @@ def mac():
 
 
 def windows(tool):
-    installer, = OUT.glob('AI-Xue-*-Windows-x64.exe')
+    installer = OUT / f'AI-Xue-{VERSION}-Windows-x64.exe'
     source = OUT/'windows-x64'
     paths = verify_files(source)
     verify_assets(source/'app')
@@ -86,7 +93,7 @@ def windows(tool):
         assert cmp(python_source_path(name), source/'app'/rel, shallow=False), rel
     assert cmp(DESKTOP/'backend.py', source/'app/desktop/backend.py', shallow=False)
     assert (DESKTOP/'shared/school-reader.js').read_bytes() in (source/'Study.exe').read_bytes()
-    for key in ('Study.exe', 'runtime/python.exe', 'WebView2Loader.dll', 'app/server.py',
+    for key in ('Study.exe', 'runtime/python.exe', 'WebView2Loader.dll', 'BouncyCastle.Cryptography.dll', 'app/server.py',
                 'app/desktop/backend.py', 'app/web/index.html', 'app/data/universities.json.gz'):
         assert source/key in paths
     with tempfile.TemporaryDirectory() as temp:

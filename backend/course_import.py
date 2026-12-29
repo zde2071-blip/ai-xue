@@ -67,7 +67,8 @@ def import_course(app, data, source_item=None):
         raw = base64.b64decode(data.get('file', ''), validate=True) if data.get('file') else app.clean_text(data.get('text'), 150001).encode()
     except ValueError:
         raise app.Problem('文件内容无效，请重新选择。')
-    if len(raw) > 15 * 1024 * 1024:
+    from original_inputs import local_limit
+    if len(raw) > local_limit(source_item):
         raise app.Problem('单份文件不能超过 15 MB。')
     # Text files already are text. Binary originals go to the model unchanged.
     text = app.extract(name, raw) if Path(name).suffix.lower() in ('.md','.txt') else ''
@@ -79,7 +80,10 @@ def import_course(app, data, source_item=None):
     type_name=data['tags'].get('class_type',fields.get('class_type','')) if isinstance(data.get('tags'),dict) else fields.get('class_type','')
     learning_kind=data.get('learning_kind') or app.settings_store().default_note_kind(type_name)
     if not app.template_store().has(learning_kind):raise app.Problem('学习模板不存在，请重新选择。')
-    title, overview, blocks = app.make_outline(app.clean_text(data.get('title') or Path(name).stem, 150), '请直接阅读随消息附带的原件。', method,learning_kind,originals=[{'filename':name,'raw':raw}])
+    original = {'filename': name, 'raw': raw}
+    if source_item and source_item.get('school_source'):
+        original['school_original'] = True
+    title, overview, blocks = app.make_outline(app.clean_text(data.get('title') or Path(name).stem, 150), '请直接阅读随消息附带的原件。', method,learning_kind,originals=[original])
     cid = app.uid()
     c = {'id': cid, 'title': title, 'overview': overview, 'blocks': blocks, 'method': method,
          'source_name': name, 'source_file': 'source' + Path(name).suffix.lower(), 'demo': False,

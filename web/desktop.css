@@ -10,6 +10,7 @@
 .desk-actions .primary{padding-inline:14px}
 .desk-actions [data-alert]{position:relative}
 .desk-actions [data-alert]:after{content:"";position:absolute;right:4px;top:4px;width:5px;height:5px;background:var(--ink);border-radius:50%}
+[data-desk="check"][aria-busy="true"] svg{animation:spin 1.2s linear infinite}
 .desk-actions [data-desk=agenda] svg{width:13px}
 .desk-actions [data-desk=agenda] small{font-weight:400}
 .desk-nav{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);padding-inline:14px 20px}
@@ -60,20 +61,70 @@
 .desktop-status button:last-child{margin-left:auto;flex:none}
 .desktop-status svg{width:14px;height:14px;stroke-width:1.7}
 .desktop-status{gap:8px}
-.ai-settings,.school-connection{max-width:620px}
-.ai-service-row,.connection-row{min-height:42px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.ai-service-row strong,.connection-row strong{font-size:14px;font-weight:600}
-.ai-service-row strong{margin-right:auto}
-.ai-service-row>svg,.connection-row>svg{width:16px;height:16px;flex:none}
-.ai-dot{flex:none;width:7px;height:7px;border-radius:50%;background:#888}
-.ai-dot[data-ready=true]{background:#38805e}
-.ai-choice{border-top:1px solid var(--line)}
-.ai-command{display:flex;align-items:center;gap:8px;padding:0 0 8px 24px}
-.ai-command code{min-width:0;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
-.ai-key{margin-top:14px;font-size:13px}
-.ai-key small,.connection-row small{color:var(--sub)}
-.school-connection-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px}
-.school-connection>.remember-school{margin-top:12px}
+/* The two connection screens share the same column, heading and service rows. */
+.settings-content>:is(.ai-settings,#school-settings){max-width:640px}
+.preference-title,.ai-service-row,.connection-row,.ai-intro,.ai-submit,.ai-route-row,.ai-probe,.ai-command>div{display:flex;align-items:center;gap:12px}
+.preference-title{min-height:36px;margin-bottom:24px;gap:8px}
+.preference-title h2{margin-right:auto}
+.preference-title .preference-add{width:36px;height:36px;padding:0}
+.preference-title .preference-add svg{width:19px;height:19px;stroke-width:2}
+.service-icon{display:grid;place-items:center;width:42px;height:42px;border-radius:11px;background:#f2f3f5;color:#414650;flex:none}
+.service-icon svg{width:21px;height:21px}
+.service-name{display:grid;min-width:0;gap:3px;margin-right:auto;line-height:1.5;overflow-wrap:anywhere}
+.service-name strong{font-size:15px;font-weight:550}
+.service-name small,.setup-connect,.ai-submit small,.ai-intro,.ai-empty,.ai-probe,.ai-command,.ai-routes small{font-size:13px;color:var(--sub);line-height:1.6}
+.service-name small,.ai-routes small{color:var(--muted)}
+.ai-service-row,.connection-row{min-height:72px;padding-block:12px;gap:14px}
+.ai-default-tag{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--sub);flex:none}
+.ai-dot{width:7px;height:7px;border-radius:50%;background:#31835d}
+.ai-settings .service-remove{color:var(--muted)}
+.ai-settings .service-remove svg{width:16px;height:16px}
+.ai-settings .service-remove:hover:not(:disabled){color:var(--red);background:#fdf4f3}
+.ai-routes,.ai-more{margin-top:14px;border-top:1px solid var(--line)}
+.ai-settings summary,#school-settings .school-info summary{display:flex;align-items:center;gap:9px;color:var(--sub);font-size:14px;min-height:50px}
+.ai-settings summary:hover,#school-settings .school-info summary:hover{color:var(--ink)}
+.ai-settings summary svg,#school-settings .school-info summary svg{width:16px;height:16px}
+.ai-settings details[open]>summary .lucide-chevron-right,#school-settings details[open]>summary .lucide-chevron-right{transform:rotate(90deg)}
+.ai-routes small{margin-left:auto}
+.ai-routes-list{display:grid;gap:14px;padding:10px 0}
+.ai-route-row{justify-content:space-between}
+.ai-route-row select{width:56%;max-width:100%;font-size:13px;min-height:38px}
+.ai-methods{display:flex;gap:3px;padding:4px;border-radius:11px;background:#f2f3f5}
+.ai-methods button{display:flex;align-items:center;justify-content:center;flex:1;gap:8px;min-height:36px;font-size:14px;font-weight:500;border-radius:8px;color:var(--sub)}
+.ai-methods button:hover{color:var(--ink)}
+.ai-methods button[aria-pressed=true]{background:white;color:var(--ink);box-shadow:0 1px 3px #12162217}
+.ai-methods svg{width:16px;height:16px}
+.ai-intro,.ai-submit{justify-content:space-between;margin:17px 0 5px}
+.ai-intro .text-button{margin-right:-7px}
+.ai-settings .ai-more summary{font-size:13px}
+.ai-command{margin:0 0 12px 56px}
+.ai-command>div{background:var(--surface);border-radius:8px;justify-content:space-between;padding:4px 5px 4px 12px;margin-top:6px}
+.ai-command code{min-width:0;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;color:var(--ink)}
+.ai-probe,.ai-empty{padding:22px 0}
+.ai-settings #modal-error{display:flex;align-items:center;gap:8px}
+.ai-settings #modal-error:not(:empty){position:sticky;bottom:0;background:white;padding-block:10px}
+.ai-settings #modal-error:has(svg){color:var(--sub)}
+.ai-settings .field{gap:8px;margin-top:20px}
+.ai-settings .field-label{font-weight:500;color:var(--ink)}
+#ai-key-form :is(input,select){min-height:40px;width:100%;border-color:#dfe1e5}
+.ai-settings .ai-submit{margin-top:22px}
+.ai-submit button{min-height:36px;padding-inline:20px}
+@media(max-width:540px){
+  .preference-title{margin-bottom:16px}
+  .ai-service-row,.connection-row{gap:9px}
+  .service-icon{width:35px;height:35px;border-radius:9px}
+  .service-icon svg{width:18px;height:18px}
+  .service-name strong{font-size:14px}
+  .service-name small,.ai-default-tag,.ai-intro,.ai-routes small{font-size:12px}
+  .ai-command{margin-left:0}
+  .ai-configured-item .text-button{padding-inline:4px}
+  .ai-route-row{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+  .ai-route-row select{width:100%}
+  .ai-submit{align-items:stretch;flex-direction:column}
+  .ai-submit button,.ai-methods button{min-height:40px}
+  .ai-intro{align-items:baseline;gap:8px}
+  #ai-key-form :is(input,select){font-size:16px}
+}
 #desktop-settings{position:fixed;inset:0 0 24px;z-index:125;display:grid;grid-template-rows:var(--bar) minmax(0,1fr);background:white}
 .settings-top{display:flex;align-items:center;gap:16px;padding:0 20px;border-bottom:1px solid var(--line)}
 .settings-top>span{color:#bdbdbd}
@@ -126,12 +177,34 @@
 .agent-guide[open] summary svg{transform:rotate(180deg)}
 .agent-guide p{margin-top:6px;color:var(--muted);max-width:64ch}
 .agent-guide code{color:var(--ink);user-select:text;-webkit-user-select:text}
+.agent-choice-wrap{border-bottom:1px solid var(--line)}
+.agent-choice-wrap>.agent-choice{border-bottom:0}
+.agent-sub{font-size:12px;font-weight:400;color:var(--muted);margin-left:6px}
+.agent-setup{margin:0 0 14px 54px;padding:12px 14px;border-radius:10px;background:#f8f8f8;border:1px solid var(--line);display:flex;flex-direction:column;gap:10px;font-size:13px}
+.agent-setup-step{display:flex;flex-direction:column;gap:5px}
+.agent-setup-step>span{color:var(--sub);font-size:12px}
+.agent-cmd-row{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:7px;padding:4px 4px 4px 10px;min-width:0}
+.agent-cmd-row code{flex:1;min-width:0;font:12.5px ui-monospace,SFMono-Regular,monospace;color:var(--ink);overflow-x:auto;white-space:nowrap;user-select:text;-webkit-user-select:text}
+.agent-cmd-row .text-button{min-height:26px;padding:2px 9px;font-size:12px;flex:none}
+.agent-setup>p{font-size:12px;color:var(--muted);line-height:1.65;margin:0}
+.onboarding-steps{display:flex;align-items:center;gap:8px;margin-bottom:18px;font-size:12px;color:var(--muted)}
+.onboarding-steps span{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#f4f4f4}
+.onboarding-steps span[aria-current="step"]{background:var(--ink);color:#fff;font-weight:500}
+.onboarding-card{padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:#fafafa;display:flex;flex-direction:column;gap:12px;margin:14px 0}
+.onboarding-card strong{font-size:15px}
+.onboarding-card p{font-size:13px;color:var(--sub);line-height:1.7}
+.onboarding-card-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.onboarding-ai-list .agent-setup{margin-left:0}
+.onboarding-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:16px;margin-top:8px;border-top:1px solid var(--line)}
+.onboarding-footer>div{display:flex;align-items:center;gap:8px}
+@media(max-width:600px){.agent-setup{margin-left:0}}
 
 button > svg[aria-hidden="true"],summary > svg[aria-hidden="true"]{pointer-events:none}
 .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%);border:0}
 
 @media(max-width:480px){
-  .first-exam button{font-size:13px;gap:4px}
-  .first-exam button svg{display:none}
-  .first-exam .primary[data-desk=add]{margin-left:4px;padding-inline:10px}
+  .first-exam .quiet-action svg{display:none}
 }
+
+.desk-body.view-note{position:relative}
+.desk-body.view-note>.tree-expand{position:absolute;top:10px;left:10px;z-index:20}

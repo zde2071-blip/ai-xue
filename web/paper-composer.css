@@ -1,0 +1,68 @@
+.paper-composer{display:flex;flex-direction:column;align-items:center;overflow:auto;overscroll-behavior:contain;min-height:0;background:white}
+.compose-main,.compose-thread>div,.compose-local{width:min(680px,calc(100% - 72px));margin-inline:auto;flex:none}
+.empty-dialogue .compose-main{margin-block:auto;padding:28px 0 clamp(40px,12vh,115px)}
+.compose-main>h1{text-align:center;font-size:23px;font-weight:550;letter-spacing:-.4px}
+.compose-shortcuts,.compose-actions,.composition-plan :is(header,footer),.compose-head,.compose-local footer,.plan-split{display:flex;align-items:center;gap:12px}
+.compose-shortcuts{justify-content:center;margin:24px 0 20px}
+.compose-shortcuts button{font-size:13px;padding:8px 13px;gap:7px;border-radius:10px}
+.compose-shortcuts svg,.compose-actions svg,.compose-wait svg{width:16px;height:16px}
+#compose-prompt{padding:13px 12px 10px;border:1px solid #ddd;border-radius:16px;box-shadow:0 2px 8px #00000008;background:white}
+#compose-prompt:focus-within{border-color:#b5b5b5}
+#compose-text{width:100%;display:block;resize:none;min-height:64px;max-height:150px;padding:3px 5px;border:0;outline:none;background:none;box-shadow:none;line-height:1.75;font:14px/1.75 system-ui}
+.compose-actions{gap:2px}
+.compose-actions .quiet-action,.compose-head .quiet-action,.composition-plan .quiet-action{font-size:13px;color:var(--sub);min-height:30px;padding:6px;flex:none}
+.compose-actions .desk-menu>summary{justify-content:center;padding:0}
+.compose-actions .desk-menu>div{top:auto;bottom:calc(100% + 4px);right:auto;left:0}
+.compose-actions .desk-menu button{justify-content:flex-start}
+.compose-send{margin-left:auto;display:grid;place-items:center;width:32px;height:32px;min-height:32px;border-radius:10px;background:#222;color:white}
+.compose-send:disabled{background:#eee;color:#aaa;opacity:1}
+.compose-send:not(:disabled):hover{background:#444}
+.compose-send svg{width:18px;height:18px}
+.compose-main>small{display:block;text-align:center;margin-top:11px;color:var(--muted);font-size:12px;line-height:1.5}
+.in-dialogue{overflow:hidden}
+.compose-head{width:100%;justify-content:space-between;min-height:56px;padding:10px 20px;border-bottom:1px solid var(--hair)}
+.compose-head h1{font-size:16px;font-weight:550}
+.compose-thread{width:100%;position:relative;flex:1;min-height:0;overflow:auto;padding-block:22px 5px;overscroll-behavior:contain}
+.in-dialogue .compose-main{padding:12px 0 16px}
+.in-dialogue #compose-text{min-height:40px}
+.compose-turn{font-size:14px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:18px}
+.compose-turn.user{background:#f4f4f4;width:fit-content;max-width:85%;padding:9px 15px;border-radius:14px;margin-left:auto}
+.compose-wait{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--sub)}
+.compose-wait svg{animation:spin 1s linear infinite}
+.compose-error{margin:0 0 8px;font-size:13px;line-height:1.6;color:var(--red,#a24646);overflow-wrap:anywhere}
+.composition-plan{padding:14px 18px 16px;border:1px solid var(--line);border-radius:14px}
+.composition-plan :is(header,footer),.compose-local footer{justify-content:space-between}
+.composition-plan h2,.compose-local h1{font-weight:550;font-size:16px;overflow-wrap:anywhere}
+.composition-plan p,.compose-local p{font-size:14px;color:var(--sub);line-height:1.8;margin:6px 0 12px;overflow-wrap:anywhere}
+.composition-plan .plan-meta{font-size:13px;color:var(--muted);margin-top:0}
+.compose-sources{max-height:184px;overflow:auto;scrollbar-width:thin}
+.compose-sources>div{display:flex;align-items:center;gap:9px;color:var(--sub);padding:3px 0 3px 3px;font-size:13px}
+.compose-sources>div>span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.compose-sources>div svg{width:15px;height:15px;flex:none}
+.compose-sources .icon-button{width:26px;min-height:26px;height:26px}
+.plan-split{font-size:13px;color:var(--sub);margin-top:14px}
+.plan-split select{font-size:13px;width:auto;padding:4px 8px}
+.composition-plan footer,.compose-local footer{border-top:1px solid var(--hair);margin-top:13px;padding-top:14px}
+.composition-plan footer small,.compose-local small{color:var(--muted);font-size:12px;line-height:1.6}
+.composition-plan .primary,.compose-local .primary{white-space:nowrap}
+.compose-local{padding-block:40px}
+.compose-local h1{font-size:21px;margin:22px 0 12px}
+.compose-local .quiet-action{padding-left:0;color:var(--sub)}
+.compose-local label,.mistake-types,.mistake-list>div{display:flex;gap:10px;align-items:center;font-size:14px;cursor:pointer}
+.mistake-types{gap:28px;margin:22px 0 12px}
+.mistake-list{padding-block:10px;border-top:1px solid var(--hair)}
+.mistake-list>div{padding:9px 0}
+.mistake-list label{flex:1;overflow-wrap:anywhere}
+.compose-local input[type=checkbox]{width:16px;height:16px;flex:none;accent-color:#252525;appearance:auto;margin:0}
+@media(max-width:660px){
+  .compose-main,.compose-thread>div,.compose-local{width:calc(100% - 32px)}
+  .compose-main>h1{font-size:20px}
+  .compose-head{padding:6px 16px;min-height:44px}
+  .compose-shortcuts{gap:8px;margin:18px 0 14px}
+  .compose-shortcuts button{padding:7px 10px}
+  .composition-plan{padding:10px 12px}
+  .compose-main>small{font-size:11px;margin-top:7px}
+  .in-dialogue .compose-main{padding-bottom:10px}
+  .compose-thread{padding-top:14px}
+  .compose-local{padding-block:20px}
+}

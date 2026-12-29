@@ -103,7 +103,7 @@
    const aside=document.createElement('aside');aside.className='learning-source';aside.dataset.sourceKey=key;aside.setAttribute('aria-label','原始材料');
    const pending=c.id==='importing',name=c.source_name||c.title,ext=name.split('.').pop().toLowerCase();
    const source='/api/courses/'+encodeURIComponent(c.id)+'/source';
-   const url=pending?localSourceUrl:source+'-preview';
+   const url=pending?localSourceUrl:source+'-preview?flow=1';
    const local=pending?importRetry?.file:null;
    const showText=!S.demonstration&&(!pending||local)&&(ext==='md'||ext==='txt');
    const preview=`<iframe title="原始材料预览" src="${esc(url)}"></iframe>`;

@@ -39,7 +39,7 @@ test('live editor round trip preserves metadata comments tables and math',()=>{
 test('local agent selection is available without a provider profile',()=>{
  const result=vm.runInContext(`accountAI={agents:[{id:'codex',installed:true,name:'Codex CLI'},{id:'claude',installed:false,name:'Claude Code'}]};accountAIHome()`,context);
  assert.match(result,/Codex CLI/);
- assert.match(result,/data-id="claude" disabled/);
+ assert.match(result,/data-action="agent-guide" data-id="claude"[^>]*>安装指引<\/button>/);
  assert.doesNotMatch(result,/API Key|服务商|type="password"/);
 });
 test('typed continuation remains a question about the current module',()=>{

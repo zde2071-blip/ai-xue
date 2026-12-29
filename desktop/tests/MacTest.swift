@@ -20,34 +20,29 @@ extension Desktop {
                 await waitFor("Array.from(document.querySelectorAll('.calendar-week[data-window] [data-days-left]'),b=>b.dataset.daysLeft).join(',')==='1,3,7' && new Set(Array.from(document.querySelectorAll('.calendar-week[data-window] [data-days-left]'),b=>getComputedStyle(b).backgroundColor)).size===3","three distinct countdown markers")
                 try await js("Array.from(document.querySelectorAll('.day-exam')).find(el=>el.innerText.includes('ADS102 期末')).click()")
                 await waitFor("S.view==='materials' && !StudyDesktop.data.pending","sample info")
-                try await click(".file-order summary")
-                try await click("[data-file-order=type]")
-                await waitFor("document.querySelector('.file-order[open]') && document.querySelector('.tree-folder .tree-folder') && ExamFiles.order('lessons').join(',')==='week,type'","ordered week and type groups")
-                try await click("[data-file-order=week]")
-                try await click("[data-file-order=type]")
-                await waitFor("document.querySelectorAll('.lesson-item').length===4 && !document.querySelector('.tree-folder')","flat file directory")
-                try await click("[data-file-order=week]")
-                try await click(".file-order summary")
-                print("PASS WebKit nested and ungrouped lesson directory")
+                await waitFor("document.querySelectorAll('.lesson-item').length===4 && document.querySelector('.lesson-document')","sample learning directory")
+                try await js("Array.from(document.querySelectorAll('.lesson-open')).find(n=>n.innerText.includes('Counting')).click()")
+                await waitFor("document.querySelector('.lesson-document')?.innerText.includes('How many ways') && document.querySelector('.lesson-focus [data-study=begin]')?.innerText==='开始学习'","inline sample preview")
+                print("PASS WebKit school titles and preview without starting study")
                 let wasRead = ProcessInfo.processInfo.environment["AIXUE_RESUME_SAMPLE"] == "1"
                 await waitFor("StudyDesktop.current().progress.knowledge.done===\(wasRead ? 1 : 0)","sample review receipt")
                 try await click(".desk-bar [data-desk=papers]")
-                await waitFor("document.querySelectorAll('[data-room=selectPaper]').length===3 && !StudyDesktop.data.pending","sample directory")
-                try await click("[data-room=addPaper]")
-                try await click("[data-room=category][data-key=simulation]")
-                await waitFor("document.querySelectorAll('#sheet-picker [data-room=pickPaper]').length===2","both sample sets in picker")
+                await waitFor("document.querySelector('[data-shelf=custom]') && !StudyDesktop.data.pending","sample directory")
+                try await click("[data-shelf=custom]")
+                await waitFor("document.querySelectorAll('[data-room=selectPaper]').length>=3","sample sets")
+                try await click("[data-room=newPaper]")
+                await waitFor("document.querySelector('#compose-text') && !document.querySelector('.compose-thread')","empty composer")
                 try await click("[data-room=generate]")
                 try await click("[data-room=moreSets]")
                 await waitFor("document.querySelector('#modal[open] [data-connect-ai]') && document.querySelector('[name=quantity]').value==='2'","choose multiple sets before connecting")
                 try await click("#modal [data-action=close-modal]")
-                try await click("[data-room=addPaper]")
                 let reading = (try await view.evaluateJavaScript("!!S.capabilities?.translate")) as? Bool == true
                 await waitFor("ExamRoom.R.data.papers.filter(p=>p.category==='simulation').length===2 && ExamRoom.R.data.papers.some(p=>p.questions.length===8 && p.questions.filter(q=>q.source_kind==='classroom').length===1)","sample mixed set")
                 try await js("Array.from(document.querySelectorAll('[data-room=selectPaper]')).find(el=>el.innerText.includes('选择题仿真')).click()")
                 if reading {
                     if !wasRead {
-                        await waitFor("document.querySelector('article>footer [data-room=quick]')","direct answering with practice mode")
-                        try await click("article>footer [data-room=quick]")
+                        await waitFor("document.querySelector('article>header [data-room=quick]')","direct answering with practice mode")
+                        try await click("article>header [data-room=quick]")
                         await waitFor("S.view==='mock' && !ExamRoom.R.busy && document.querySelector('[data-part=prompt] p')","sample exam prompt")
                         try await js("""
                           const p = document.querySelector('[data-part=prompt] p'), text=p.firstChild;
@@ -57,6 +52,8 @@ extension Desktop {
                           p.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
                           """)
                         try await click(".question-selection [data-kind=translate]")
+                    } else {
+                        try await click(".resume-paper [data-room=resume]")
                     }
                     await waitFor("document.querySelector('.trace-translate')?.innerText.includes('probability') && !ExamRoom.R.busy && !document.querySelector('.solution-block')","sample offline question translation")
                     try await click(".desk-bar [data-desk=papers]")
@@ -64,6 +61,7 @@ extension Desktop {
                 }
                 try await click(".desk-bar [data-desk=materials]")
                 try await click(".lesson-item:has([data-study=receipt]) .lesson-open")
+                try await click(".lesson-focus [data-study=file]")
                 await waitFor("S.view==='note' && StudyDesktop.current().progress.knowledge.done===1","sample note")
                 if reading {
                     try await js("""
@@ -99,7 +97,30 @@ extension Desktop {
         precondition(Command.decode("{}") == nil)
         Task { @MainActor in
             do {
-                try await exercise()
+                let env = ProcessInfo.processInfo.environment
+                if let mode = env["AIXUE_PASSWORD_TEST"], let profile = UUID(uuidString:env["AIXUE_PASSWORD_PROFILE"] ?? "") {
+                    do {
+                        try await exercisePassword(mode,profile)
+                        if mode == "restore" {
+                            // WebKit can keep a closed fixture view alive until a later run loop.
+                            for attempt in 0..<10 {
+                                try await Task.sleep(nanoseconds:200_000_000)
+                                do {
+                                    try await WKWebsiteDataStore.remove(forIdentifier:profile)
+                                    break
+                                } catch let error as NSError where error.domain == "WKWebSiteDataStore" && error.code == 1 && attempt < 9 {
+                                    continue
+                                }
+                            }
+                        }
+                    } catch {
+                        bad("school login fixture \(mode) · \((error as NSError).domain) \((error as NSError).code)")
+                    }
+                    service.stop()
+                    exit(0)
+                } else {
+                    try await exercise()
+                }
                 service.stop()
                 print("PASS macOS launch, WKWebView, three origins, merge, temporary release, persistent opt-in, clear, cancel, shutdown")
                 exit(0)
@@ -128,7 +149,13 @@ extension Desktop {
            document.querySelector('#reference-body iframe')?.contentDocument?.location.hash,
            document.querySelector('#reference-body iframe')?.contentDocument?.getElementById('page-number')?.value,
            document.querySelector('#reference-body iframe')?.contentWindow?.scrollY,
-           document.querySelector('#reference-body iframe')?.contentWindow?.innerHeight].join(' / ')
+           document.querySelector('#reference-body iframe')?.contentWindow?.innerHeight,
+           document.querySelector('#school-dialog[open]')?.textContent?.slice(-680),
+           document.querySelector('.pick-viewer iframe')?.contentDocument?.getElementById('page-number')?.value,
+           document.querySelector('.pick-viewer iframe')?.contentWindow?.scrollY,
+           document.querySelector('.pick-viewer iframe')?.contentDocument?.getElementById('page-2')?.getBoundingClientRect().top,
+           document.querySelector('.pick-viewer iframe')?.contentDocument?.readyState,
+           document.body.innerText.slice(-320)].join(' / ')
           """)) as? String ?? "no document"
         bad(name+" · "+status)
     }
@@ -155,32 +182,148 @@ extension Desktop {
               let png = bitmap.representation(using:.png,properties:[:]) else { bad("missing preview") }
         try png.write(to:URL(fileURLWithPath:dir).appendingPathComponent("school-\(name).png"))
     }
+    // Launch the same signed test host twice with one random, fixture-only
+    // profile. The page never submits a password or contacts a real school.
+    private func exercisePassword(_ mode: String, _ profile: UUID) async throws {
+        let domain = "uim.xjtlu.edu.cn"
+        let item = SchoolPassword(profile:profile,host:domain)
+        let example = SchoolPassword.Entry(account:"fixture",password:"test-" + profile.uuidString)
+        let alternate = SchoolPassword.Entry(account:"fixture",password:"other-" + profile.uuidString)
+        let store = WKWebsiteDataStore(forIdentifier:profile)
+        let reader = try String(contentsOf:Bundle.main.url(forResource:"school-reader",withExtension:"js")!,encoding:.utf8)
+        func child(_ store: WKWebsiteDataStore, background: Bool = false) -> SchoolWindow {
+            let job = Command.decode("""
+            {"type":"connect","request":"\(UUID().uuidString.lowercased())","remember":true,
+             "background":\(background),"courses":[],"url":""}
+            """)!
+            return SchoolWindow(job,reader:reader,store:store)
+        }
+        func wait(_ label: String, _ check: () async throws -> Bool) async throws {
+            for _ in 0..<140 {
+                if try await check() { return }
+                try await Task.sleep(nanoseconds:60_000_000)
+            }
+            bad("school password · " + label)
+        }
+        func isSaved(_ expected: SchoolPassword.Entry?) async -> Bool {
+            guard case .success(let entry) = await item.read() else { return false }
+            return entry == expected
+        }
+        func openLogin(saved: Bool) async throws -> SchoolWindow {
+            let window = child(store)
+            guard let form = window.passwords else { bad("missing native password control") }
+            window.start()
+            try await wait("login form") {
+                window.panel.isVisible && !form.bar.isHidden && form.name.isHidden == saved
+            }
+            let page = window.view
+            guard try await page.evaluateJavaScript("!window.webkit?.messageHandlers?.schoolEdit && !window.webkit?.messageHandlers?.studySchool") as? Bool == true else { bad("native channel visible in page") }
+            if saved {
+                guard try await page.evaluateJavaScript("document.getElementById('secret').matches(':valid') && document.getElementById('user').value==='fixture'") as? Bool == true else { bad("autofill missing") }
+            } else {
+                window.panel.setContentSize(NSSize(width:650,height:480))
+                window.panel.contentView?.layoutSubtreeIfNeeded()
+                let fields = [form.name,form.password,form.action] as [NSView]
+                guard fields.allSatisfy({ !$0.isHidden && $0.frame.width > 60 && form.bar.bounds.contains($0.frame) }),
+                      form.name.frame.maxX <= form.password.frame.minX,
+                      form.password.frame.maxX <= form.action.frame.minX else { bad("native sign-in row clipped") }
+            }
+            return window
+        }
+        func fill(_ window: SchoolWindow, _ entry: SchoolPassword.Entry) async throws {
+            let form = window.passwords!
+            form.name.stringValue = entry.account
+            form.password.stringValue = entry.password
+            form.action.performClick(nil)
+            try await wait("waiting for personal sign in") { form.waiting }
+            guard form.password.stringValue.isEmpty,
+                  try await window.view.evaluateJavaScript("document.getElementById('secret').matches(':valid') && !document.getElementById('code').value") as? Bool == true else { bad("login form not filled") }
+        }
+        precondition(SchoolPassword.accepts(URL(string:"https://uim.xjtlu.edu.cn/esc-sso/login/page/?service=a")))
+        precondition(SchoolPassword.accepts(URL(string:"https://sso.xjtlu.edu.cn/cas/login")))
+        for other in ["http://uim.xjtlu.edu.cn/esc-sso/login/page","https://uim.xjtlu.edu.cn:8000/esc-sso/login/page",
+                      "https://uim.xjtlu.edu.cn.evil.invalid/esc-sso/login/page","https://uim.xjtlu.edu.cn/reset",
+                      "https://someone@sso.xjtlu.edu.cn/login","https://core.xjtlu.edu.cn/login"] {
+            precondition(!SchoolPassword.accepts(URL(string:other)))
+        }
+        for window in [child(store,background:true),child(.nonPersistent())] {
+            guard window.passwords == nil else { bad("temporary or background autofill") }
+            window.end()
+        }
+        if mode == "save" {
+            guard await isSaved(nil) else { bad("fixture must be new") }
+            let cancelled = try await openLogin(saved:false)
+            try await fill(cancelled,example)
+            guard await isSaved(nil) else { bad("saved before authentication") }
+            try await cancelled.view.evaluateJavaScript("document.getElementById('user').dispatchEvent(new Event('input'))")
+            try await wait("manual edit cancelled save") { cancelled.passwords?.waiting == false }
+            cancelled.end()
+            guard await isSaved(nil) else { bad("cancelled login saved") }
+            let first = try await openLogin(saved:false)
+            try await fill(first,example)
+            try await first.view.evaluateJavaScript("document.getElementById('submit').click()")
+            try await wait("saved after portal confirmation") { await isSaved(example) }
+            first.end()
+            print("PASS native opt-in, empty form, safe edit, cancellation and verified school login")
+        } else {
+            guard await isSaved(example) else { bad("login did not survive relaunch") }
+            let isolated = SchoolPassword(profile:UUID(),host:domain)
+            let other = SchoolPassword(profile:profile,host:"sso.xjtlu.edu.cn")
+            guard case .success(nil) = await isolated.read(), case .success(nil) = await other.read() else { bad("scope isolation") }
+            let again = try await openLogin(saved:true)
+            again.passwords?.change.performClick(nil)
+            try await fill(again,alternate)
+            again.end()
+            guard await isSaved(example) else { bad("failed update destroyed existing login") }
+            let update = try await openLogin(saved:true)
+            update.passwords?.change.performClick(nil)
+            try await fill(update,alternate)
+            try await update.view.evaluateJavaScript("document.getElementById('submit').click()")
+            try await wait("updated after login") { await isSaved(alternate) }
+            try await wait("Learning Mall may request its own check after e-Bridge") {
+                update.view.url?.query == "verify=lm" && update.panel.isVisible && update.passwords?.bar.isHidden == false
+            }
+            guard try await update.view.evaluateJavaScript("document.getElementById('secret').matches(':valid')") as? Bool == true else {
+                bad("second verification wasn't filled")
+            }
+            update.end()
+            guard await SchoolPassword.clear(profile), await isSaved(nil) else { bad("remove failed") }
+            print("PASS separate process Keychain autofill, scope isolation, replacement, second-site challenge and removal")
+        }
+    }
+
     private func exercise() async throws {
         await waitFor("document.querySelector('.calendar-bar') && window.StudySchool","calendar")
         let schoolOnly = ProcessInfo.processInfo.environment["AI_XUE_SCHOOL_ONLY"] == "1"
+        try await click("[data-onboard=skip]")
+        try await click(".calendar-bar [data-desk=check]")
+        await waitFor("document.querySelector('.setup-connect') && !S.settings.connected && document.querySelector('[data-action=agent-connect][data-id=codex]')","detect installed CLI on first school setup")
+        if school != nil { bad("school opened without AI") }
+        try await click("[data-action=agent-connect][data-id=codex]")
+        await waitFor("S.settings.connected && !aiBusy && document.querySelector('.setup-connect [data-preference=school]')","offline AI connected")
+        try await click("[data-preference=ai-add]")
+        await waitFor("!document.querySelector('[data-action=agent-connect][data-id=codex]') && document.querySelector('[data-preference=ai-api]')","exclude existing service from add choices")
+        try await click("[data-preference=ai-api]")
+        await waitFor("document.querySelector('#ai-key-input').offsetWidth && !document.querySelector('.ai-local').offsetWidth","API connection form")
+        try await click("[data-preference=ai-cancel]")
+        try await click("[data-preference=back]")
         if !schoolOnly {
-            await waitFor("document.querySelectorAll('.calendar-segments button').length===5 && document.querySelector('.desktop-status')?.offsetHeight===24","calendar and status")
-            for mode in ["day","week","year","month","four"] {
-                try await click(".calendar-segments summary")
-                try await click(".calendar-segments [data-mode=\(mode)]")
-                await waitFor("document.querySelector('.calendar-canvas')?.dataset.calendarMode==='\(mode)'","calendar mode")
-                await waitFor("Array.from(document.querySelectorAll('.calendar-period button'),b=>b.dataset.step||b.dataset.desk).join(',')==='-1,today,1'","single calendar control")
-                if mode=="four" || mode=="month" {
-                    try await js("window.firstWeek=document.querySelector('.exam-month-grid').dataset.start;document.querySelector('.exam-month-grid').scrollBy(0,600)")
-                    await waitFor("document.querySelector('.exam-month-grid').dataset.start>window.firstWeek","scroll forward")
-                    try await js("document.querySelector('.exam-month-grid').scrollBy(0,-1200)")
-                    await waitFor("document.querySelector('.exam-month-grid').dataset.start<window.firstWeek","scroll back")
-                    try await click(".today-jump")
-                    await waitFor("document.querySelector('.exam-month-grid').dataset.start===window.firstWeek && StudyDesktop.data.anchor===StudyDesktop.day()","return to today")
-                }
-            }
+            await waitFor("document.querySelector('.exam-month-grid') && document.querySelector('.desktop-status')?.offsetHeight>0 && document.querySelector('.today-jump')","calendar and status")
+            try await js("window.firstWeek=document.querySelector('.exam-month-grid').dataset.start;document.querySelector('.exam-month-grid').scrollBy(0,600)")
+            await waitFor("document.querySelector('.exam-month-grid').dataset.start>window.firstWeek","scroll forward")
+            try await js("document.querySelector('.exam-month-grid').scrollBy(0,-1200)")
+            await waitFor("document.querySelector('.exam-month-grid').dataset.start<window.firstWeek","scroll back")
+            try await click(".today-jump")
+            await waitFor("document.querySelector('.exam-month-grid').dataset.start===window.firstWeek && StudyDesktop.data.anchor===StudyDesktop.day()","return to today")
         }
         try await click(".calendar-bar [data-desk=check]")
         await waitFor("document.querySelector('#school-query') && !document.querySelector('#school-dialog').open","school search")
+        await waitFor("document.querySelector('[data-school=select][data-agree-etd=true]')?.innerText.includes('同意并同步') && document.querySelector('#school-options .etd-terms a')?.href==='https://etd.xjtlu.edu.cn/index.html#/Policy/EXAMXJTLU'","single disclosed school selection")
         if school != nil { bad("unconfigured check opened school window") }
         try await js("let q = document.querySelector('#school-query');q.value='西浦';q.dispatchEvent(new Event('input',{bubbles:true}))")
         try await click("[data-school=select]")
-        await waitFor("document.querySelector('#sync-step') && StudyDesktop.data.data.preferred_school","selection continues the requested sync")
+        await waitFor("!document.querySelector('#school-dialog').open && /正在检查|读取考试|等待登录/.test(StudySchool.status(true)) && StudyDesktop.data.data.preferred_school","selection starts background sync")
+        try await click("[data-school=progress]")
         try await click("#school-dialog [data-school=cancel-sync]")
         await waitFor("!document.querySelector('#school-dialog').open && document.querySelector('[data-school=connect]')","cancel initial sync")
         try await click("[data-preference=back]")
@@ -193,6 +336,8 @@ extension Desktop {
         messages.removeScriptMessageHandler(forName:"studySchool")
         messages.add(silent,name:"studySchool")
         try await click(".calendar-bar [data-desk=check]")
+        await waitFor("!document.querySelector('#school-dialog').open && document.querySelector('.desktop-status [data-desk=school]').innerText.includes('正在')","native acknowledgement pending in background")
+        try await click(".desktop-status [data-desk=school]")
         await waitFor("document.querySelector('#sync-step')","native acknowledgement pending")
         await waitFor("document.querySelector('[data-school=retry]') && !document.querySelector('#sync-step') && document.querySelector('#school-dialog').innerText.includes('没有打开学校窗口')","no-ack deadline",70)
         guard silent.received.first=="connect", silent.received.contains("cancel"), school == nil else { bad("missing timeout cancellation") }
@@ -202,6 +347,7 @@ extension Desktop {
         messages.removeScriptMessageHandler(forName:"studySchool")
         messages.add(self,name:"studySchool")
         try await click("[data-school=retry]")
+        try await click(".desktop-status [data-desk=school]")
         await waitFor("document.querySelector('#sync-step')?.innerText.includes('e-Bridge')","connecting",30)
         await waitFor("document.querySelector('#sync-step')?.innerText.includes('等待登录')","show only the identity step")
         guard let first=school, first.panel.isVisible, first.panel !== main,
@@ -213,6 +359,7 @@ extension Desktop {
         if school != nil || temporary != nil { bad("window close cleanup") }
         try await recordPreview("closed")
         try await click("[data-school=retry]")
+        try await click(".desktop-status [data-desk=school]")
         await waitFor("document.querySelector('#sync-step')?.innerText.includes('e-Bridge')","retry")
         await waitFor("document.querySelector('#sync-step')?.innerText.includes('等待登录')","recreated login")
         guard let second=school, second !== first, second.panel.isVisible else { bad("retry window") }
@@ -220,41 +367,78 @@ extension Desktop {
         await waitFor("document.querySelector('[data-school=retry]') && !document.querySelector('#sync-step') && document.querySelector('#school-dialog').innerText.includes('读取窗口已中断')","failed navigation ends progress",250)
         try await recordPreview("network")
         try await click("[data-school=retry]")
-        await waitFor("document.querySelector('.school-dates .guide-conflict') && document.querySelectorAll('[data-school-group]').length>=2 && !document.querySelector('input[name=change]')","collapsed diff")
+        await waitFor("document.querySelector('[data-match=BIO102]') && !document.querySelector('[data-match=MAT101]')","review unlisted courses",220)
+        try await click("[data-school=confirm-courses]")
+        await waitFor("document.querySelector('.school-dates .guide-conflict') && document.querySelectorAll('[data-school-group]').length>=1 && !document.querySelector('input[name=change]')","collapsed diff",300)
         await waitFor("document.querySelector('.school-group-exam input:checked:not(:indeterminate)')","exam selected by default")
         await waitFor("document.querySelectorAll('.school-dates input').length===3 && !document.querySelector('.school-dates input:checked') && document.querySelector('.school-dates').innerText.includes('2027-01-12') && document.querySelector('.school-dates').innerText.includes('2027-01-13')","no default for conflicting dates")
         await waitFor("StudyDesktop.data.data.exams.length===0 && !document.querySelector('.exam-rail')","preview must not save")
-        await waitFor("document.querySelector('.school-check-report').textContent.includes('3 条') && !StudyDesktop.data.data.school_report","preview reports without committing")
+        await waitFor("StudyDesktop.data.data.school_report?.downloads?.papers===2 && StudyDesktop.data.data.school_report?.downloads?.materials===4","verified files before calendar confirmation")
         try await recordPreview("preview")
         try await js("for(const details of document.querySelectorAll('[data-school-details]')) details.open=true")
-        await waitFor("document.querySelectorAll('input[data-review-only]').length===3 && !document.querySelector('input[data-review-only]:checked')","unassigned notices require review")
-        await waitFor("!document.querySelector('.school-dates input:checked,input[data-review-only]:checked')","defaults leave conflicts and ambiguous notices for review")
-        try await js("for (const field of document.querySelectorAll('input[data-review-only]')) field.click()")
-        try await click(".school-dates > div:first-of-type label:nth-child(2) input")
+        await waitFor("document.querySelector('input[name=change]:checked') && !document.querySelector('.school-dates input:checked')","time requires a choice")
+        try await js("Array.from(document.querySelectorAll('.school-dates label')).find(el=>el.textContent.includes('2027-01-13')).querySelector('input').click()")
         await waitFor("document.querySelectorAll('.school-dates input:checked').length===1","handbook date selected")
         try await click("[data-school=merge]")
         await waitFor("!document.querySelector('#school-dialog').open && StudyDesktop.data.data.exams.length===1","merged")
         await waitFor("StudyDesktop.data.data.exams[0].scope==='Limits' && StudyDesktop.data.data.exams[0].requirements==='No calculator' && StudyDesktop.data.data.resources.filter(r=>r.kind==='notice').length===2 && StudyDesktop.data.data.resources.filter(r=>r.kind==='paper').map(r=>r.year).sort().join(',')==='2023,2024,2025' && StudyDesktop.data.data.exams[0].date==='2027-01-13' && StudyDesktop.data.data.exams[0].weight==='60%'","announcements")
-        await waitFor("S.resources.filter(r=>r.school_source).length===4 && !S.courses.length","originals")
+        await waitFor("S.resources.filter(r=>r.school_source).length===6 && !S.courses.length","originals")
         guard temporary == nil else { bad("temporary store retained") }
+        let approvalKey = SchoolWindow.approvalKey(storeID)
+        guard UserDefaults.standard.string(forKey:approvalKey) == nil else { bad("temporary consent persisted") }
         try await click("[data-desk=school]")
         await waitFor("StudyDesktop.data.data.school_report?.lm.handbook===1 && StudyDesktop.data.data.school_report?.etd.papers===3","last check coverage")
+        await waitFor("document.querySelector('[data-school=connect]:not([data-agree-etd])')?.innerText.includes('从学校同步')","no repeated first-use consent")
         try await click("#remember-school")
         await waitFor("document.querySelector('#school-settings-message.success-message') && document.querySelector('#remember-school').checked","save preference")
         try await recordPreview("settings")
         try await click("[data-preference=back]")
         try await click(".calendar-bar [data-desk=check]")
+        try await click(".desktop-status [data-desk=school]")
         await waitFor("document.querySelector('#sync-step')","persist")
         try await Task.sleep(nanoseconds:180_000_000)
         guard school?.view.configuration.websiteDataStore.identifier == storeID, remember else { bad("isolated persistent store") }
-        await waitFor("document.querySelector('.no-change')","idempotent preview")
+        await waitFor("document.querySelector('[data-match=BIO102]')","deferred course still pending",220)
+        try await click("[data-school=confirm-courses]")
+        await waitFor("document.querySelector('.no-change')","idempotent preview",250)
+        guard UserDefaults.standard.string(forKey:approvalKey)?.count == 64 else { bad("ETD decision lost on full navigation") }
         try await click("[data-school=merge]")
         await waitFor("!document.querySelector('#school-dialog').open","recheck")
+        try await js("StudyDesktop.go('papers',StudyDesktop.data.data.exams[0].id,['school'])")
+        await waitFor("S.view==='papers' && !StudyDesktop.data.pending && document.querySelector('[data-etd=settings]')","course ETD settings")
+        try await click("[data-etd=settings]")
+        await waitFor("document.querySelector('#school-dialog .etd-terms a')?.href==='https://etd.xjtlu.edu.cn/index.html#/Policy/EXAMXJTLU'","ETD terms alongside the search action")
+        await waitFor("document.querySelector('[data-etd=accept][data-code=CPT107]') && !document.querySelector('.etd-list').innerText.includes('CPT107')","AI suggestion stays outside ETD until confirmed")
+        try await click(".programme-option summary")
+        await waitFor("document.querySelector('.programme-proof')?.innerText.includes('2025/26') && document.querySelector('.programme-proof').innerText.includes('微积分')","historical course evidence")
+        try await click("[data-etd=accept]")
+        await waitFor("document.querySelector('.etd-list [data-etd=remove][data-code=CPT107]')","add suggested code to draft")
+        try await click("[data-etd=remove][data-code=CPT107]")
+        await waitFor("document.querySelector('[data-etd=accept]')","remove suggestion before save")
+        try await js("document.getElementById('etd-code').value='cpt 107, CPT107'")
+        try await click("[data-etd=add]")
+        await waitFor("document.querySelectorAll('.etd-code [data-etd=remove]').length===1","merge alias spellings")
+        try await click("[data-etd=search]")
+        await waitFor("StudySchool.syncing() && !document.getElementById('school-dialog').open","independent lookup in background")
+        guard school?.command.type == "etd", school?.command.agreeEtd == true else { bad("missing ETD search authorization") }
+        await waitFor("!StudySchool.syncing() && StudyDesktop.data.data.etd_settings.MAT101.results.CPT107?.state==='done'","course and alternate code checked",210)
+        try await click("[data-etd=settings]")
+        await waitFor("document.querySelector('.etd-list')?.innerText.includes('未找到真题') && document.querySelector('.etd-list')?.innerText.includes('3 份真题')","distinguish empty and populated results")
+        try await click("[data-etd=retry][data-code=CPT107]")
+        await waitFor("StudySchool.syncing()","retry one code")
+        await waitFor("!StudySchool.syncing() && StudyDesktop.data.data.etd_settings.MAT101.results.MAT101?.count===3 && document.querySelectorAll('[data-room=selectPaper]').length===3","retained originals on retry",180)
+        try await js("StudyDesktop.go('calendar')")
+        await waitFor("S.view==='calendar' && !StudyDesktop.data.pending","calendar after ETD")
         try await click("[data-desk=school]")
         await waitFor("document.querySelector('#remember-school')?.checked","preferences")
+        let key = SchoolPassword(profile:storeID,host:"uim.xjtlu.edu.cn")
+        guard await key.save(.init(account:"fixture",password:UUID().uuidString),replacing:false) else { bad("save fixture") }
         try await click("[data-school=forget]")
         await waitFor("document.querySelector('#school-settings-message.success-message') && !document.querySelector('#remember-school').checked","forget")
+        guard case .success(nil) = await key.read() else { bad("clear login retained school credentials") }
+        guard UserDefaults.standard.string(forKey:approvalKey) == nil else { bad("ETD decision survived clearing login") }
         try await click("[data-school=connect]")
+        try await js("StudySchool.open()")
         await waitFor("document.querySelector('#sync-step')","cancel start")
         try await click("[data-school=cancel-sync]")
         try await Task.sleep(nanoseconds:450_000_000)
@@ -264,29 +448,28 @@ extension Desktop {
             return
         }
         try await click("[data-preference=back]")
-        try await click("[data-desk=agenda]")
-        try await click(".countdown-entry")
+        try await click(".sidebar-exam-open")
         await waitFor("S.view==='materials' && !StudyDesktop.data.pending","exam workspace")
         try await js("window.detailsParent=document.querySelector('.desk-body');window.detailsPath=location.hash")
         try await click(".exam-switch [data-desk=info]")
-        await waitFor("document.querySelector('#modal[open] #exam-tab-schedule[aria-selected=true]') && document.querySelectorAll('.desk-tabs button').length===3 && document.querySelectorAll('#modal [role=tab]').length===3","two distinct menu levels")
-        try await click("#exam-tab-assessment")
-        await waitFor("document.querySelector('#exam-panel-assessment').innerText.includes('Limits') && document.querySelector('#exam-panel-schedule').hidden && !document.querySelector('#exam-panel-assessment').hidden","assessment details")
+        await waitFor("document.querySelector('#modal[open] #exam-tab-assessment[aria-selected=true]') && document.querySelectorAll('.desk-tabs button').length===3 && document.querySelectorAll('#modal [role=tab]').length===2","two distinct menu levels")
+        await waitFor("document.querySelector('#exam-panel-assessment').innerText.includes('Limits') && document.querySelector('.exam-schedule').offsetHeight>0 && !document.querySelector('#exam-panel-assessment').hidden","assessment details")
         try await click("#exam-tab-notices")
         await waitFor("document.querySelector('#modal[open] #exam-panel-notices:not([hidden])') && document.querySelector('#exam-panel-assessment').hidden","notices inside dialog")
         await waitFor("document.querySelectorAll('.teacher-post').length===2 && document.querySelector('.exam-info').textContent.includes('Last paragraph') && !document.querySelector('.exam-info a') && !document.querySelector('.exam-info .exam-step')","in-app notice and requirements")
         try await click("#modal [data-action=close-modal]")
-        await waitFor("!document.querySelector('#modal').open && window.detailsPath===location.hash && window.detailsParent===document.querySelector('.desk-body') && document.body.innerText.includes('intro')","same course directory")
-        try await click("[data-study=filters]")
-        await waitFor("Array.from(document.querySelectorAll('[data-filter]'),b=>b.dataset.filter).join(',')==='week,type,status' && document.querySelectorAll('.lesson-open').length===3 && document.querySelectorAll('[data-desk=import]').length===1","three filters and unique upload")
-        try await js("Array.from(document.querySelectorAll('.lesson-open')).find(node=>node.innerText.includes('intro')).click()")
+        await waitFor("!document.querySelector('#modal').open && window.detailsPath===location.hash && window.detailsParent===document.querySelector('.desk-body') && document.body.innerText.includes('Lecture 1')","same course directory")
+        await waitFor("document.querySelectorAll('.lesson-open').length===4 && document.querySelectorAll('[data-desk=import]').length===1 && document.querySelector('.tree-folder')?.innerText.includes('Exercises')","original course folders")
+        try await js("Array.from(document.querySelectorAll('.lesson-open')).find(node=>node.innerText.includes('Lecture 1')).click()")
+        await waitFor("document.querySelector('.lesson-title h1')?.innerText==='Lecture 1' && document.querySelector('.lesson-title small')?.innerText==='Week 2 / Lecture' && !document.querySelector('.tree-scroll').innerText.includes('intro.pdf') && document.querySelector('.tree-scroll').innerText.includes('Tutorial')","Learning Mall activity name and headings")
+        await waitFor("document.querySelector('.lesson-focus header [data-study=begin]') && document.querySelector('.lesson-document iframe')?.contentDocument?.body?.classList.contains('continuous')","inline original before study")
         try await click(".lesson-focus [data-study=source]")
-        await waitFor("document.querySelector('.original-document .source-markdown')?.innerText.includes('Lecture 1') && !document.querySelector('.desk-directory')","original")
-        try await js("window.originalDocument=document.querySelector('.original-document .source-markdown')")
+        await waitFor("document.querySelector('.original-document iframe')?.contentDocument?.getElementById('page-number') && !document.querySelector('.desk-directory')","original")
+        try await js("window.originalDocument=document.querySelector('.original-document iframe')")
         try await js("let s=document.querySelector('[data-note-kind]');s.value='solutions';s.dispatchEvent(new Event('change',{bubbles:true}))")
-        await waitFor("!StudyDesktop.data.pending && StudyDesk.original()?.note_kind==='solutions' && window.originalDocument===document.querySelector('.original-document .source-markdown') && !document.querySelector('.exam-rail,[data-desk=tree]')","keep original on template switch")
+        await waitFor("!StudyDesktop.data.pending && StudyDesk.original()?.note_kind==='solutions' && window.originalDocument===document.querySelector('.original-document iframe') && !document.querySelector('.exam-rail,[data-desk=tree]')","keep original on template switch")
         try await click(".desk-bar [data-desk=materials]")
-        print("PASS WebKit five calendars, unconfigured school, quick check, missing acknowledgement timeout, real window, manual close, network error, retry, multipage notices and filters")
+        print("PASS WebKit calendar, unconfigured school, quick check, missing acknowledgement timeout, real window, manual close, network error, retry, multipage notices and original folders")
         try await practice()
         try await learning()
         try await js("if (!await StudyDesktop.guard()) throw Error()")
@@ -294,6 +477,7 @@ extension Desktop {
 
     private func learning() async throws {
         try await click(".desk-bar [data-desk=papers]")
+        await waitFor("S.view==='papers' && !StudyDesktop.data.pending && document.querySelectorAll('.paper-rounds button').length===4","history from current paper")
         try await js("await StudyDesktop.go('history')")
         await waitFor("document.querySelectorAll('.paper-history-row').length===4 && !document.querySelector('.paper-inventory,.mistake-row')","history section")
         try await click(".paper-history-row")
@@ -304,11 +488,9 @@ extension Desktop {
         await waitFor("document.querySelector('.mistake-row') && !document.querySelector('.paper-inventory,.paper-history-row')","mistakes section")
         try await click(".desk-bar [data-desk=calendar]")
         await waitFor("!StudyDesktop.data.pending && document.querySelector('.calendar-bar')","calendar after practice")
-        try await click("[data-desk=settings]")
-        try await click("[data-action=agent-connect][data-id=codex]")
-        await waitFor("S.settings.connected && !aiBusy && document.querySelector('[data-action=agent-disconnect]')","test CLI")
-        await waitFor("document.querySelector('.desktop-status').innerText.includes('Codex CLI 已连接')","CLI status")
-        try await click("[data-preference=templates]")
+        await waitFor("S.settings.connected && document.querySelector('.desktop-status').innerText.includes('Codex')","CLI still connected")
+        try await click(".sidebar-exam-open")
+        try await click("[data-study=templates]")
         try await click("[data-template-action=new]")
         try await js("""
           const edit=(key,value)=>{let field=document.querySelector('[data-template-field='+key+']');field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}))};
@@ -319,9 +501,7 @@ extension Desktop {
           document.querySelector('#learning-template-form').requestSubmit();
           """)
         await waitFor("S.templates.some(t=>t.name==='Exam coaching') && !document.querySelector('#template-error')?.innerText","save custom prompts")
-        try await click("[data-preference=back]")
-        try await click("[data-desk=agenda]")
-        try await click(".countdown-entry")
+        try await js("if(modal.open)modal.close()")
         await waitFor("S.view==='materials' && !StudyDesktop.data.pending && document.querySelector('.lesson-open')","linked materials")
         try await js("Array.from(document.querySelectorAll('.lesson-open')).find(node=>node.innerText.includes('slides')).click()")
         try await click(".lesson-focus [data-study=source]")
@@ -337,7 +517,7 @@ extension Desktop {
         await waitFor("S.view==='overview' && !S.busy && !S.importError && S.course.blocks.length===2 && !S.course.completed.length","two blocks")
         await waitFor("!document.querySelector('.exam-rail,.desk-directory,[data-desk=tree],.learning-source') && document.querySelector('[data-desk=source-pane]')","original folded")
         try await click("[data-desk=source-pane]")
-        await waitFor("document.querySelector('.learning-source + .main + .status-panel') && document.querySelector('[data-note-kind]').value===window.templateId","three columns and bound template")
+        await waitFor("document.querySelector('.learning-source + .main + .status-panel') && document.querySelector('.note-kind-menu button[aria-current=true]')?.value===window.templateId","three columns and bound template")
         try await click("[data-action=start]")
         await waitFor("S.view==='learn' && !S.busy && S.conversation.some(m=>m.content.includes('A lesson on one section.'))","SSE lesson")
         await waitFor("document.querySelector('.learning-source iframe')?.contentDocument?.getElementById('page-number')","learning PDF")
@@ -375,7 +555,23 @@ extension Desktop {
     }
     private func practice() async throws {
         try await click(".desk-bar [data-desk=papers]")
-        try await click("[data-room=category][data-key=past]")
+        await waitFor("document.querySelectorAll('[data-room=selectPaper]').length===3 && !document.querySelector('[data-room=newPaper],#compose-text') && document.querySelector('.paper-stage iframe')?.contentDocument?.getElementById('page-number')","ETD by year and original")
+        try await click("[data-shelf=custom]")
+        await waitFor("document.querySelector('[data-room=newPaper]') && document.querySelector('#compose-text') && !document.querySelector('.compose-thread')","custom set prompt")
+        try await click("[data-room=chooseSources]")
+        await waitFor("document.querySelector('.course-picker') && document.querySelector('.pick-viewer iframe')","learning originals in picker")
+        try await js("let q=document.querySelector('#pick-search');q.value='slides';q.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.pick-file button').click()")
+        await waitFor("document.querySelector('.pick-viewer iframe')?.contentDocument?.body?.dataset.readerReady==='true' && document.querySelector('.pick-viewer iframe').contentDocument.body.classList.contains('continuous') && document.querySelector('.pick-viewer iframe').contentDocument.querySelectorAll('main img').length===3 && !document.querySelector('[data-pick]:checked')","continuous preview does not select")
+        try await js("const view=document.querySelector('.pick-viewer iframe').contentWindow;view.scrollTo(0,view.document.getElementById('page-2').offsetTop-50)")
+        await waitFor("document.querySelector('.pick-viewer iframe').contentDocument.getElementById('page-number').value==='2'","scroll to second original page")
+        try await click("[data-pick]")
+        try await click("[data-continue]")
+        await waitFor("document.querySelector('.compose-sources')?.innerText.includes('Exercises')","selection path")
+        try await click("[data-shelf=school]")
+        await waitFor("!document.querySelector('#compose-text') && document.querySelector('.paper-stage iframe')","browsing without chat")
+        try await click("[data-shelf=custom]")
+        await waitFor("document.querySelector('.compose-sources')?.innerText.includes('Exercises')","preserved selection")
+        try await click(".compose-actions summary")
         try await click("[data-room=manual]")
         try await js("""
           const form=document.querySelector('[data-room-form=transcribe]');

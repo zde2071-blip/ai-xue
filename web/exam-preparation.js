@@ -2,7 +2,10 @@
 (function(root){
  'use strict';
  const code=value=>String(value||'').trim().replace(/^([a-z]{2,6})\s*(\d{2,4}(?:tc|[a-z])?)(?![a-z0-9]).*$/i,(_,a,b)=>(a+b).toUpperCase());
- const when=r=>r.date?(r.date_end?`${r.date} 至 ${r.date_end}`:[r.date,r.start].filter(Boolean).join(' ')):(r.timing||'日期待确认');
+ const when=r=>r.date?(r.date_end?`${r.date} 至 ${r.date_end}`:[r.date,r.due_time||r.start,r.time_type==='deadline'?'截止':''].filter(Boolean).join(' ')):(r.timing||'日期待确认');
+ const resitTitle=/补考|\bre[- ]?(?:sit|assessment)s?\b/i;
+ const isResit=exam=>exam.attempt?exam.attempt==='resit':resitTitle.test(exam.title);
+ const examTitle=exam=>exam.title+(isResit(exam)&&!resitTitle.test(exam.title)?'（补考）':'');
  function milestone(exam,today){
   if(!exam.date||exam.date_end)return null;
   // ISO date-only arithmetic is independent of timezone and daylight saving.
@@ -15,7 +18,7 @@
   return days?`${days} 天`:'';
  }
  function agendaGroups(exams,today){
-  const ordered=[...exams].sort((a,b)=>[a.date||'9999',a.start||'24:00',a.course].join().localeCompare([b.date||'9999',b.start||'24:00',b.course].join()));
+  const ordered=[...exams].sort((a,b)=>[a.date||'9999',a.due_time||a.start||'24:00',a.course].join().localeCompare([b.date||'9999',b.due_time||b.start||'24:00',b.course].join()));
   const groups=new Map(),past=[];
   for(const exam of ordered){
    if((exam.date_end||exam.date||'9999')<today){past.unshift(exam);continue;}
@@ -40,7 +43,7 @@
  function questionLabel(index,answered,starred){
   return '第 '+(index+1)+' 题，'+(answered?'已答':'未答')+(starred?'，已标星':'');
  }
- const api={code,when,remaining,milestone,agendaGroups,answerText,questionState,questionIndices,questionLabel,attemptScore};
+ const api={code,isResit,examTitle,when,remaining,milestone,agendaGroups,answerText,questionState,questionIndices,questionLabel,attemptScore};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  else root.ExamPreparation=api;
 })(typeof window==='undefined'?null:window);

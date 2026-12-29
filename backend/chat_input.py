@@ -8,7 +8,7 @@ from zipfile import BadZipFile
 from PIL import Image
 
 from material_extract import check_office_package
-from original_inputs import MIMES, select_pages
+from original_inputs import MIMES, select_pages, local_limit, check_original
 from source_preview import validate_pdf
 from storage_core import Problem
 
@@ -91,9 +91,11 @@ def inputs(app, course, data):
             raise Problem('当前文件不支持按页引用，请选择 PDF 或 PPTX。')
         try:
             path = app.library_path(item['relative_path'])
-            if path.stat().st_size > 15 * 1024 * 1024:
-                raise Problem('原课件超过 15 MB。')
-            selected = select_pages(name, path.read_bytes(), pages)
+            if path.stat().st_size > local_limit(item):
+                raise Problem('原课件过大。')
+            raw = path.read_bytes()
+            check_original(item, raw)
+            selected = select_pages(name, raw, pages)
         except (OSError, ValueError, KeyError, IndexError):
             raise Problem('无法打开引用页，请检查页码和原课件。') from None
         originals = [{'filename': name, 'raw': selected, 'pages': pages}]

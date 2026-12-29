@@ -13,7 +13,7 @@
  function entriesFor(mode,courses,resources){
   const byId=new Map(courses.map(c=>[c.id,c]));
   const origins=new Set(courses.filter(c=>resources.some(r=>r.id==='source-'+c.id)).map(c=>c.origin_material_id).filter(Boolean));
-  return resources.filter(r=>!['timetable','syllabus'].includes(r.role)&&!origins.has(r.id)&&(mode==='review'?(!!r.note_id||r.kind==='notes'):(!r.note_id&&r.kind!=='notes'))).map(r=>{
+  return resources.filter(r=>(r.school_source||!['timetable','syllabus'].includes(r.role))&&!origins.has(r.id)&&(mode==='review'?(!!r.note_id||r.kind==='notes'):(!r.note_id&&r.kind!=='notes'))).map(r=>{
    const c=byId.get(r.unit_id||r.course_id),linked=!!r.unit_id||!!r.note_id||r.id==='source-'+c?.id||r.study_source===true;
    const tags=r.tags||(linked&&c?.tags?c.tags:null);
    return {...r,unit_id:r.unit_id||(linked?c?.id:null),sessions:r.sessions||c?.sessions||[],course:tags?tags.course||'':c?.course_label||r.course_title||'',weeks:tags?tags.weeks||[]:r.weeks?.length?r.weeks:r.week!=null?[r.week]:[],class_type:tags?tags.class_type||'':r.class_type||'',chapter:tags?tags.chapter||'':r.chapter||'',topic:tags?tags.topic||'':r.topic||'',custom:tags?.custom||[],academic:c?.academic||null,status:c?.status||'',completed:c?.completed?.length||0,total:c?.blocks?.length||0};

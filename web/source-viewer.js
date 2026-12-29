@@ -2,6 +2,8 @@
   'use strict';
   const key='source-reader-'+document.body.dataset.source;
   const pages=[...document.querySelectorAll('main img')],input=document.querySelector('#page-number');
+  const prev=document.querySelector('#page-prev'),next=document.querySelector('#page-next');
+  if(new URLSearchParams(location.search).has('flow'))document.body.classList.add('continuous');
   const inset=50;
   let zoom=100,restoring=true,saved={},scheduled=false,point={page:1,offset:0};
   try{saved=JSON.parse(sessionStorage.getItem(key)||'{}')||{};zoom=saved.zoom||100;}catch{}
@@ -19,6 +21,8 @@
     if(restoring)return;
     const current=position();
     if(current.page>0){point=current;if(document.activeElement!==input)input.value=current.page;}
+    if(prev)prev.disabled=point.page<=1;
+    if(next)next.disabled=point.page>=pages.length;
     try{sessionStorage.setItem(key,JSON.stringify({...current,zoom}));}catch{}
   }
   function jump(value,offset=0){
@@ -46,6 +50,8 @@
   document.querySelector('#zoom-in').onclick=()=>{restoring=false;resize(zoom+25);};
   document.querySelector('#zoom-out').onclick=()=>{restoring=false;resize(zoom-25);};
   document.querySelector('#zoom-reset').onclick=()=>{restoring=false;resize(100);};
+  if(prev)prev.onclick=()=>go(point.page-1);
+  if(next)next.onclick=()=>go(point.page+1);
   input.onchange=()=>go(input.value);
   input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();go(input.value);input.blur();}};
   addEventListener('hashchange',restore);
@@ -66,5 +72,8 @@
     scheduled=true;
     nextLayout(()=>{scheduled=false;save();});
   },{passive:true});
-  nextLayout(()=>{if(restoring)restore();});
+  nextLayout(()=>{
+    if(restoring)restore();
+    document.body.dataset.readerReady='true';
+  });
 })();

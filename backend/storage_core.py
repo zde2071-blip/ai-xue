@@ -59,6 +59,20 @@ def clean_text(value, limit=5000):
 
 
 def parse_json(text):
+    fenced = re.search(r'```(?:json)?\s*(\{[\s\S]*?\})\s*```', text, re.I)
+    if fenced:
+        try:
+            return json.loads(fenced.group(1))
+        except ValueError:
+            pass
+    decoder = json.JSONDecoder()
+    for match in re.finditer(r'\{', text):
+        try:
+            obj, _ = decoder.raw_decode(text, match.start())
+            if isinstance(obj, dict):
+                return obj
+        except ValueError:
+            continue
     match = re.search(r'\{[\s\S]*\}', text)
     if not match:
         raise Problem('AI 没有返回有效的结构化内容，请重试。', 502)

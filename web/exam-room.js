@@ -30,7 +30,7 @@
     return `<button type="button" class="${style}" data-room="${action}" ${attrs}>${glyph?icon(glyph):''}${esc(title)}</button>`;
   }
   function original(id,title='真题原卷'){
-    return `<iframe src="/api/preparation/files/${encodeURIComponent(id)}/preview" title="${esc(title)}"></iframe>`;
+    return `<iframe src="/api/preparation/files/${encodeURIComponent(id)}/preview?flow=1" title="${esc(title)}"></iframe>`;
   }
   function gradeInfo(a,q){
     const row=R.data.review.find(item=>item.id===q.id);
@@ -66,7 +66,7 @@
     R.noteExam='';
     R.hint=null;R.draft=null;R.attempt=null;R.qid='';R.target=null;R.reflection='';R.focus=false;
     const [id,qid]=args;
-    root.PaperDirectory?.reset();
+    if(view!=='papers')root.PaperDirectory?.reset();
     if(['mock','retry'].includes(view)){
       const draft=R.data.drafts.find(row=>row.id===id);
       if(draft){
@@ -129,7 +129,7 @@
       if(view==='review'){
         if(next.attempts.some(a=>a.id===record.id))return;
         receive(next);unavailable(record.paper_id);
-      }else if(!$('#sheet-picker:not([hidden])')&&!document.activeElement?.closest('input,textarea,select')){
+      }else if(!document.activeElement?.closest('input,textarea,select')){
         const changed=data.drafts.length!==next.drafts.length||data.drafts.some(d=>!next.drafts.some(row=>row.id===d.id));
         if(changed){receive(next);render();}
       }

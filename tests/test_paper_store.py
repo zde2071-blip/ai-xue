@@ -54,6 +54,20 @@ class PaperCases(unittest.TestCase):
             self.assertEqual(self.act('hint', **args)['hint']['answer'], [0])
         self.act('submit', **args, answers={self.qids[0]: [0]}, hinted=not hinted)
 
+    def test_local_regroup_respects_selected_papers_and_doubt_filter(self):
+        self.submit(correct=True)
+        ids = [self.paper['id']]
+        with patch.object(app,'ask',side_effect=AssertionError('local grouping must not use AI')):
+            for params in ({'paper_ids':[]}, {'paper_ids':['other']}, {'paper_ids':ids,'kinds':['wrong']},
+                           {'paper_ids':ids,'kinds':['invalid']}):
+                with self.subTest(params=params), self.assertRaises(app.Problem):
+                    self.act('mistake_paper', **params)
+            result = self.act('mistake_paper', paper_ids=ids, kinds=['doubtful'], custom_title='存疑原题')
+            target = next(p for p in result['papers'] if p['id']==result['created'])
+            self.assertEqual(target['title'], '存疑原题')
+            self.assertEqual([q['prompt'] for q in target['questions']], [FIRST['prompt']])
+            self.assertNotIn('answer', target['questions'][0])
+
     def test_mistake_paper_can_be_submitted_reviewed_and_redone(self):
         with self.assertRaisesRegex(Exception, '还没有错题或存疑题'):
             self.act('mistake_paper')

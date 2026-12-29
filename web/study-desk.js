@@ -16,11 +16,14 @@
   const allRows=mode=>nav.entriesFor(mode,S.courses,S.resources);
   function scoped(mode){
     const owners=new Map(S.courses.map(x=>[x.id,x]));
-    return allRows(mode).filter(row=>{
+    const rows=allRows(mode).filter(row=>{
       const owner=owners.get(row.unit_id);
       const label=row.course||owner?.tags?.course||owner?.course_label||owner?.title;
       return visible(row,mode)&&belongsTo({...row,course:label},desk.current());
     });
+    if(mode!=='learning')return rows;
+    const labels=new Map((progress()?.lessons||[]).filter(l=>l.school_id).map(l=>[l.source,l.title]));
+    return rows.map(r=>labels.has(r.id)?{...r,title:labels.get(r.id)}:r);
   }
   const belongs=cid=>scoped('learning').some(r=>r.unit_id===cid)||scoped('review').some(r=>r.unit_id===cid);
   const original=(id=desk.data.selected)=>scoped('learning').find(row=>row.id===id&&row.available!==false);
@@ -58,20 +61,21 @@
     return rowsFor('learning').map(row=>({...row,source:row.id,notes:[],type:row.class_type}));
   }
   function filtered(){
-    return files.annotate(lessons()).filter(row=>nav.matches(row,state.query));
+    const query=state.query.trim().toLocaleLowerCase();
+    return files.annotate(lessons()).filter(row=>nav.matches(row,state.query)||
+      files.directory(row).join(' / ').toLocaleLowerCase().includes(query));
   }
   const readable=row=>row.note&&(!row.unit_id||row.learned);
-  const cleanTitle=row=>String(row.title||'未命名').replace(/\.(md|docx?|pdf|pptx?|jpe?g|png|txt|webp)$/i,'');
+  const cleanTitle=row=>row.original_tree||row.school_id?row.title:String(row.title||'未命名').replace(/\.(md|docx?|pdf|pptx?|jpe?g|png|txt|webp)$/i,'');
   function focused(list=filtered()){
     const recent=sortRecent(list.filter(r=>r.started&&!r.learned).map(r=>({...r,id:r.source})));
-    return list.find(r=>r.id===state.selected)||list.find(r=>r.source===recent[0]?.id&&r.source)||
+    return list.find(r=>state.selected&&(r.id===state.selected||r.source===state.selected))||list.find(r=>r.source===recent[0]?.id&&r.source)||
       list.find(r=>!r.learned&&!readable(r))||list.find(r=>!r.reviewed)||list[0];
   }
   function lessonRow(row,current){
     const note=readable(row);
-    const action=row.remote?'获取课件':note?'阅读笔记':row.learned?'整理笔记':row.started?'继续学习':'选择课件';
-    const key=note?'file':'select';
-    const attr=row.remote?`data-school-fetch="${esc(row.source)}"`:`data-study="${key}" data-id="${esc(note?row.note:row.id)}"`;
+    const action=row.remote?'获取课件':row.source?'预览课件':'阅读笔记';
+    const attr=row.source?`data-study="select" data-id="${esc(row.source)}"`:`data-study="file" data-id="${esc(row.note)}"`;
     return `<div class="lesson-item" ${current?.id===row.id?'data-selected':''}>
       <button class="lesson-open" ${attr} title="${esc(row.title)} · ${action}" ${current?.id===row.id?'aria-current="page"':''}>
         ${icon(row.remote?'cloud-download':note?'notebook-pen':row.started?'book-open':'file-text')}
@@ -102,24 +106,25 @@
       return `<div class="lesson-blank"><button class="primary" data-desk="import">${icon('plus')}上传课件</button>
         <button class="quiet-action" data-desk="check">${icon('refresh-cw')}同步学校资料</button></div>`;
     }
-    const course=S.courses.find(c=>c.id===row.unit_id),note=readable(row);
-    const source=original(row.source),school=source?.school_source?.id;
-    const text=row.remote?'获取课件':note?'阅读笔记':row.learned?'整理笔记':row.started?'继续学习':'查看总览';
+    const note=readable(row),source=original(row.source);
+    const school=source?.school_source?.id||row.school_id;
+    const text=row.remote?'获取课件':note?'阅读笔记':row.learned?'整理笔记':row.started||row.unit_id?'继续学习':'开始学习';
     const attr=row.remote?`data-school-fetch="${esc(row.source)}"`:note?`data-study="file" data-id="${esc(row.note)}"`:`data-study="begin" data-id="${esc(row.source)}"`;
-    const meta=[row.weeks.length?'Week '+row.weeks.join(' · '):'',row.type,row.learned?'已学过':''].filter(Boolean);
+    const path=files.directory(row).join(' / ');
+    const name=esc(cleanTitle(row));
+    const more=school&&(source||row.paper_ref)?`<details class="desk-menu"><summary class="icon-button" aria-label="更多操作" title="更多操作">${icon('ellipsis')}</summary>
+      <div>${source?`<button data-school-fetch="${esc(school)}">${icon('cloud-download')}重新获取学校原件</button>`:''}
+      ${row.paper_ref?`<button data-etd="category" data-ref="${esc(row.paper_ref)}" data-kind="${esc(row.paper_kind)}">${icon('folder')}更改资料分类</button>`:''}</div></details>`:'';
+    const viewer=source?`<div class="lesson-document"><iframe title="课件预览 · ${name}" src="/api/library/${encodeURIComponent(row.source)}/preview?flow=1"></iframe></div>`:
+      `<div class="lesson-blank"><p>${row.remote?'获取课件后即可预览':note?'原件不可用，可以阅读已保存的笔记。':'原课件已移走，请检查原路径。'}</p></div>`;
     return `<article class="lesson-focus">
-      <header><div>${meta.length?`<span>${esc(meta.join(' · '))}</span>`:''}<h1>${esc(cleanTitle(row))}</h1></div>
-        ${source?`<button class="icon-button" data-study="source" data-id="${esc(row.source)}" title="查看原课件" aria-label="查看原课件">${icon('file-text')}</button>`:''}
-        ${school?`<details class="desk-menu"><summary class="icon-button" aria-label="更多操作" title="更多操作">${icon('ellipsis')}</summary>
-          <div><button data-school-fetch="${esc(school)}">${icon('cloud-download')}重新获取学校原件</button></div></details>`:''}
-      </header>
-      ${course?.overview?`<div class="lesson-summary markdown">${md(course.overview)}</div>`:''}
-      ${course?.blocks?.length?`<ol class="lesson-outline">${course.blocks.map((b,i)=>`<li><span>${String(i+1).padStart(2,'0')}</span>
-        ${esc(String(b.title||'').replace(/^第\s*\d+\s*[题块]\s*[·:：、]\s*/,''))}${course.completed.includes(b.id)?icon('check'):''}</li>`).join('')}</ol>`:''}
-      <footer>${!course&&!row.remote&&!note?kindPicker():''}<button class="primary" ${attr}>${text}${icon('arrow-right')}</button>
-      ${row.remote&&lessons().filter(r=>r.remote).length>1?`<button class="quiet-action" data-school-fetch-exam="${esc(desk.current()?.id||'')}">${icon('cloud-download')}下载本考全部课件（${lessons().filter(r=>r.remote).length}）</button>`:''}
-      ${note?receiptControl(row):''}</footer>
-    </article>`;
+      <header><div class="lesson-title">${path?`<small title="${esc(path)}">${esc(path)}</small>`:''}<h1 title="${name}">${name}</h1></div>
+        ${source&&!row.unit_id&&!note?kindPicker():''}
+        ${note?receiptControl(row):''}
+        ${source?`<button class="icon-button" data-study="source" data-id="${esc(row.source)}" title="查看原课件" aria-label="查看原课件">${icon('maximize-2')}</button>`:''}
+        ${more}
+        ${source||row.remote||note?`<button class="primary" ${attr}>${text}</button>`:''}
+      </header>${viewer}</article>`;
   }
   function library(){
     return `${lessons().length?tree():''}<main class="study-library" data-study-drop>${lessonFocus()}</main>`;
@@ -169,8 +174,8 @@
   }
   function results(){
     const rows=filtered(),current=focused(rows);
-    return files.tree('lessons',rows,{query:state.query,entry:r=>lessonRow(r,current)})||
-      '<p class="tree-empty">没有匹配的课件</p>';
+    if(!rows.length)return '<p class="tree-empty">没有匹配的课件</p>';
+    return files.originalLessons(rows,r=>lessonRow(r,current),!!state.query.trim());
   }
   function refreshTree(){
     const list=$('.lesson-directory .tree-scroll');
@@ -178,13 +183,17 @@
   }
   function tree(){
     return `<aside class="desk-directory side-directory lesson-directory" aria-label="课件目录" data-study-drop>
-      <header><h2>课件</h2>${files.menu('lessons')}${desk.control('import','上传课件','plus')}${S.view==='note'?desk.control('tree','收起目录','panel-left','aria-expanded="true"'):''}</header>
+      <header><h2>课件</h2>${desk.control('import','上传课件','plus')}${S.view==='note'?desk.control('tree','收起目录','panel-left','aria-expanded="true"'):''}</header>
       ${files.search('directory-search','搜索课件或笔记',state.query)}
       <div class="tree-scroll">${results()}</div></aside>`;
   }
+  function mount(){
+    const host=$('.lesson-document');
+    if(host)root.StudyUnits.previewText(host,original(focused()?.source),host.innerHTML);
+  }
   function refreshList(){
     const list=$('.study-library');
-    if(list){list.innerHTML=lessonFocus();StudyMarkdown.mount(list);}
+    if(list){list.innerHTML=lessonFocus();mount();StudyMarkdown.mount(list);}
     icons();
   }
   function repaint(){
@@ -337,7 +346,13 @@
       try{await saveReceipt(notes,reviewed);}finally{btn.disabled=false;}
       return;
     }
-    if(action==='select'){state.selected=btn.dataset.id;repaint();$('.study-library').scrollTop=0;return;}
+    if(action==='select'){
+      desk.drawer(false);
+      const id=btn.dataset.id;
+      if(focused()?.source!==id){state.selected=id;repaint();}
+      else state.selected=id;
+      return;
+    }
     if(action==='source')return desk.go('original',desk.current().id,[btn.dataset.id]);
     if(action==='begin'){
       const row=original(btn.dataset.id||desk.data.selected);
@@ -381,8 +396,10 @@
   });
   document.addEventListener('input',e=>{
     if(e.target.id!=='directory-search')return;
+    const before=focused()?.id;
     state.query=e.target.value;
-    refreshTree();refreshList();
+    refreshTree();
+    if(before!==focused()?.id)refreshList();
   });
   document.addEventListener('change',e=>{
     if(e.target.matches('[data-note-kind]'))changeKind(e.target,e.target.selectedOptions[0].textContent).catch(error=>toast(error.message));
@@ -397,6 +414,6 @@
       ingest(files[0]).catch(e=>toast(e.message));
     }
   });
-  root.StudyDesk={tree,top,library,refreshTree,choose,ingest,scoped,reviewMenuItems,markOpened,readImported,kindPicker,updateKindPicker,belongs,original,visit,reset:()=>{state=blank();},
+  root.StudyDesk={tree,top,mount,library,refreshTree,choose,ingest,scoped,reviewMenuItems,markOpened,readImported,kindPicker,updateKindPicker,belongs,original,visit,reset:()=>{state=blank();},
     isOpen:()=>state.open,expand:()=>{state.open=true;},collapse:()=>{state.open=false;},toggle:()=>{state.open=!state.open;}};
 })(window);

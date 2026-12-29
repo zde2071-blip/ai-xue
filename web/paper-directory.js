@@ -1,12 +1,13 @@
-/* A source is a filter on available papers. Only selected paper IDs live in the directory. */
+/* School originals and student-created sets share the existing IDs, attempts
+   and review history. Browsing an original never creates a paper. */
 (function paperDirectory(root){
   'use strict';
   const {R,desk,draftFor,attempts,active,button,kind,letter,summary,formatDate,send,run,navigate,register}=root.ExamRoom;
-  const labels={past:'历年真题',sample:'老师样卷',classroom:'课堂习题',simulation:'AI 仿真',mistakes:'错题卷'};
+  const labels={past:'历年真题',sample:'老师样卷',classroom:'课堂原题',simulation:'AI 仿真卷',mistakes:'错题卷',quiz:'在线测验'};
   const attr=id=>`data-id="${esc(id)}"`;
   const catalog=()=>R.data?.papers||[];
-  // The server replaces the catalog on each accepted change. Resolve IDs and
-  // same-name ordinals once, including when filtering a long list of years.
+  const glyph=(action,label,name,extra='')=>button(action,'',name,'icon-button',`title="${esc(label)}" aria-label="${esc(label)}" ${extra}`);
+  const matches=(s,q)=>s.toLocaleLowerCase().includes(q.toLocaleLowerCase().trim());
   let indexed;
   function index(){
     const items=catalog();
@@ -20,145 +21,152 @@
     return indexed={items,byId,counts,ordinal};
   }
   const paper=id=>index().byId.get(id);
-  const group=p=>{
-    if(p.category==='mistakes'||p.category==='sample'||p.category==='classroom'||p.category==='simulation')return p.category;
-    if(p.category==='past'&&['manual','upload'].includes(p.origin))return 'past';
-    // Older editions stored actual past papers and teacher samples together.
-    const ref=R.data.materials?.find(m=>m.id===p.material_id);
-    return ref?.kind==='mock'||/样[卷题]|模拟[卷题]|\b(?:mock|sample|specimen)\b/i.test([p.title,p.source].join(' '))?'sample':'past';
-  };
-  const shelf=()=>[...new Set([...(R.data.shelf??(R.data.attempts||[]).map(a=>a.paper_id)),...(R.data.drafts||[]).map(d=>d.paper_id)])]
-    .map(id=>paper(id)||draftFor(id)?.paper).filter(Boolean).reverse();
-  const selected=(list=shelf())=>list.find(p=>p.id===R.paperId)||list[0];
-  const selections=new Map();
-  let pick=new Set();
-  let category='',search='',filter='',open=false;
-  function reset(){
-    open=false;category='';search='';
-    const exam=R.data?.exam_id;
-    pick=selections.get(exam)||new Set();
-    selections.set(exam,pick);
-    if(pick.size){
-      const locked=lockedIds();
-      for(const id of pick)if(locked.has(id)||!paper(id))pick.delete(id);
-    }
-  }
-  function enter(id){
-    reset();filter='';
-    R.paperId=id||R.paperId;
-    R.paperId=selected()?.id||'';
-  }
   function title(p){
     const {counts,ordinal}=index();
     return counts.get(p.title)>1&&ordinal.has(p.id)?`${p.title} · ${String(ordinal.get(p.id)).padStart(2,'0')}`:p.title;
   }
-  const available=key=>catalog().filter(p=>group(p)===key);
-  const matches=(s,q)=>s.toLowerCase().includes(q.toLowerCase().trim());
-  const shown=()=>available(category).filter(p=>matches(title(p),search));
-  const lockedIds=()=>new Set(shelf().map(p=>p.id));
-  const glyph=(action,label,name,extra='')=>button(action,'',name,'icon-button',`title="${esc(label)}" aria-label="${esc(label)}" ${extra}`);
-  function paperRows(list=shelf()){
-    const currentId=active()?R.draft?.paper_id:S.view==='papers'?selected(list)?.id:null;
+  function group(p){
+    if(['mistakes','sample','classroom','simulation'].includes(p.category))return p.category;
+    if(p.category==='past'&&['manual','upload','etd'].includes(p.origin))return 'past';
+    const ref=R.data.materials?.find(m=>m.id===p.material_id);
+    return ref?.kind==='mock'?'sample':'past';
+  }
+  function owner(p){
+    if(['manual','upload'].includes(p.origin)||!['past','sample'].includes(group(p)))return 'custom';
+    return 'school';
+  }
+  const shelf=()=>[...new Set([...(R.data.shelf??(R.data.attempts||[]).map(a=>a.paper_id)),...(R.data.drafts||[]).map(d=>d.paper_id)])]
+    .map(id=>paper(id)||draftFor(id)?.paper).filter(Boolean).reverse();
+  function entries(){
+    const sets=shelf(),linked=new Set(sets.map(p=>p.material_id));
+    const saved=new Set(),files=new Map();
+    const rows=[];
+    for(const m of R.data.materials||[]){
+      if(!['past','mock'].includes(m.kind))continue;
+      files.set(m.id,m);
+      if(m.school_id)saved.add(m.school_ref||m.school_id);
+      for(const other of m.also||[])saved.add(other.ref||other.id);
+      if(linked.has(m.id))continue;
+      rows.push({key:'file-'+m.id,material:m,area:m.school_id?'school':'custom',
+        type:m.kind==='past'?'past':'sample',name:m.title||m.filename,year:m.year});
+    }
+    for(const p of sets){
+      const m=files.get(p.material_id);
+      rows.push({key:p.id,p,material:m,area:owner(p),type:group(p),name:title(p),year:m?.year});
+    }
+    for(const [kind,type] of [['paper','past'],['quiz','quiz']]){
+      for(const link of desk.sources(kind)){
+        if(saved.has(link.id))continue;
+        rows.push({key:'school-'+link.id,area:'school',link,name:link.title,year:link.year,type});
+      }
+    }
+    for(const link of desk.sources('material')){
+      for(const file of link.paper_files||[]){
+        if(saved.has(file.ref))continue;
+        rows.push({key:'school-'+file.ref,area:'school',link,ref:file.ref,name:file.title,type:file.kind});
+      }
+    }
+    return rows;
+  }
+
+  // Store navigation independently per exam. The actual papers, ongoing
+  // attempts and the unsent composition draft have separate lifetimes.
+  const storageKey=()=>`paper-location:${S.user?.id||''}:${desk.data.examId}`;
+  function saved(){
+    try{return JSON.parse(localStorage.getItem(storageKey())||'{}')||{};}catch{return {};}
+  }
+  let area='school',filter='',currentExam='',selectedKey='';
+  const selectedTab=()=>area;
+  function tabRows(rows=entries()){
+    const list=rows.filter(r=>r.area===area);
+    if(area==='custom')return [...list.filter(r=>r.p),...list.filter(r=>!r.p)];
+    const rank={past:0,sample:1,quiz:2};
+    return list.sort((a,b)=>rank[a.type]-rank[b.type]||(parseInt(b.year)||0)-(parseInt(a.year)||0));
+  }
+  function reset(){filter='';}
+  function enter(id){
+    const rows=entries(),last=saved(),changed=currentExam!==desk.data.examId;
+    const key=id||(!changed&&R.paperId)||last.active;
+    const match=rows.find(r=>r.key===key);
+    const target=match?.area||(['custom','new'].includes(key)?'custom':key==='school'?'school':null);
+    const next=target||(!changed?area:rows.some(r=>r.area==='school')||desk.sources('material').length?'school':'custom');
+    if(changed||area!==next||id==='new')filter='';
+    currentExam=desk.data.examId;
+    area=next;
+    const list=tabRows(rows);
+    const row=match||list.find(r=>r.key===last[area])||list[0];
+    selectedKey=key==='new'||(!row&&area==='custom')?'new':row?.key||'school';
+    R.paperId=selectedKey;
+    if(selectedKey!=='new')last[area]=selectedKey;
+    last.active=selectedKey;
+    try{localStorage.setItem(storageKey(),JSON.stringify(last));}catch{}
+  }
+  function tabs(){
+    return `<nav class="paper-sections" aria-label="练习分类">${[['school','学校试卷'],['custom','自建试卷']].map(([key,label])=>
+      button('switchShelf',label,'','paper-tab',`data-shelf="${key}" ${area===key?'aria-current="page"':''}`)).join('')}
+      ${area==='custom'?glyph('newPaper','新建试卷','plus'):''}</nav>`;
+  }
+  const sitting=r=>[r?.year,r?.semester,({F:'正考',R:'补考'})[r?.paper_type]||r?.paper_type].filter(Boolean).join(' · ');
+  function sectionTitle(type){
+    const settings=type==='past'&&desk.data.data.etd_settings?.[root.ExamPreparation.code(desk.current()?.course)];
+    const directory=type==='sample'&&desk.sources('material').length;
+    const action=settings?'settings':directory?'directory':'';
+    const label=settings?'检索设置':'从课程目录识别试卷';
+    const count=settings?.history?.candidates?.filter(c=>!settings.extra.includes(c.code)&&!settings.previous.includes(c.code)).length;
+    if(count)return `<h3>${labels[type]}<button class="text-button programme-link" data-etd="settings" title="${label}">${count} 个旧课号待核对 ${icon('settings')}</button></h3>`;
+    return `<h3>${labels[type]}${action?`<button data-etd="${action}" class="icon-button" title="${label}" aria-label="${label}">${icon(settings?'settings':'scan-search')}</button>`:''}</h3>`;
+  }
+  function paperRows(list,focused){
     const drafts=new Map((R.data.drafts||[]).map(d=>[d.paper_id,d]));
     if(active()&&R.draft)drafts.set(R.draft.paper_id,R.draft);
     const completed=new Set(attempts().map(a=>a.paper_id));
-    return list.filter(p=>matches(title(p),filter)).map(p=>{
-      const draft=drafts.get(p.id),label=title(p);
-      const submitted=draft?.has_attempt||completed.has(p.id);
+    const filtered=list.filter(r=>matches([r.name,sitting(r.material||r.link),(r.material||r.link)?.matched_code].join(' '),filter));
+    function item(row){
+      const {p,name,year,key,link}=row;
+      const draft=drafts.get(key),submitted=draft?.has_attempt||completed.has(key);
       const [state,description,shape]=draft?(submitted?['redo','重做中','rotate-ccw']:['started','正在做','']):
         submitted?['done','已做完','check']:['new','未开始',''];
-      const current=p.id===currentId;
-      return `<button data-room="selectPaper" ${attr(p.id)} title="${esc(label)}" ${current?'aria-current="page"':''}>
-        ${icon('file-text')}<span>${esc(label)}</span>
-        <span class="paper-state is-${state}" role="img" title="${description}" aria-label="${description}">${shape?icon(shape):''}</span></button>`;
-    }).join('')||'<p class="tree-empty">没有匹配的试卷</p>';
+      const source=row.material||link;
+      const label=!p&&source?.paper_type?sitting(source):year&&!name.includes(String(year))?year+' · '+name:name;
+      const mark=p?`<span class="paper-state is-${state}" role="img" title="${description}" aria-label="${description}">${shape?icon(shape):''}</span>`:'';
+      return `<button data-room="selectPaper" ${attr(key)} title="${esc(source?.paper_type?label+' · '+name:label)}" ${focused===key?'aria-current="page"':''}>
+        ${icon(link?'arrow-up-right':'file-text')}<span>${esc(label)}</span>${mark}</button>`;
+    }
+    if(!filtered.length&&filter)return '<p class="tree-empty">没有匹配的试卷</p>';
+    if(area!=='school'||S.view!=='papers')return filtered.map(item).join('')||'<p class="tree-empty">暂无自建试卷</p>';
+    return ['past','sample','quiz'].map(type=>{
+      const group=filtered.filter(r=>r.type===type);
+      if(!group.length&&(filter||type==='quiz'||type==='sample'&&!desk.sources('material').length))return '';
+      return sectionTitle(type)+(group.map(item).join('')||`<p class="tree-empty">暂无${labels[type]}</p>`);
+    }).join('');
+  }
+  function hiddenSets(){
+    const shown=new Set(shelf().map(p=>p.id));
+    return catalog().filter(p=>!shown.has(p.id)&&owner(p)===area);
   }
   function directory(){
-    const list=shelf();
-    if(!list.length&&(S.view==='papers'||active()))return '';
-    return `<aside class="paper-tree side-directory" aria-label="试卷目录" data-paper-drop>
-      <header><h2>试卷</h2>${glyph('addPaper','添加试卷','plus',`aria-expanded="${open}"`)}</header>
-      <div id="sheet-picker" hidden></div>
-      ${list.length>6?`<input type="search" aria-label="查找试卷" id="find-paper" placeholder="查找试卷" value="${esc(filter)}">`:''}
-      <div class="paper-tree-list">${list.length?paperRows(list):''}</div>
-      </aside>`;
+    const main=S.view==='papers';
+    const list=main?tabRows():shelf().map(p=>({p,key:p.id,name:title(p)}));
+    if(!list.length&&!main)return '';
+    const focused=main?selectedKey:active()?R.draft?.paper_id:null;
+    return `${main?tabs():''}<aside class="paper-tree side-directory" aria-label="试卷目录" ${main&&area==='custom'?'data-paper-drop':''}>
+      ${!main?'<header><h2>试卷</h2></header>':''}
+      ${list.length||filter?root.ExamFiles.search('find-paper','查找试卷',filter):''}
+      <div class="paper-tree-list">${paperRows(list,focused)}</div>
+      ${main&&area==='custom'&&selectedKey!=='new'&&root.PaperComposer.hasDraft()?button('newPaper','继续组卷','pencil-line','quiet-action return-to-draft'):''}
+      ${main&&hiddenSets().length?button('restoreSets','其他已保存试卷','archive','quiet-action restore-sets'):''}
+    </aside>`;
   }
-  function basket(){
-    if(!pick.size)return '';
-    const others=category?[...pick].filter(id=>group(paper(id))!==category).length:0;
-    return `<footer>${others?button('sources','其他已选 '+others+' 套','chevron-left','quiet-action'):button('clearPapers','清空','','quiet-action')}
-      ${button('applyPapers',(others?'共':'')+'添加 '+pick.size+' 套','','primary')}</footer>`;
+  function restoreSets(){
+    modalContent('其他已保存试卷',`<form data-desktop-form data-room-form="restorePapers">
+      <div class="choose-questions">${hiddenSets().map(p=>`<label><input type="checkbox" name="paper" value="${esc(p.id)}"><span>${esc(title(p))}</span><small>${p.questions.length} 题</small></label>`).join('')}</div>
+      <div class="error-message" role="alert"></div><div class="modal-actions"><button class="primary" type="submit">放回目录</button></div></form>`);
   }
-  function sourceLabel(key){
-    if(key!=='simulation')return labels[key];
-    const refs=catalog().some(p=>['past','sample'].includes(group(p)))||R.data.materials?.some(m=>['past','mock'].includes(m.kind));
-    return refs?labels[key]:'AI 练习';
-  }
-  function choices(){
-    return Object.keys(labels).filter(key=>key!=='mistakes').map(key=>{
-      const groupPapers=available(key),n=groupPapers.filter(p=>pick.has(p.id)).length;
-      const hint=n?'已选 '+n+' 套':groupPapers.length?groupPapers.length+' 套':key==='simulation'?'生成':key==='classroom'?'组卷':'导入';
-      return `<button data-room="category" data-key="${key}" class="source-choice">${sourceLabel(key)}
-        <small>${hint}</small>${icon('chevron-right')}</button>`;
-    }).join('')+`<button data-room="compileMistakes" class="source-choice">错题组卷<small>错题与存疑题</small>${icon('chevron-right')}</button>`+basket();
-  }
-  function addedPapers(){
-    const locked=lockedIds(),visible=shown(),eligible=visible.filter(p=>!locked.has(p.id));
-    const all=eligible.length&&eligible.every(p=>pick.has(p.id));
-    const source=category==='classroom'?button('classroom','从课件组卷','book-open','source-choice'):
-      category==='simulation'?button('generate','生成新卷','sparkles','source-choice'):
-      button('upload','从文件导入','upload','source-choice');
-    const originals=R.data.materials?.filter(m=>m.kind===(category==='sample'?'mock':'past'))||[];
-    const library=category==='past'&&(desk.sources('paper').length||desk.data.data.resources.some(r=>r.kind==='catalog'));
-    const quizzes=category==='sample'&&desk.sources('quiz').length;
-    return `<header>${button('sources',sourceLabel(category),'chevron-left','source-back')}${eligible.length?button('allPapers',all?'取消全选':'全选','','quiet-action'):''}</header>
-      ${available(category).length>6?`<input type="search" id="find-candidate" value="${esc(search)}" placeholder="查找试卷" aria-label="查找可添加的试卷">`:''}
-      <div class="sheet-options-list">${visible.map(p=>{
-        const done=locked.has(p.id),checked=pick.has(p.id);
-        return `<button data-room="pickPaper" ${attr(p.id)} role="checkbox" aria-checked="${done||checked}" ${done?'disabled':''}>
-          <i>${done||checked?icon('check'):''}</i><span>${esc(title(p))}</span><small>${done?'已添加':p.questions.length+' 题'}</small></button>`;
-      }).join('')||(search?'<p class="tree-empty">没有匹配的试卷</p>':'')}</div>
-      <section class="sheet-actions">${source}
-      ${['past','sample'].includes(category)&&(library||quizzes||originals.length)?button('paperFiles',library?(originals.length?'原卷与学校题库':'学校真题库'):quizzes?'样卷与在线练习':category==='sample'?'样卷原件':'真题原件','files','source-choice'):''}
-      ${category!=='simulation'?button('manual','手动录入','pencil-line','source-choice'):''}</section>${basket()}`;
-  }
-  function panel(){
-    return category?addedPapers():choices();
-  }
-  function redraw(focus){
-    const el=$('#sheet-picker');if(!el)return;
-    const inline=el.classList.contains('inline-picker');
-    const scroll=$('.sheet-options-list',el)?.scrollTop||0;
-    el.hidden=!inline&&!open;
-    const trigger=$('[data-room=addPaper]');
-    trigger?.setAttribute('aria-expanded',String(open));
-    el.innerHTML=el.hidden?'':(inline&&!category?'<h1>添加试卷</h1>':'')+panel();
-    icons();
-    const list=$('.sheet-options-list',el);if(list)list.scrollTop=scroll;
-    const node=focus&&$(focus,el);
-    if(node){node.focus({preventScroll:true});if(node.type==='search')node.setSelectionRange(search.length,search.length);}
-  }
-  function close(){
-    reset();redraw();
-  }
-  function showCategory(key){
-    category=key;R.category=key||'past';search='';
-    redraw(key?'.source-back':'.source-choice');
-  }
-  async function showPicker(){
-    if(active()||S.view!=='papers'){
-      await desk.go('papers');
-      if(S.view!=='papers')return;
-    }
-    if(open){close();return;}
-    reset();open=true;desk.drawer(true);redraw('.source-choice');
-  }
-  async function apply(){
-    const ids=[...pick];
-    if(!ids.length)return;
-    await send('shelf',{paper_ids:[...ids].reverse()});
-    for(const id of ids)pick.delete(id);
-    navigate('papers',ids[0]);
+  async function restorePapers(_,data){
+    const ids=data.getAll('paper');
+    if(!ids.length)throw Error('请选择试卷。');
+    await send('shelf',{paper_ids:ids});
+    modal.close();navigate('papers',ids[0]);
   }
   function info(btn){
     const p=paper(btn.dataset.id),d=draftFor(p.id);
@@ -177,16 +185,14 @@
     return p.questions.filter(q=>flagged.has(q.id)).map(q=>q.id);
   }
   function preview(p){
-    const q=p.questions[0],key=attr(p.id);
-    return `<div class="paper-preview">
-      ${p.sheet?`<div class="paper-original">${root.ExamRoom.original(p.material_id)}</div>`:`<div class="question-heading"><h2>第 1 题</h2><span>${esc([q.section,kind(q),q.points].filter(Boolean).join(' · '))}</span></div>
-        ${q.context?`<div class="question-context markdown">${md(q.context)}</div>`:''}
-        <div class="question-prompt markdown">${md(q.prompt)}</div>
-        ${q.source_material_id?button('original','查看原卷','file-text','quiet-action',attr(q.source_material_id)):''}
-        ${q.options?.length?`<div class="answer-options">${q.options.map((option,i)=>`<div class="answer-option"><span class="answer-letter">${letter(i)}</span><span class="markdown">${md(option)}</span></div>`).join('')}</div>`:''}`}
-      </div><footer><span>${p.questions.length} 题</span><div class="paper-actions">
-        ${button('start','限时','timer','quiet-action',key)}
-        ${button('quick','开始作答','arrow-right','primary',key)}</div></footer>`;
+    if(p.sheet)return `<div class="paper-original">${root.ExamRoom.original(p.material_id,title(p))}</div>`;
+    return `<div class="paper-preview">${p.questions.map((q,i)=>`<section>
+      <div class="question-heading"><h2>第 ${i+1} 题</h2><span>${esc([q.section,kind(q),q.points].filter(Boolean).join(' · '))}</span></div>
+      ${q.context?`<div class="question-context markdown">${md(q.context)}</div>`:''}
+      <div class="question-prompt markdown">${md(q.prompt)}</div>
+      ${q.source_material_id?button('original','查看原卷','file-text','quiet-action',attr(q.source_material_id)):''}
+      ${q.options?.length?`<div class="answer-options">${q.options.map((option,j)=>`<div class="answer-option"><span class="answer-letter">${letter(j)}</span><span class="markdown">${md(option)}</span></div>`).join('')}</div>`:''}
+      </section>`).join('')}</div>`;
   }
   function history(p,records,memo){
     const latest=records[0],key=attr(p.id);
@@ -200,17 +206,52 @@
           <span>${a.mode==='retry'?'单题重做':a.mode==='subset'?'选题':'整卷'}</span><time>${formatDate(a.submitted_at)}</time>${icon('chevron-right')}</button>`).join('')}
       </details></div>`;
   }
+  function stage(name,actions,content,state,details=''){
+    return `<main class="paper-stage" ${area==='custom'?'data-paper-drop':''}><article data-stage="${state}">
+      <header><div class="paper-heading"><h1 title="${esc(name)}">${esc(name)}</h1>${details}</div>
+        ${actions?`<div class="paper-actions">${actions}</div>`:''}</header>${content}</article></main>`;
+  }
+  function sourceMenu(row){
+    const m=row.material,r=row.link;
+    const sources=m?.school_id?[{id:m.school_id,ref:m.school_ref,origin:m.origin},...(m.also||[])]:r?[{id:r.id,ref:row.ref,origin:r.origin}]:[];
+    if(!sources.length)return '';
+    const material=sources.find(x=>x.ref&&x.origin!=='etd');
+    return `<details class="desk-menu paper-sources"><summary class="icon-button" title="试卷来源与分类" aria-label="试卷来源与分类">${icon('ellipsis')}</summary>
+      <div>${sources.map(x=>`<button data-school-read="${esc(x.id)}">${icon('arrow-up-right')}${x.origin==='etd'?'查看 ETD 题录':'打开 Learning Mall 原件'}</button>`).join('')}
+      ${material?`<button data-etd="category" data-ref="${esc(material.ref)}" data-kind="${esc(row.type)}">${icon('folder')}更改资料分类</button>`:''}</div></details>`;
+  }
+  const answers=m=>m?.answers?.length?`<button class="quiet-action" data-etd="answers" data-id="${esc(m.id)}">${icon('file-check-2')}配套答案</button>`:'';
+  function schoolOriginal(row){
+    if(!row)return `<main class="paper-blank"><p>还没有学校试卷</p>
+      <button class="outline-button" data-desk="check">${icon('refresh-cw')}同步学校资料</button></main>`;
+    const {material:m,name,link:r,type}=row;
+    if(r){
+      const quiz=type==='quiz',fetch=r.kind==='material';
+      return stage(name,fetch?sourceMenu(row):'',`<div class="paper-blank">
+        ${quiz&&r.availability?`<p>${esc(r.availability)}</p>`:''}
+        <p>${esc(quiz?'在 Learning Mall 上完成在线测验':r.download_reason||(fetch?'本机暂时没有这份原件。':'学校仅提供题录，原卷暂不可用。'))}</p>
+        <button class="primary" data-school-${fetch?'fetch':'read'}="${esc(r.id)}">${icon(fetch?'cloud-download':'arrow-up-right')}${fetch?'获取原件':quiz?'打开在线测验':'查看学校题录'}</button></div>`,'link',
+        r.matched_code?`<small>检索代码 ${esc(r.matched_code)}</small>`:'');
+    }
+    const actions=answers(m)+sourceMenu(row)+button('sheet','建立答题卡','list-ordered','quiet-action',attr(m.id))+button('scan','识别题目','','primary',attr(m.id));
+    const detail=[m.matched_code,sitting(m)].filter(Boolean).join(' · ');
+    return stage(name,actions,`<div class="paper-original">${root.ExamRoom.original(m.id,name)}</div>`,'original',
+      detail?`<small>${esc(detail)}</small>`:'');
+  }
   function markup(){
-    const p=selected();
-    if(!p)return `<main class="paper-blank" data-paper-drop><div id="sheet-picker" class="inline-picker"><h1>添加试卷</h1>${panel()}</div></main>`;
+    if(currentExam!==desk.data.examId||!selectedKey)enter(R.paperId);
+    const list=tabRows();
+    if(selectedKey!=='new'&&!list.some(r=>r.key===selectedKey))enter(area);
+    const aside=directory();
+    if(selectedKey==='new')return aside+root.PaperComposer.markup();
+    const row=list.find(r=>r.key===selectedKey),p=row?.p;
+    if(!p)return aside+schoolOriginal(row);
     const d=draftFor(p.id),records=attempts().filter(a=>a.paper_id===p.id).reverse();
-    const memo=R.data.review_notes?.[p.id];
-    const type=d?'resume':records.length?'history':'new';
-    return `${directory()}<main class="paper-stage" data-paper-drop><article data-stage="${type}">
-      <header><h1>${esc(title(p))}</h1>${glyph('paperInfo','试卷信息','info',attr(p.id))}</header>
-      ${d?`<div class="resume-paper"><p>第 ${d.index+1} 题 · 共 ${d.paper.questions.length} 题</p>${button('resume','继续作答','arrow-right','primary',attr(d.id))}</div>`:
-        records.length?history(p,records,memo):preview(p)}
-    </article></main>`;
+    const memo=R.data.review_notes?.[p.id],key=attr(p.id),details=glyph('paperInfo','试卷信息','info',key);
+    if(d)return aside+stage(title(p),'',`<div class="resume-paper"><p>第 ${d.index+1} 题 · 共 ${d.paper.questions.length} 题</p>${button('resume','继续作答','arrow-right','primary',attr(d.id))}</div>`,'resume',details);
+    if(records.length)return aside+stage(title(p),answers(row.material)+sourceMenu(row),history(p,records,memo),'history',details);
+    const actions=answers(row.material)+sourceMenu(row)+button('start',p.suggested_minutes?`限时 ${p.suggested_minutes} 分钟`:'限时','timer','quiet-action',key)+button('quick','开始作答','','primary',key);
+    return aside+stage(title(p),actions,preview(p),p.sheet?'original':'new',details+`<small>${p.questions.length} 题</small>`);
   }
   async function quick(btn,subset=false){
     const p=paper(btn.dataset.id);
@@ -221,47 +262,35 @@
     navigate('mock',draftFor(p.id).id);
   }
   document.addEventListener('input',e=>{
-    if(e.target.id==='find-paper'){filter=e.target.value;$('.paper-tree-list').innerHTML=paperRows();icons();}
-    if(e.target.id==='find-candidate'){search=e.target.value;redraw('#find-candidate');}
-  });
-  document.addEventListener('pointerdown',e=>{
-    if(open&&!modal.open&&!e.target.closest('#sheet-picker,[data-room=addPaper]'))close();
-  });
-  document.addEventListener('keydown',e=>{
-    if(e.key!=='Escape'||modal.open||S.view!=='papers')return;
-    if(category){e.preventDefault();showCategory('');}
-    else if(open){e.preventDefault();close();$('[data-room=addPaper]')?.focus();}
+    if(e.target.id!=='find-paper')return;
+    filter=e.target.value;
+    const main=S.view==='papers';
+    const list=main?tabRows():shelf().map(p=>({p,key:p.id,name:title(p)}));
+    $('.paper-tree-list').innerHTML=paperRows(list,main?selectedKey:R.draft?.paper_id);icons();
   });
   register('directory',{markup},{
-    addPaper:showPicker,sources:()=>showCategory(''),category:b=>showCategory(b.dataset.key),
-    pickPaper:b=>{
-      const id=b.dataset.id;
-      if(!lockedIds().has(id)){if(pick.has(id))pick.delete(id);else pick.add(id);}
-      redraw(`[data-room="pickPaper"][data-id="${id}"]`);
+    switchShelf:b=>{
+      const key=b.dataset.shelf;
+      if(!R.busy&&key!==area)navigate('papers',key);
     },
-    allPapers:()=>{
-      const locked=lockedIds(),eligible=shown().filter(p=>!locked.has(p.id));
-      const all=eligible.every(p=>pick.has(p.id));
-      for(const p of eligible)if(all)pick.delete(p.id);else pick.add(p.id);
-      redraw('[data-room=allPapers]');
+    newPaper:()=>{
+      if(R.busy||area!=='custom')return;
+      navigate('papers','new');
+      $('#compose-text')?.focus();
     },
-    clearPapers:()=>{pick.clear();redraw();},
-    applyPapers:()=>run(apply),
+    restoreSets,restorePapers,
     removePaper:b=>run(async()=>{
       await send('shelf',{paper_ids:[b.dataset.id],remove:true});
-      modal.close();navigate('papers');toast('已移出目录，原卷和答卷仍保留');
+      modal.close();navigate('papers',area);toast('已移出目录，原卷和答卷仍保留');
     }),
     selectPaper:b=>{
       const id=b.dataset.id;
-      if(active()&&R.draft.paper_id===id)return;
-      if(active()||S.view!=='papers')return desk.go('papers',desk.data.examId,[id]);
+      if(R.busy||active()&&R.draft.paper_id===id)return;
+      if(S.view!=='papers')return desk.go('papers',desk.data.examId,[id]);
+      if(id===selectedKey){desk.drawer(false);return;}
       navigate('papers',id);
     },
-    compileMistakes:()=>run(async()=>{
-      const result=await send('mistake_paper');
-      navigate('papers',result.created);
-    }),
     quick:b=>run(()=>quick(b)),redoMistakes:b=>run(()=>quick(b,true)),paperInfo:info
   });
-  root.PaperDirectory={directory,markup,enter,reset,group,close,title};
+  root.PaperDirectory={directory,markup,enter,reset,group,title,selectedTab};
 })(window);

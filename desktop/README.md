@@ -23,9 +23,13 @@ python desktop/tests/test_macos.py
 python desktop/tests/verify_packages.py --mac
 ```
 
-- Swift + WKWebView 使用当前构建机的 CPU 架构。`AI 学.app` 内置 Python 服务。打包脚本生成只读磁盘映像、校验架构、签名与映像完整性。当前签名为本机 ad hoc 签名，公开分发前还需开发者身份签名和 Apple 公证。
+- Swift + WKWebView 使用当前构建机的 CPU 架构。`AI 学.app` 内置 Python 服务。打包脚本生成只读磁盘映像、校验架构、签名与映像完整性。默认本机 ad hoc 开发包没有同团队签名，加载 Sparkle 的主程序使用开发签名，未启用强化运行时。公开分发需要通过 `--identity` 指定 Developer ID Application 身份并启用强化运行时，再完成 Apple 公证。
 - `--test` 只建立不抢焦点的测试客户端。`--reuse-service` 复用上一次冻结的服务与网页，改动 Python 或网页后需先重新冻结。
 - 原生用例在三个临时回环站点模拟学校流程，包括一次模拟认证、考试子菜单、课程手册日期冲突、分页题录、跳过、取消、清除、课件归档、重开答卷、复盘定位与整卷二刷。单独的离线 CLI 测试进程负责验证流式追问、选页、拖入附件、主动确认与笔记归档，不访问个人账号。映像验证会只读挂载，直接从包内运行两次服务，核对互斥锁、HTTP、静态文件、备考 MCP、PDF、草稿恢复、交卷和退出。
+
+Mac 默认复用学校会话。会话过期后，在西浦登录窗口上方输入一次账号和密码，点「填入并记住」，再到学校页面完成登录。直接填在学校网页里的密码不会被回读。看到已登录的个人入口后才写入本机钥匙串。下次打开同一登录页会自动填入，可用「更新密码」更换。临时会话和后台下载不访问已存密码。「清除登录」同时清除学校会话和本机已存密码。
+
+原生测试用随机独立的测试配置启动两次，检查取消、登录成功后保存、重启自动填充、第二个站点再次验证、改密和清除。测试账号只访问回环站点。
 
 在测试命令前加 `AI_XUE_TEST_CAPTURE=1` 会把 5 张主窗口截图存入 `desktop/build/qa/`，覆盖记住登录态、启动超时、手动关窗、网络错误和差异预览。截图仅来自本机临时资料，拍摄时学校子窗口已关闭。测试检查独立子窗口是否显示，在后台运行时禁用抢焦点和鼠标交互。验证脚本还逐项比对本地应用和映像内的文件与符号链接。
 
@@ -56,7 +60,7 @@ AI_XUE_DATA_HOME="$sample_test/example" AIXUE_RESUME_SAMPLE=1 desktop/build/Samp
 
 ## Windows x64
 
-构建需 Python、pip、curl、.NET SDK（Roslyn）、NSIS 3 和可选的 7-Zip。运行需 .NET Framework 4.8 和 WebView2 Runtime。启动器使用 WinForms 与 WebView2，学校会话默认 InPrivate，可选择独立持久 Profile。Job Object 和父进程管道负责清理服务。
+构建需 Python、pip、curl、.NET SDK（Roslyn）、NSIS 3 和可选的 7-Zip。运行需 .NET Framework 4.8 和 WebView2 Runtime。启动器使用 WinForms 与 WebView2，学校会话默认使用独立持久 Profile，由 WebView2 提示是否保存密码。关闭「保持登录」后清除该配置中的登录数据，改用 InPrivate。Job Object 和父进程管道负责清理服务。
 
 ```sh
 python -m pip install -r desktop/requirements.txt
@@ -72,6 +76,25 @@ python desktop/tests/verify_packages.py --windows 7z
 $bundle = (Resolve-Path 'desktop/build/windows-x64').Path
 python desktop/tests/backend_smoke.py "$bundle/runtime/python.exe" -B "$bundle/app/desktop/backend.py"
 ```
+
+## 发布桌面更新
+
+从 2.2.1 起，主窗口内容区至少为 1160 × 720 个逻辑像素，屏幕可用区域不足时以可用区域为限。软件启动后检查新版，持续运行时每 12 小时检查一次。普通网页、体验版和学校登录窗口没有安装权限。左下角卡片支持下载、收起、稍后提醒和重启安装。收起后从状态栏再次打开。手动检查入口在设置页右上角，Mac 也可用应用菜单。
+
+1. 在 `desktop/resources.py` 提升三段数字版本号。按上文重新构建需要支持的平台。正式 Mac 包需使用开发者身份，完成公证与装订后再签更新。Windows 沿用每用户 NSIS 安装包，若使用 Authenticode，先签安装包。沿用相同的阅读版配置。
+2. 运行两端包验收。Mac 另运行 `python desktop/tests/test_updates.py`，用临时密钥、独立 WebKit 和本地回环服务验证正常重启、取消后再重启、清单和安装包签名错误。不会读写学生资料。
+3. 在持有更新密钥的 Mac 运行以下命令。把本次的各平台包放入同一个命令。脚本只在本机生成发布目录，若目录已存在则停止，避免替换已签名文件。
+
+```sh
+python3 desktop/updates.py --summary "老师提醒支持 AI 翻译和左右分栏。" \
+  desktop/build/AI-Xue-2.2.1-macOS-arm64.dmg \
+  desktop/build/AI-Xue-2.2.1-Windows-x64.exe
+```
+
+4. 核对 `desktop/build/releases/v2.2.1/` 内的文件。在 [GitHub Releases](https://github.com/zde2071-blip/ai-xue/releases) 用对应版本标签（例如 `v2.2.1`）建草稿，上传目录里的安装包和更新清单，保留原文件名。每个受支持平台都需有清单。若某个平台本次未升级，要一并带上它上一版已签名的清单，并保留对应旧版本的安装包链接。核对后发布为 Latest 正式版本。不要覆盖旧版本安装包。
+5. 在上一版客户端手动检查，确认版本号和摘要，完成一次下载、重启并核对学习资料。2.2.0 及以前的安装包需要先手动升级一次。
+
+Mac 使用 [Sparkle](https://sparkle-project.org/documentation/) 校验按架构区分的更新清单和归档。Windows 用 Bouncy Castle 校验清单的 Ed25519 签名，下载后和启动安装程序前分别核对文件长度及 SHA-256。公钥和发布地址集中在 `desktop/updates.py`。私钥由 Sparkle 存在 macOS 钥匙串的 `local.ai-xue.desktop` 账户中，须单独安全备份。密钥不可随包、随源码或随发布附件分发。首次准备更新前查看 [Sparkle 发布文档](https://sparkle-project.org/documentation/publishing/)。
 
 ## 复现桌面图册
 

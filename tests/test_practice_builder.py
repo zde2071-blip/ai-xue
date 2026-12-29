@@ -60,6 +60,102 @@ class BuildPractice(unittest.TestCase):
     def prompt(self):
         return json.loads(self.peer.call_args.args[0][-1]['content'])
 
+    def test_planning_reads_only_catalogue_and_confirmation_reads_one_original(self):
+        source = self.source()
+        original_etag = self.state()['etag']
+        messages = [{'role':'user', 'content':'合并本周 Tutorial 的原题'}]
+        self.peer.return_value = {'ready': True, 'action':'classroom', 'title':'课堂练习',
+                                  'refs':[1, 1], 'minutes':30, 'focus':'保持原顺序'}
+        plan = self.run_action('propose', messages=messages, selected=['lesson:'+source])
+        self.assertEqual([r['id'] for r in plan['sources']], [source])
+        self.assertEqual(self.prompt()['selected'], [1])
+        self.assertNotIn('What is 2', str(self.prompt()))
+        self.assertNotIn(source, str(self.prompt()))
+        self.assertNotIn('originals', self.peer.call_args.kwargs)
+        self.assertEqual((self.state()['etag'], self.state()['papers']), (original_etag, []))
+        self.peer.return_value={'questions':[mcq(3,source)]}
+        result = self.run_action(plan['action'], material_ids=[source], focus=plan['focus'],
+                                 custom_title=plan['title'], suggested_minutes=plan['minutes'], add_to_shelf=True)
+        paper, = result['papers']
+        self.assertEqual((paper['title'], paper['suggested_minutes']), ('课堂练习', 30))
+        self.assertEqual(self.prompt()['focus'], '保持原顺序')
+        self.assertEqual(self.peer.call_args.kwargs['originals'][0]['raw'], self.original.read_bytes())
+        self.assertEqual(result['shelf'], [result['created']])
+
+    def test_plan_can_clarify_and_revise_without_writing_or_inventing_sources(self):
+        self.source()
+        messages = [{'role':'user','content':'做一套练习'}]
+        self.peer.return_value = {'ready':False, 'reply':'要几道题？'}
+        response = self.run_action('propose', messages=messages)
+        self.assertFalse(response['ready'])
+        messages += [{'role':'assistant','content':response['reply']},{'role':'user','content':'两道选择'}]
+        self.peer.return_value = {'ready':True,'action':'simulate','refs':[1],'requested':{'choice':2}}
+        plan = self.run_action('propose', messages=messages)
+        self.assertEqual(self.prompt()['dialogue'],messages)
+        self.assertEqual(plan['requested'],{'choice':2})
+        for bad in ({'refs':[0]}, {'refs':[True]}, {'refs':['1']}, {'action':'mistake_paper'},
+                    {'requested':{'code':151}}, {'minutes':601}):
+            with self.subTest(bad=bad), self.assertRaises(app.Problem):
+                self.peer.return_value = {'ready':True,'action':'simulate','refs':[1], **bad}
+                self.run_action('propose', messages=messages)
+        self.peer.reset_mock()
+        with self.assertRaises(app.Problem):
+            self.run_action('propose', messages=messages, selected=['lesson:unknown'])
+        self.peer.assert_not_called()
+        self.assertEqual(self.state()['papers'], [])
+
+    def test_planner_ignores_stale_results_and_respects_question_counts(self):
+        def change_exam(*args, **kwargs):
+            self.info(instructions='New requirements')
+            return {'ready':True,'action':'simulate','refs':[],'requested':{'choice':2}}
+        self.peer.side_effect = change_exam
+        with self.assertRaisesRegex(app.Problem,'有更新'):
+            self.run_action('propose', messages=[{'role':'user','content':'两道选择'}])
+        self.peer.side_effect = None
+        self.peer.return_value = {'questions':[mcq(1), mcq(2)]}
+        result = self.run_action('simulate', requested={'choice':2}, custom_title='两道选择')
+        self.assertEqual(self.prompt()['requested'], {'choice':2})
+        self.assertEqual(result['papers'][0]['title'], '两道选择')
+
+    def test_large_catalogue_can_be_restricted_to_handpicked_chapters(self):
+        rows = [{'id':str(i), 'kind':'lesson', 'name':str(i)+' · '+('x'*350)} for i in range(500)]
+        messages = [{'role':'user','content':'按所选资料提取原题'}]
+        with patch('practice_planner.references', return_value=rows):
+            with self.assertRaisesRegex(app.Problem, '缩小范围'):
+                self.run_action('propose',messages=messages)
+            self.peer.assert_not_called()
+            self.peer.return_value={'action':'classroom','ready':True,'refs':[1]}
+            plan = self.run_action('propose',messages=messages,selected=['lesson:432'])
+            self.assertEqual(plan['sources'],[rows[432]])
+            self.assertEqual(len(self.prompt()['catalogue']),1)
+
+    def test_original_extraction_drops_matching_questions_but_rejects_conflicting_keys(self):
+        source = self.source()
+        question = mcq(3,source)
+        self.peer.return_value={'questions':[question,dict(question,answer=[1])]}
+        with self.assertRaisesRegex(app.Problem, '重复题目'):
+            self.run_action('classroom',material_ids=[source])
+        self.peer.return_value={'questions':[question,question]}
+        paper, = self.run_action('classroom',material_ids=[source])['papers']
+        self.assertEqual(len(paper['questions']),1)
+
+    def test_optional_wrong_question_examples_exclude_answers_and_active_attempts(self):
+        paper = self.save()
+        draft, = self.run_action('start',paper_id=paper['id'],paper_version=paper['version'],untimed=True)['drafts']
+        first = paper['questions'][0]['id']
+        self.run_action('submit',id=draft['id'],paper_version=draft['paper_version'],answers={first:[1]})
+        self.peer.return_value={'questions':[mcq(23,paper['id'])]}
+        params={'requested':{'choice':1},'review_ids':[paper['id']],'kinds':['wrong']}
+        self.run_action('simulate',**params)
+        sample, = self.prompt()['samples']
+        self.assertIn(first,[q['id'] for q in sample['questions']])
+        self.assertFalse(any(q.keys() & {'answer','explanation','response','correct'} for q in sample['questions']))
+        self.run_action('start',paper_id=paper['id'],paper_version=paper['version'],untimed=True)
+        self.peer.reset_mock()
+        with self.assertRaises(app.Problem):
+            self.run_action('simulate',**params)
+        self.peer.assert_not_called()
+
     def test_multiple_sets_use_the_selected_teacher_sample_and_reject_duplicate_questions(self):
         first = self.save('sample', 'Sample A')
         self.save('sample','Sample B',80)

@@ -227,6 +227,43 @@ class APIChoice(unittest.TestCase):
                 compatible_api._PublicHTTPSConnection('api.example.com').connect()
             dial.assert_not_called()
 
+    def test_multiple_providers_default_and_per_scope_routes(self):
+        with patch.object(ai_services, 'executable', side_effect=lambda k: '/bin/' + k if k in ('codex', 'claude') else None), \
+                patch.object(ai_services, 'logged_in', return_value=True):
+            # 1. Select Codex CLI as first (default)
+            s1 = app.ai_route('/api/ai/select', {'agent': 'codex'})
+            self.assertEqual(s1['default_id'], 'codex')
+            self.assertEqual([c['id'] for c in s1['configured']], ['codex'])
+            # 2. Add DeepSeek API without replacing default
+            self.reply('OK')
+            s2 = app.ai_route('/api/ai/connect', {**self.data, 'add_only': True})
+            self.assertEqual(s2['default_id'], 'codex')
+            api_id = next(c['id'] for c in s2['configured'] if c['kind'] == 'api')
+            self.assertEqual({c['id'] for c in s2['configured']}, {'codex', api_id})
+            # 3. Default routes follow codex for all scopes
+            self.assertEqual(app.active_ai('learning')['agent'], 'codex')
+            self.assertEqual(app.active_ai('evidence')['agent'], 'codex')
+            # 4. Split 'evidence' scope to DeepSeek API while keeping 'learning' on default (codex)
+            s3 = app.ai_route('/api/ai/routes', {'routes': {'evidence': api_id}})
+            self.assertEqual(s3['routes']['evidence'], api_id)
+            self.assertEqual(app.active_ai('learning')['agent'], 'codex')
+            self.assertEqual(app.active_ai('evidence')['agent'], 'api')
+            self.assertEqual(app.active_ai('evidence')['model'], 'deepseek-chat')
+            # API credentials never written to disk
+            disk_text = (self.root / 'agent.json').read_text(encoding='utf-8')
+            self.assertNotIn(self.key, disk_text)
+            self.assertNotIn('deepseek', disk_text)
+            # 5. Switch global default to DeepSeek API
+            s4 = app.ai_route('/api/ai/default', {'id': api_id})
+            self.assertEqual(s4['default_id'], api_id)
+            self.assertEqual(app.active_ai('learning')['agent'], 'api')
+            # 6. Disconnect only API -> falls back cleanly to Codex CLI
+            s5 = app.ai_route('/api/ai/disconnect', {'id': api_id})
+            self.assertEqual([c['id'] for c in s5['configured']], ['codex'])
+            self.assertEqual(s5['default_id'], 'codex')
+            self.assertEqual(s5['routes']['evidence'], '')
+
+
 
 
 class ModelList(unittest.TestCase):

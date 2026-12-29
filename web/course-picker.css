@@ -1,0 +1,55 @@
+/* Local original browser. A checkbox selects a file, its name only previews it. */
+#modal:has(.course-picker){width:min(1024px,94vw);height:min(736px,calc(100vh - 64px));max-height:calc(100vh - 48px)}
+#modal:has(.course-picker) .modal-head{padding:14px 17px 14px 23px;border-bottom:1px solid var(--line)}
+#modal:has(.course-picker) h2{display:flex;align-items:center;min-width:0;white-space:nowrap}
+.pick-context{font-size:14px;font-weight:400;line-height:20px;color:var(--muted);margin-left:17px;padding-left:17px;border-left:1px solid #ddd;overflow:hidden;text-overflow:ellipsis}
+#modal:has(.course-picker) .modal-body{display:flex;flex:1;min-height:0;padding:0;overflow:hidden}
+.course-picker,.pick-body>aside,.pick-viewer{min-width:0;min-height:0;display:flex;flex-direction:column;flex:1}
+.pick-body{display:grid;grid-template-columns:42% minmax(0,1fr);min-height:0;flex:1}
+.pick-body>aside{border-right:1px solid var(--line)}
+.pick-body .directory-search{margin:16px 18px 10px;flex:none;display:flex;align-items:center;gap:8px;background:#f4f5f6;border-radius:9px;height:36px;padding:0 11px;color:var(--muted)}
+.pick-body .directory-search input{background:none;flex:1;min-width:0;margin:0;padding:0;outline:0;border:0;width:auto;font-size:14px}
+.pick-body .directory-search:focus-within{box-shadow:0 0 0 1px #a9afb8}
+.pick-tree{padding:0 10px 14px;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.pick-tree .tree-empty,.pick-empty{padding:24px;color:var(--muted);text-align:center;font-size:13px}
+.pick-folder,.pick-file{display:flex;align-items:center;width:100%;min-height:34px;padding:4px 10px;text-align:left;gap:8px;justify-content:flex-start;border-radius:8px;line-height:1.5}
+.pick-file:hover,.pick-folder:hover{background:#f6f7f8}
+.pick-folder{color:var(--ink);font-weight:500}
+.pick-body svg{width:16px;height:16px;flex:none}
+.pick-folder svg{color:#7a8088;width:17px;height:17px}
+.pick-folder svg:first-child{width:14px;height:14px;transition:transform .1s}
+.pick-folder[aria-expanded=true] svg:first-child{transform:rotate(90deg)}
+.pick-branch{margin-left:min(4%,17px);padding-left:5px;border-left:1px solid var(--hair);min-width:0}
+.pick-folder small{font-size:12px;font-weight:400;color:var(--muted);margin-left:auto;white-space:nowrap}
+.pick-file{padding-block:1px;gap:10px}
+.pick-file[data-active=true]{background:#eceff3}
+.pick-file button{background:none;flex:1;min-width:0;display:flex;align-items:center;gap:8px;text-align:left;justify-content:flex-start;padding:6px 0}
+.pick-file svg{color:#797f87}
+.pick-file input[type=checkbox]{appearance:auto;accent-color:#272a2e;width:16px;height:16px;margin:0;flex:none;cursor:pointer}
+.pick-file span,.pick-folder span,.pick-file small,.pick-viewer header>*{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.pick-file small,.pick-viewer header small{display:block;font-size:12px;color:var(--muted);font-weight:400;margin-top:2px}
+.pick-viewer{background:#f4f5f6}
+.pick-viewer header{padding:9px 18px;height:59px;flex:none;background:var(--bg);border-bottom:1px solid var(--line)}
+.pick-viewer header strong{font-weight:550;font-size:14px}
+.pick-viewer iframe{display:block;min-height:0;width:100%;border:none;flex:1}
+.pick-empty{margin:auto}
+.pick-footer{display:flex;align-items:center;gap:12px}
+.pick-footer{padding:13px 20px;border-top:1px solid var(--line)}
+.pick-footer>span{color:var(--muted);font-size:13px;margin-right:auto}
+.pick-footer .primary{min-width:88px}
+@media(max-height:660px){
+ #modal:has(.course-picker){height:calc(100vh - 34px);max-height:calc(100vh - 34px)}
+ #modal:has(.course-picker) .modal-head,.pick-footer{padding-block:9px}
+}
+.pick-questions{min-height:0;overflow:auto;padding:0 22px;background:white}
+.pick-questions section{padding:16px 0;border-bottom:1px solid var(--line)}
+.pick-questions small{display:block;color:var(--muted);margin-bottom:8px}
+@media(max-width:650px){
+  .pick-body{grid-template-columns:1fr;grid-template-rows:46% 54%}
+  .pick-body>aside{border-right:none;border-bottom:1px solid var(--line)}
+  .pick-body .directory-search{margin:8px 12px;height:32px}
+  .pick-footer{padding:10px;gap:6px}
+  .pick-footer button{font-size:12px;min-width:0;padding-inline:10px}
+  .pick-context{display:none}
+  .pick-viewer header{height:49px;padding:5px 16px}
+}

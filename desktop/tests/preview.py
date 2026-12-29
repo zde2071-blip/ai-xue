@@ -55,6 +55,7 @@ def seed(app, *, test_agent=True):
     from exam_store import Exams
     from paper_store import Rounds
     from school_sync import HEADERS
+    from tests.legacy_school import fixture
     store = Exams(vars(app))
     today = date.today()
     when = lambda n: (today + timedelta(days=n)).isoformat()
@@ -81,8 +82,8 @@ def seed(app, *, test_agent=True):
                 {'id':5,'title':'答疑时间调整', 'updated':when(-2), 'body':'本周答疑改到周五下午两点，请提前准备好问题。'}]}]},
         'etd':{'papers':[{'course':'ADS102','year':'2024','title':'ADS102 · Discrete Mathematics',
                          'route':'/PaperDetail/1/demo/2'}]}}
-    changes = app.route_post('/api/schools/preview', {'snapshot':snapshot})
-    saved = app.route_post('/api/schools/merge', {'snapshot':snapshot, 'etag':changes['etag'],
+    changes = fixture(app, '/api/schools/preview', {'snapshot':snapshot})
+    saved = fixture(app, '/api/schools/merge', {'snapshot':snapshot, 'etag':changes['etag'],
                   'revision':changes['revision'], 'selected':[r['id'] for r in changes['changes']]})
     exam = next(e for e in saved['exams'] if e['course']=='ADS102' and e['title']!='随堂测验')
     store.save({'id':exam['id'],'etag':saved['etag'],'fields':{'instructions':'优先练习 Tutorial 3 和 4。证明题写明定义与推理步骤。'}})
@@ -301,15 +302,15 @@ class Browser:
         self.check('Array.from(document.querySelectorAll(".desk-tabs button"),el=>el.innerText).join(",")==="学习,练习,笔记"')
         self.evaluate('window.beforeDetails={hash:location.hash,view:S.view,body:document.querySelector(".desk-body"),area:document.querySelector(".desk-tabs [aria-current]")};true')
         self.click('.exam-switch [data-desk=info]','document.querySelector("#modal[open] .exam-info")')
-        self.check('Array.from(document.querySelectorAll("#modal [role=tab]"),el=>el.innerText).join(",")==="安排,考核,通知"')
-        self.evaluate('window.detailsTop=document.querySelector("#exam-tab-schedule").getBoundingClientRect().top')
-        for tab,shot in [('schedule','info'),('assessment','assessment'),('notices','notices')]:
-            if tab!='schedule':
+        self.check('Array.from(document.querySelectorAll("#modal [role=tab]"),el=>el.innerText).join(",")==="考试大纲,老师提醒"')
+        self.evaluate('window.detailsTop=document.querySelector(".exam-schedule").getBoundingClientRect().top')
+        for tab,shot in [('assessment','assessment'),('notices','notices')]:
+            if tab!='assessment':
                 self.click('#exam-tab-'+tab)
             self.check(f'document.querySelector("#modal [role=tab][aria-selected=true]").id==="exam-tab-{tab}"')
             self.check(f'document.querySelector("#modal [role=tabpanel]:not([hidden])").id==="exam-panel-{tab}"')
             self.check('document.querySelectorAll("#modal [role=tabpanel]:not([hidden])").length===1')
-            self.check('document.querySelector("#exam-tab-schedule").getBoundingClientRect().top===window.detailsTop')
+            self.check('document.querySelector(".exam-schedule").getBoundingClientRect().top===window.detailsTop')
             self.check('Array.from(document.querySelectorAll("#modal[open],.exam-info,[role=tabpanel]:not([hidden])")).every(e=>e.scrollWidth<=e.clientWidth+1)')
             self.check('location.hash===beforeDetails.hash && S.view===beforeDetails.view && beforeDetails.area===document.querySelector(".desk-tabs [aria-current]")')
             if capture:
@@ -318,7 +319,7 @@ class Browser:
             self.check('document.querySelector("#exam-panel-notices").textContent.includes("祝大家考试顺利！")')
             self.click('.teacher-post summary')
             self.evaluate('var p=document.querySelector("#exam-panel-notices");p.scrollTop=100;window.noticeTop=p.scrollTop')
-            self.click('#exam-tab-schedule')
+            self.click('#exam-tab-assessment')
             self.run('press','ArrowLeft')
             self.check('document.activeElement.id==="exam-tab-notices" && document.querySelector(".teacher-post[open]") && document.querySelector("#exam-panel-notices").scrollTop===noticeTop')
             self.click('.teacher-post [data-desk=evidence]')
@@ -328,7 +329,7 @@ class Browser:
             self.click('.exam-detail-bar [data-desk=edit]')
             self.click('#exam-form [data-action=close-modal]','document.querySelector("#modal[open] #exam-panel-assessment:not([hidden])")')
             self.run('press','Home')
-            self.check('document.querySelector("#exam-tab-schedule[aria-selected=true]")')
+            self.check('document.querySelector("#exam-tab-assessment[aria-selected=true]")')
         self.click('#modal .modal-head [data-action=close-modal]','!modal.open')
         self.check('location.hash===beforeDetails.hash && S.view===beforeDetails.view && beforeDetails.body===document.querySelector(".desk-body")')
 
@@ -1009,7 +1010,7 @@ class Browser:
         self.click('.exam-switch [data-desk=info]')
         self.click('.exam-detail-bar [data-desk=edit]','document.querySelector("#exam-form [name=scope]")')
         self.run('fill','#exam-form [name=scope]','Weeks 1–10')
-        self.click('#exam-form [type=submit]','document.querySelector("#modal[open] #exam-panel-schedule:not([hidden])") && StudyDesktop.current().scope==="Weeks 1–10"')
+        self.click('#exam-form [type=submit]','document.querySelector("#modal[open] #exam-panel-assessment:not([hidden])") && StudyDesktop.current().scope==="Weeks 1–10"')
         close()
         self.check('StudyDesktop.current().progress.knowledge.done===0')
         area('notebook')

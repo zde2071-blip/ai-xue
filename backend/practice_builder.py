@@ -23,7 +23,7 @@ FORMAT = """
 """
 EXTRACT = """只摘录所选课件、Lecture、Tutorial 或 Workshop 中真正存在的课堂问题，严格保留题干和选项。
 排除明确超出本次考试范围的题。每题写出唯一原课件 source_ids 和可定位的 evidence。禁止改题、补题、猜答案。
-只在材料明确给出答案时填写 answer 或 explanation。原件中没有题目就返回空 questions。""" + FORMAT
+按 focus 选择题目和范围，合并多份资料时按原顺序去重。只在材料明确给出答案时填写 answer 或 explanation。原件中没有题目就返回空 questions。""" + FORMAT
 SIMULATE = """目标是按本次实际考试仿真练习，从考查方式倒推题目。按以下顺序处理依据。
 1. 以 exam 中的范围、考核结构、分值、时长、规则、老师建议与官方样例为准。遵守 requested 和本次重点，逐种满足题量。
 2. samples 是选定的题目，sample_files 是所选真题、样题或范文原件，按 filename 对应附件，使用其 id 标明参考来源。分析题型比例、难度、题干长度、惯用问法、评分要求及经常考查的知识点。
@@ -50,10 +50,12 @@ def chosen(values, available, limit):
 
 def lesson_inputs(host, exam, ids, extracting):
     from exam_progress import catalog, project
+    from original_inputs import local_limit
     from exam_store import resource_view
     resources = [resource_view(r) for r in Exams(host).read()[0]['resources'].values()]
     scope = project(exam, catalog(host, resources), {})['lessons']
-    allowed = {r['source'] for r in scope if r.get('source')}
+    labels = {r['source']: ' / '.join([*r.get('directory', []), r['title']]) for r in scope if r.get('source')}
+    allowed = set(labels)
     if not extracting:
         allowed.update(r['note'] for r in scope if r['note'])
     files = {r['id']: r for r in host['library_items']() if r['available'] and r['id'] in allowed}
@@ -61,20 +63,27 @@ def lesson_inputs(host, exam, ids, extracting):
     for row in chosen(ids, files, 12):
         path = host['library_path'](row['relative_path'])
         try:
-            if path.stat().st_size > 15 * 1024 * 1024:
+            if path.stat().st_size > local_limit(row):
                 raise Problem('单份资料不能超过 15 MB。')
             raw = path.read_bytes()
         except OSError:
             raise Problem('资料已在外部移动，请刷新后重试。', 409) from None
         name = str(len(inputs)+1)+'-'+Path(row['filename']).name
-        inputs.append({'filename': name, 'raw': raw})
-        stamps.append(hashlib.sha256(raw).hexdigest())
-        records.append({'id': row['id'], 'filename': name, 'title': row.get('title'), 'weeks': weeks_of(row),
+        inputs.append({'filename': name, 'raw': raw, **({'school_original': True} if row.get('school_source') else {})})
+        checksum = hashlib.sha256(raw).hexdigest()
+        expected = (row.get('school_source') or {}).get('digest')
+        if expected and checksum != expected:
+            raise Problem('这份学校原件已在外部修改，请核对后重新选择。', 409)
+        stamps.append(checksum)
+        records.append({'id': row['id'], 'filename': name, 'title': labels.get(row['id'], row.get('title')), 'weeks': weeks_of(row),
                         'class_type': row.get('class_type'), 'kind': row['kind']})
     return records, inputs, stamps
 
 
 def plan(exam, data):
+    if 'requested' in data:
+        from practice_planner import requested_counts
+        return requested_counts(data['requested'])
     target = targets(exam)
     section = data.get('section', '')
     if section:
@@ -106,9 +115,9 @@ def original_samples(rounds, exam, item, selected, files, stamps):
         if hashlib.sha256(raw).hexdigest()!=row['id']:
             raise Problem('原卷内容与保存时不符，请核对后重试。',409)
         label = 'sample-'+str(len(rows)+1)+'-'+Path(filename).name
-        files.append({'filename':label,'raw':raw})
+        files.append({'filename':label,'raw':raw, **({'school_original': True} if row.get('origin') in ('etd','learning_mall') else {})})
         stamps.append(row['id'])
-        rows.append({'id':row['id'], 'title':filename, 'filename':label})
+        rows.append({'id':row['id'], 'title':row.get('title') or filename, 'filename':label})
     return rows
 
 
@@ -125,6 +134,8 @@ def collect(rounds, data):
     if extracting:
         if not materials:
             raise Problem('请先选择至少一份有原题的课件。')
+        if data.get('focus'):
+            context['focus'] = field(data['focus'], 1500)
     else:
         mode = data.get('mode', 'mix')
         if mode not in ('mix', 'fresh'):
@@ -135,6 +146,19 @@ def collect(rounds, data):
                          if p.get('category', 'past') in ('past', 'sample')}, 5)
         sample_files = original_samples(rounds,exam,item,data.get('sample_files', []),files,stamps)
         has_sample = bool(samples or sample_files)
+        if 'review_ids' in data and not isinstance(data['review_ids'], list):
+            raise Problem('请核对错题来源。')
+        if data.get('review_ids'):
+            # Only selected, submitted questions, without answers or student work.
+            if len(data['review_ids']) > 8:
+                raise Problem('每次最多参考 8 份错题记录。')
+            for pid, questions in review_groups(item, data['review_ids'], data.get('kinds')).items():
+                if any(q.get('source_material_id') for q in questions):
+                    raise Problem('原卷答题卡只保存了题号，请直接选择对应的原卷仿题。')
+                if any(p['id'] == pid for p in samples):
+                    raise Problem('同一套试卷请选择整卷或错题其中一项。')
+                samples.append({'id': pid, 'title': find_title(item, pid)+' · 选定的复习题', 'questions':questions})
+            has_sample = True
         selected_classroom = chosen(data.get('classroom_ids', []), {k: p for k, p in candidates.items()
                                     if p.get('category') == 'classroom'}, 8)
         if selected_classroom and mode != 'mix':
@@ -167,7 +191,7 @@ def collect(rounds, data):
             context['classroom'] = [q for q in context['classroom'] if q['id'] in reusable]
             # Send a bounded hint to the model. The local comparison checks every full question.
             context['batch'] = {'index': index, 'total': size, 'avoid': [q['prompt'][:180] for q in used[-150:]]}
-    if sum(len(f['raw']) for f in files)>30*1024*1024:
+    if not (len(files)==1 and files[0].get('school_original')) and sum(len(f['raw']) for f in files)>30*1024*1024:
         raise Problem('所选原件合计超过 30 MB，请减少选择。',413)
     if len(json.dumps(context, ensure_ascii=False)) > 180000:
         raise Problem('参考内容太长，请减少样题或选择全新仿题。')
@@ -213,7 +237,7 @@ def normalize(result, context, reusable, extracting, files=()):
     source_name = '课堂习题' if extracting else ('AI 仿真' if has_reference else 'AI 练习')
     title = quiz.clip(result.get('title'), 160) or context['exam']['title']+' · '+source_name
     key = quiz.identifier(category, *sorted(materials)) if extracting else uid()
-    questions, seen = [], set()
+    questions, seen = [], {}
     prompts = {quiz.normalize_answer(q['prompt']) for p in context.get('samples', []) for q in p['questions']}
     references = [quiz.normalize_answer(f['raw'].decode('utf-8-sig', errors='replace'))
                   for f in files[len(materials):] if Path(f['filename']).suffix.lower() in ('.txt','.md')]
@@ -253,8 +277,13 @@ def normalize(result, context, reusable, extracting, files=()):
             q.update(source_kind=category, source_ids=refs, evidence=evidence, source_names=[sources[k] for k in refs])
         marker = quiz.normalize_answer(q.get('context', '')+' '+q['prompt'])
         if marker in seen:
+            # One exercise may recur across several weeks. Preserve the
+            # first original. Never merge conflicting choices or answer keys.
+            prior = seen[marker]
+            if extracting and all(prior.get(k) == q.get(k) for k in ('type','format','options','answer','template')):
+                continue
             raise Problem('题组中存在重复题目，未保存这次结果。', 422)
-        seen.add(marker)
+        seen[marker] = q
         questions.append(q)
     if not extracting:
         counts = Counter(kind_of(q) for q in questions)
@@ -271,28 +300,68 @@ def normalize(result, context, reusable, extracting, files=()):
     return paper
 
 
-def mistake_paper(item):
+def find_title(item, pid):
+    return next(a['paper_title'] for a in reversed(item['attempts']) if a['paper_id'] == pid)
+
+
+def review_groups(item, ids, kinds):
     from paper_store import timeline
 
-    eligible = {row['id'] for row in timeline(item) if row['wrong_count'] or row['doubtful']}
-    questions = {}
+    if kinds is None:
+        kinds = ['wrong', 'doubtful']
+    if not isinstance(kinds, list) or not kinds or any(k not in ('wrong','doubtful') for k in kinds):
+        raise Problem('请选择错题或存疑题。')
+    if ids is not None:
+        active = {d['paper_id'] for d in item.get('drafts', [])}
+        allowed = {a['paper_id']:True for a in item.get('attempts', []) if a['paper_id'] not in active}
+        if not ids:
+            raise Problem('请选择已交卷的试卷。')
+        chosen(ids, allowed, len(allowed))
+    eligible = {row['id'] for row in timeline(item)
+                if ('wrong' in kinds and row['wrong_count']) or ('doubtful' in kinds and row['doubtful'])}
+    groups, seen = {}, set()
     for attempt in reversed(item.get('attempts', [])):
+        if ids is not None and attempt['paper_id'] not in ids:
+            continue
         for question in attempt['questions']:
             if question['id'] not in eligible:
                 continue
             source_id = question.get('original_id') or question['id']
-            if source_id in questions:
+            if source_id in seen:
                 continue
             copy = {k: v for k, v in question.items()
                     if k not in ('response', 'correct', 'original_number')}
             copy['original_id'] = source_id
             if attempt.get('sheet'):
                 copy['source_material_id'] = attempt['material_id']
-            questions[source_id] = copy
-    if not questions:
-        raise Problem('本场考试还没有错题或存疑题。')
+            seen.add(source_id)
+            groups.setdefault(attempt['paper_id'], []).append(copy)
+    if not groups:
+        raise Problem('所选试卷中没有符合条件的题目，请调整试卷或题目类型。' if ids is not None else '本场考试还没有错题或存疑题。')
+    return groups
+
+
+def apply_preferences(paper, data):
+    title = field(data.get('custom_title', ''), 160)
+    if title:
+        paper['title'] = title
+    minutes = data.get('suggested_minutes', 0)
+    if type(minutes) is not int or not 0 <= minutes <= 600:
+        raise Problem('限时应在 1 至 600 分钟之间。')
+    if minutes:
+        paper['suggested_minutes'] = minutes
+
+
+def mistake_paper(item, data=None):
+    data = data or {}
+    groups = review_groups(item, data.get('paper_ids'), data.get('kinds'))
+    questions = [q for group in groups.values() for q in group]
+    if len(questions)>150:
+        raise Problem('题目超过 150 道，请减少选择的试卷。')
     paper = {'id': uid(), 'title': '错题卷', 'source': '错题组卷', 'category': 'mistakes',
-             'origin': 'mistakes', 'questions': list(questions.values()), 'created_at': now()}
+             'origin': 'mistakes', 'questions': questions, 'created_at': now(),
+             'sources': [find_title(item, pid) for pid in groups]}
+    apply_preferences(paper, data)
     quiz.stabilize(paper)
     return paper
 
@@ -303,8 +372,9 @@ def build(rounds, data):
         context, files, fingerprint, reusable, _, _ = collect(rounds, data)
     result = rounds.h['ask']([{'role': 'system', 'content': EXTRACT if extracting else SIMULATE},
                               {'role': 'user', 'content': json.dumps(context, ensure_ascii=False)}],
-                             json_mode=True, max_tokens=24000, originals=files or None)
+                             json_mode=True, scope='practice', max_tokens=24000, originals=files or None)
     paper = normalize(result, context, reusable, extracting, files)
+    apply_preferences(paper, data)
     with rounds.h['LOCK']:
         _, _, latest, _, item, doc = collect(rounds, data)
         if latest != fingerprint:

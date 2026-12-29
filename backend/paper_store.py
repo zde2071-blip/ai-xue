@@ -461,6 +461,9 @@ class Rounds:
 
     def action(self, data):
         key, action = data.get('exam_id'), data.get('action')
+        if action == 'propose':
+            from practice_planner import propose
+            return propose(self, data)
         if action in ('simulate', 'classroom'):
             from practice_builder import build
             return build(self, data)
@@ -521,7 +524,7 @@ class Rounds:
                     select_papers(item, [created])
             elif action == 'mistake_paper':
                 from practice_builder import mistake_paper
-                paper = mistake_paper(item)
+                paper = mistake_paper(item, data)
                 publish(item, [paper])
                 created = paper['id']
                 select_papers(item, [created])

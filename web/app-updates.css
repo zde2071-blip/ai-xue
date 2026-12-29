@@ -1,0 +1,28 @@
+#app-update{
+  position:fixed;z-index:136;left:18px;bottom:44px;width:min(330px,calc(100vw - 36px));
+  padding:18px;background:var(--bg);border:1px solid #00000014;border-radius:16px;
+  box-shadow:0 9px 32px #00000013,0 2px 6px #00000008;
+}
+#app-update header{display:flex;align-items:center;gap:12px;overflow-wrap:anywhere}
+#app-update img{flex:none}
+#app-update h2{font-size:15px;line-height:22px;padding-right:18px}
+#app-update p{font-size:13px;line-height:21px;color:var(--sub)}
+#app-update .update-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:16px}
+#app-update .quiet-action{padding:6px 13px;color:var(--sub)}
+#app-update .primary{padding:6px 15px}
+#app-update button svg,.desktop-status [data-update] svg{width:15px;height:15px}
+#app-update .icon-button{position:absolute;right:10px;top:10px;width:26px;height:26px;min-height:26px;padding:0;color:#838383}
+#app-update .icon-button:hover{background:var(--hover);color:var(--ink)}
+#app-update progress{display:block;width:100%;height:4px;appearance:none;overflow:hidden;border:0;border-radius:5px;margin-top:18px;background:#eee}
+#app-update progress::-webkit-progress-bar{background:#eee}
+#app-update progress::-webkit-progress-value{background:var(--ink);border-radius:4px}
+.desktop-status [data-update]{color:var(--ink);font-weight:500}
+.settings-top [data-update]{margin-left:auto}
+@media(max-width:680px){
+  #app-update{bottom:48px;left:12px;width:min(330px,calc(100vw - 24px));padding:15px}
+  .desktop-status:has([data-update]) [data-desk=ai] span{display:none}
+}
+@media(prefers-reduced-motion:no-preference){
+  #app-update{animation:update-reveal .2s ease-out both}
+  @keyframes update-reveal{from{opacity:0;transform:translateY(8px)}}
+}

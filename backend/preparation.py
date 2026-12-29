@@ -170,26 +170,63 @@ class Preparation:
     def workspace_exam(self,key):
         return Exams(self.h).find(key)
 
-    def school_sample_files(self, exam=None):
-        """Resolve confirmed LM originals by checksum, without copying them into prep storage."""
-        from material_metadata import school_sample
+    def school_sample_files(self, exam=None, historical=None):
+        """Resolve ETD originals and previously linked sample papers in place."""
+        from school_papers import effective, file_ref
         identity = calendar_store.course_identity(exam['course']) if exam else ''
         doc, _, _, _ = Exams(self.h).read()
         sources = {r['id']: r for r in doc['resources'].values()
-                   if r['kind'] == 'material' and (not identity or calendar_store.course_identity(r['course']) == identity)}
+                   if r['kind'] in ('material', 'paper') and (not identity or calendar_store.course_identity(r['course']) == identity)}
         if not sources:
             return {}
-        result = {}
+        result, answers = {}, {}
         for row in self.h['library_items']():
             origin = row.get('school_source') or {}
             school = sources.get(origin.get('id'))
             checksum = origin.get('digest', '')
             if (not school or not row['available'] or not re.fullmatch('[a-f0-9]{64}', checksum)
-                    or origin.get('course') != school['course'] or not school_sample(school['title'], row['filename'])):
+                    or origin.get('course') != school['course']):
                 continue
-            metadata = {'id': checksum, 'kind': 'mock', 'filename': row['filename'],
-                        'origin': 'learning_mall', 'school_id': school['id']}
-            result.setdefault(checksum, (metadata, row['relative_path']))
+            metadata = {'id': checksum, 'filename': row['filename'], 'school_id': school['id'],
+                        'school_ref': school['id']}
+            if school['kind'] == 'paper':
+                if exam and row['id'] not in school.get('saved_files', []):
+                    continue
+                metadata.update(kind='past', origin='etd', title=school['title'],
+                                semester=school.get('semester', ''), paper_type=school.get('paper_type', ''),
+                                year=school.get('year', ''), matched_code=school.get('matched_code', ''))
+            else:
+                if exam and school.get('saved_files') and row['id'] not in school['saved_files']:
+                    continue
+                ref = file_ref(school, row)
+                tag = effective(school).get(ref, {})
+                kind = tag.get('kind')
+                name = row['filename'] if school.get('activity') == 'folder' else school['title']
+                if kind == 'answer' and checksum != historical:
+                    answers.setdefault(tag['paper'], []).append({'id': row['id'], 'title': name})
+                    continue
+                if kind not in ('past', 'sample') and checksum != historical:
+                    continue
+                # Old answer sheets still need their verified original after
+                # a correction, without adding that file to the paper list.
+                metadata.update(kind='past' if kind=='past' else 'mock', origin='learning_mall',
+                                school_ref=ref, title=name)
+            if checksum in result:
+                other = result[checksum][0]
+                if school['kind'] == 'paper' and other['origin'] != 'etd':
+                    if 'also' in other:
+                        metadata['also'] = other.pop('also')
+                    result[checksum] = (metadata, row['relative_path'])
+                    metadata, other = other, metadata
+                other.setdefault('also', []).append({'id': metadata['school_id'],
+                                                       'ref': metadata['school_ref'], 'origin': metadata['origin']})
+            else:
+                result[checksum] = (metadata, row['relative_path'])
+        for item, _ in result.values():
+            refs = [item['school_ref'], *(m['ref'] for m in item.get('also', []))]
+            related = [a for ref in refs for a in answers.get(ref, [])]
+            if related:
+                item['answers'] = related
         return result
 
     def paper_materials(self, exam, item):
@@ -295,7 +332,8 @@ class Preparation:
                 self.fail('材料已移走，请重新核对：' + row['filename'], 409)
             fingerprints.append((row['id'], row['filename'], hashlib.sha256(raw).hexdigest()))
             if collect:
-                inputs.append({'filename': row['filename'], 'raw': raw})
+                inputs.append({'filename': row['filename'], 'raw': raw,
+                               **({'school_original': True} if row.get('origin') in ('etd', 'learning_mall') else {})})
 
         seen=set()
         selected = data.get('material_id')
@@ -434,14 +472,19 @@ class Preparation:
                         if Path(name).suffix.lower() not in academic_import.DOCUMENT_SUFFIXES:
                             self.fail('原件文件类型无效。', 409)
                         return path, name
-        school = self.school_sample_files().get(key)
+        historical = any(paper.get('material_id') == key or
+                         any(q.get('source_material_id') == key for q in paper.get('questions', []))
+                         for workspace in doc.get('workspaces', {}).values()
+                         for paper in workspace.get('mock_papers', []))
+        school = self.school_sample_files(historical=key if historical else None).get(key)
         if school:
             paper, relative = school
             path = self.h['library_path'](relative)
             try:
-                if path.stat().st_size > 15 * 1024 * 1024 or hashlib.sha256(path.read_bytes()).hexdigest() != key:
+                from original_inputs import SCHOOL_MAX_BYTES
+                if path.stat().st_size > SCHOOL_MAX_BYTES or hashlib.sha256(path.read_bytes()).hexdigest() != key:
                     self.fail('原件内容与保存时不符，请重新导入。', 409)
             except OSError:
-                self.fail('学校样卷已移动，请重新下载。', 409)
+                self.fail('学校原卷已移动，请重新下载。', 409)
             return path, paper['filename']
         self.fail('原件不存在。',404)

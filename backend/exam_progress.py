@@ -7,12 +7,14 @@ import unicodedata
 from calendar_store import course_identity
 from storage_core import Problem, digest
 
-_RANGE = r'(?:[-–—~～至到]|\bto\b)'
+_RANGE = r'(?:[-–—~～至到→]|\bto\b)'
 _NUMBER = r'\d{1,2}(?!\d)'
 _WEEKS = rf'{_NUMBER}(?:\s*{_RANGE}\s*(?:第|weeks?|wk|w)?\s*{_NUMBER})?'
 _LIST = rf'{_WEEKS}(?:\s*(?:[,、&和]|\band\b)\s*(?:第|weeks?|wk|w)?\s*{_WEEKS})*'
 _WEEK_EXPRESSION = re.compile(rf'(?<![a-z])(?:weeks?|wk|w)\s*[:#]?\s*({_LIST})|(?<!\d)第?\s*({_LIST})\s*周', re.I)
 _NON_LESSON = re.compile(r'(?<![a-z])(?:module[ _-]*handbook|syllabus|assessment[ _-]*brief|past[ _-]*papers?|exam[ _-]*timetable)(?![a-z])|课程手册|教学大纲|考试时间表|历年真题', re.I)
+_INTRO_SECTION = re.compile(r'^(?:welcome\b|欢迎|课程介绍|课程信息|基本信息)', re.I)
+_ADMIN_MATERIAL = re.compile(r'(?<![a-z])(?:module[ _-]*handbook|other important resources|syllabus)(?![a-z])|课程手册|教学大纲', re.I)
 LABELS = {'choice': '选择', 'blank': '填空', 'written': '书面作答', 'essay': '写作', 'code': '编程', 'any': '题目'}
 _KINDS = {'choice': r'(?:单项选择|多项选择|选择|单选|多选|判断)题?|mcqs?|(?:single|multiple)[ -]choice(?: questions?)?|true[ /-]false',
           'essay': r'作文|写作题?|论文|(?:(?:short|long)[ -])?essays?(?: questions?)?|writing(?: tasks?)?',
@@ -151,6 +153,8 @@ def percent(ratio):
 
 def catalog(host, resources):
     """Read once per calendar request, even when many exams share a course."""
+    from material_metadata import school_document
+    import school_papers
     courses = {r['id']: r for r in host['course_records']()}
     items = host['library_items'](list(courses.values()))
     originals = {r['id'] for r in items if r.get('kind') != 'notes'}
@@ -161,11 +165,34 @@ def catalog(host, resources):
         if source.get('id') and (row.get('available', True) or row.get('unit_id')):
             downloaded[source['id']].add(row.get('filename'))
     materials = {r['id']: r for r in resources if r.get('kind') == 'material'}
+    papers = {r['id'] for r in resources if r.get('kind') == 'paper'}
+    material_order = {r['id']: r['order'] if isinstance(r.get('order'), int) else idx
+                      for idx, r in enumerate(resources) if r.get('kind') == 'material'}
+    material_section = {r['id']: r.get('section', '') for r in resources if r.get('kind') == 'material'}
     remote = [dict(r, remote=True) for r in materials.values()
-              if not downloaded[r['id']] or set(r.get('files', [])) - downloaded[r['id']]]
+              if r.get('download') != 'unsupported' and
+              (not downloaded[r['id']] or set(r.get('files', [])) - downloaded[r['id']])]
     result = {}
     for row in items + remote:
-        if row.get('role') in ('syllabus', 'timetable', 'background') or row['id'] in hidden:
+        origin = row.get('school_source') or {}
+        school_id = origin.get('id')
+        material = materials.get(school_id or row['id'], {})
+        # A previous release saved the source ID, but did not yet have a
+        # manifest. Use its actual document and section without retagging it.
+        school_tree = (material.get('original_tree') or origin.get('origin') == 'learning_mall'
+                       or (material and school_id and school_document(row.get('filename', ''))))
+        if school_id in papers or origin.get('origin') == 'etd':
+            continue
+        if school_tree:
+            if not row.get('remote') and not row.get('unit_id') and not school_document(row.get('filename', '')):
+                continue
+            # Older versions stay on disk and keep their notes. Only the latest
+            # verified manifest is offered for a new study or practice session.
+            manifest = material.get('saved_files', [])
+            if (not row.get('remote') and not row.get('unit_id') and manifest
+                    and material.get('download') == 'saved' and row['id'] not in manifest):
+                continue
+        if (not school_tree and row.get('role') in ('syllabus', 'timetable', 'background')) or row['id'] in hidden:
             continue
         cid = row.get('unit_id') or ''
         owner = courses.get(cid or row.get('course_id'), {})
@@ -175,15 +202,22 @@ def catalog(host, resources):
         if not identity:
             continue
         note = row.get('kind') == 'notes'
-        school_id = (row.get('school_source') or {}).get('id')
         if not note and not row.get('remote') and not row.get('available', True) and not cid and school_id in materials:
             continue
         if not (school_id or row.get('remote')) and (row.get('kind') == 'exercises' or
                 (not note and _NON_LESSON.search((row.get('title') or '')+' '+(row.get('filename') or '')))):
             continue
+        mat_id_check = school_id or (row['id'] if row.get('remote') else '')
+        sec_check = material_section.get(mat_id_check) or row.get('section', '')
+        if not note and not cid and not school_tree and (
+            _INTRO_SECTION.match(sec_check)
+            or _ADMIN_MATERIAL.search((row.get('title') or '') + ' ' + (row.get('filename') or ''))
+        ):
+            continue
         key = cid or row['id']
         bucket = result.setdefault(identity, {}).setdefault(key, {'id': key, 'unit_id': cid,
-                 'weeks': [], 'type': '', 'source': '', 'notes': [], 'learned': False, 'started': False})
+                 'weeks': [], 'type': '', 'source': '', 'notes': [], 'learned': False, 'started': False,
+                 'order': None, 'section': ''})
         if note:
             if row.get('available', True):
                 meta = next((n for n in owner.get('notes', []) if n.get('id')==row.get('note_id')), None)
@@ -203,11 +237,32 @@ def catalog(host, resources):
             folder_id = school_id if materials.get(school_id, {}).get('activity') == 'folder' else ''
             if folder_id:
                 source_id = 'folder-file-' + digest(folder_id + ':' + row['id'])[:24]
+            mat_id = school_id or (row['id'] if row.get('remote') else '')
+            order = material_order.get(mat_id)
+            section = material_section.get(mat_id) or row.get('section', '')
+            is_member = material.get('activity') == 'folder' and not row.get('remote')
+            # The catalogue name survives local downloads, conversions and
+            # study-unit creation. Only a folder member needs a filename.
+            school_title = row.get('filename') if is_member else material.get('title') or origin.get('activity_title')
             bucket.update(source=row['id'], scope_key=source_id, remote=bool(row.get('remote')), weeks=weeks_of(row),
-                          folder_id=folder_id,
-                          type=row.get('class_type', ''), title=(owner.get('title') if cid else '') or row.get('title') or row.get('filename'),
+                          folder_id=folder_id, order=order, section=section,
+                          type=row.get('class_type', ''), title=school_title or (owner.get('title') if cid else '') or row.get('title') or row.get('filename'),
                           learned=bool(blocks and blocks.issubset(owner.get('completed', []))),
                           started=bool(cid and owner.get('status') != 'planning'))
+            if mat_id or school_tree:
+                directory = list(material.get('section_path') or [p.strip() for p in section.split(' / ') if p.strip()])
+                if is_member:
+                    directory.append(material['title'])
+                directory.extend(origin.get('folders', []))
+                bucket.update(school_id=mat_id, directory=directory or origin.get('directory', [])[2:])
+            if material and (not is_member or row.get('filename')) and (not row.get('remote') or material.get('activity') != 'folder'):
+                ref = school_papers.file_ref(material, row)
+                role = school_papers.effective(material).get(ref, {})
+                bucket.update(paper_ref=ref, paper_kind=role.get('kind', 'lesson'),
+                              paper_manual=ref in material.get('paper_manual', {}))
+            if school_tree:
+                bucket.update(original_tree=True, file_order=manifest.index(row['id']) if row['id'] in manifest else origin.get('order', 0),
+                              type='', weeks=[])
     return result
 
 
@@ -218,16 +273,27 @@ def scope_rows(exam, index):
         if not (record['source'] or record['notes']):
             continue
         key = record.get('scope_key') or record['id']
+        if record.get('original_tree'):
+            yield record, key, True, True
+            continue
         automatic = matches_weeks(scope, record['weeks'])
         yield record, key, automatic, choices.get(key, choices.get(record.get('folder_id'), automatic))
+
+
+def _lesson_sort_key(r):
+    order = r.get('order')
+    if isinstance(order, int):
+        return (0, order, r.get('file_order', 0), r['id'])
+    return (1, r['weeks'][0] if r['weeks'] else 99, r['title'].casefold(), r['id'])
 
 
 def options(exam, index):
     rows = [{'id': key, 'title': record.get('title') or (record['notes'][0]['title'] if record['notes'] else '未命名课件'),
              'source':record['source'], 'weeks':record['weeks'], 'type':record['type'],
+             'order': record.get('order'), 'section': record.get('section', ''),
              'automatic': automatic, 'included': included}
-            for record,key,automatic,included in scope_rows(exam,index)]
-    return sorted(rows,key=lambda r:(r['weeks'] or [99],r['title'].casefold(),r['id']))
+            for record,key,automatic,included in scope_rows(exam,index) if not record.get('original_tree')]
+    return sorted(rows, key=_lesson_sort_key)
 
 
 def project(exam, index, workspace):
@@ -235,14 +301,14 @@ def project(exam, index, workspace):
     reviewed = exam.get('reviewed', {})
     rows, candidates = [], 0
     for record, key, automatic, included in scope_rows(exam,index):
-        candidates += 1
+        candidates += int(not record.get('original_tree'))
         if not included:
             continue
         notes = sorted(record['notes'], key=lambda n: n['created'], reverse=True)
         note = next((n for n in notes if not n.get('partial')), {})
         rows.append({**record, 'notes': notes, 'title': record.get('title') or note.get('title', ''),
                      'note': note.get('id', ''), 'reviewed': bool(note and reviewed.get(note['id']))})
-    rows.sort(key=lambda r: (r['weeks'] or [99], r['title'].casefold(), r['id']))
+    rows.sort(key=_lesson_sort_key)
     done = sum(r['reviewed'] for r in rows)
     ratio = done / max(1, len(rows))
     practice, exercise = practiced(exam, workspace)

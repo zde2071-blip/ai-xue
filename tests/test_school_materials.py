@@ -1,3 +1,4 @@
+import json
 import base64
 from pathlib import Path
 import tempfile
@@ -5,9 +6,9 @@ import unittest
 from unittest.mock import patch
 
 import server as app
+from tests.legacy_school import fixture
 from exam_evidence import notice_fields, notice_tips
 from exam_store import Exams
-from material_metadata import school_sample
 from paper_store import Rounds
 from tests.test_exam_store import snapshot
 
@@ -20,8 +21,8 @@ class SchoolMaterials(unittest.TestCase):
         self.rounds = Rounds(vars(app))
 
     def sync(self, incoming):
-        preview = app.route_post('/api/schools/preview', {'snapshot': incoming})
-        return app.route_post('/api/schools/merge', {
+        preview = fixture(app, '/api/schools/preview', {'snapshot': incoming})
+        return fixture(app, '/api/schools/merge', {
             **preview, 'snapshot': incoming,
             'selected': [c['id'] for c in preview['changes'] if not c.get('locked')],
         })
@@ -77,6 +78,55 @@ class SchoolMaterials(unittest.TestCase):
         self.assertIn('60%', fields['weight'])
         self.assertIn('multiple-choice questions (30%)', fields['question_types'])
 
+    def test_sync_offers_missing_originals_from_unchanged_activities(self):
+        incoming = snapshot()
+        incoming['lm']['courses'][0]['materials'] = [
+            {'id': 3, 'kind': 'folder', 'title': 'Revision folder', 'files': ['A.md', 'B.md']},
+        ]
+        merged = self.sync(incoming)
+        folder = next(row for row in merged['resources'] if row['kind'] == 'material')
+        self.download(folder, 'A.md', b'# First original')
+        preview = fixture(app, '/api/schools/preview', {'snapshot': incoming})
+        self.assertFalse(preview['changes'])
+        self.assertEqual(preview['pending_originals'], [folder['id']])
+        self.download(folder, 'B.md', b'# Second original')
+        preview = fixture(app, '/api/schools/preview', {'snapshot': incoming})
+        self.assertFalse(preview['pending_originals'])
+
+    def test_sync_extracts_named_topics_as_scope_with_notice_evidence(self):
+        incoming = snapshot()
+        incoming['lm']['courses'][0]['notices'] = [{
+            'id': 6, 'title': 'Final exam guidance',
+            'body': 'The final exam covers eigenvalues, Gaussian elimination and convergence.',
+        }]
+        exam, = self.sync(incoming)['exams']
+        scope = 'eigenvalues, Gaussian elimination and convergence'
+        self.assertEqual(exam['scope'], scope)
+        self.assertEqual(exam['references']['scope'], {'source': 'Final exam guidance', 'evidence': scope})
+        self.assertNotIn('scope', notice_fields('Final exam', '本次考试为闭卷。'))
+
+    def test_school_scope_attachment_can_name_the_exam_in_its_filename(self):
+        scope = 'Scope: eigenvalues and Gaussian elimination'
+        source = app.route_post('/api/schools/handbook', {
+            'course': 'MAT101',
+            'attachment': {'filename': 'Final_Exam_Scope.md', 'file': base64.b64encode(scope.encode()).decode()},
+        })
+        excerpt, = source['excerpts']
+        self.assertIn('Final Exam Scope', excerpt)
+        self.assertIn(scope, excerpt)
+
+    def test_revision_guide_applies_scope_to_the_matching_exam(self):
+        incoming = snapshot()
+        row = incoming['lm']['courses'][0]
+        row['materials'] = [{'id': 9, 'kind': 'resource', 'title': 'Revision Guide'}]
+        row['handbooks'] = [{'id': 9, 'filename': 'Revision_Guide.pdf', 'excerpts': [
+            'Final Exam\nThe final exam covers the lectures and tutorials of week 1 → 12',
+        ]}]
+        exam, = self.sync(incoming)['exams']
+        self.assertEqual(exam['scope'], 'the lectures and tutorials of week 1 → 12')
+        from exam_progress import scope_weeks
+        self.assertEqual(scope_weeks(exam['scope']), list(range(1, 13)))
+
     def test_tips_only_pin_to_the_named_assessment_and_keep_provenance(self):
         incoming = snapshot()
         incoming['lm']['courses'][0]['notices'] = [
@@ -99,14 +149,6 @@ class SchoolMaterials(unittest.TestCase):
         self.assertEqual(unassigned['teacher_tips'][0]['text'], 'Please review Weeks 6 and 7.')
 
     def test_sample_title_and_folder_filename_are_separate_from_etd(self):
-        for name in ('sample.pdf', 'MAT101_MOCK_FINAL.docx', 'Practice-exam.pdf',
-                     'Specimen.pdf', 'Past_Paper_2025.pdf', '数学样卷.pdf', '模拟卷.pdf'):
-            with self.subTest(name=name):
-                self.assertTrue(school_sample('', name))
-        for name in ('Sample Size Lecture.pdf', 'mock-data.md', 'Tutorial normal.md', 'Mock Exam Answer Key.md'):
-            with self.subTest(name=name):
-                self.assertFalse(school_sample('', name))
-
         incoming = snapshot()
         incoming['lm']['courses'][0]['materials'] = [
             {'id': 2, 'kind': 'resource', 'title': 'Specimen exam', 'section': 'Week 6'},
@@ -119,8 +161,15 @@ class SchoolMaterials(unittest.TestCase):
         specimen = next(row for row in data['resources'] if row['title'] == 'Specimen exam')
         folder = next(row for row in data['resources'] if row.get('activity') == 'folder')
         reading = next(row for row in data['resources'] if row['title'] == 'General reading')
-        self.assertEqual(specimen['practice_source'], 'sample')
-        self.assertEqual([row['filename'] for row in folder['sample_files']], ['Past Paper.md'])
+        self.assertNotIn('practice_source', specimen)
+        self.assertEqual(folder['paper_files'], [])
+        def decide(messages, *args, **kwargs):
+            payload = json.loads(messages[1]['content'])
+            ids = {item[1]:item[0] for _, group in payload['directory'] for item in group}
+            return {'papers': [{'ref': ids['Specimen exam'], 'kind':'sample'},
+                               {'ref': ids['Past Paper.md'], 'kind':'past'}]}
+        with patch.object(app, 'ask', side_effect=decide):
+            app.route_post('/api/schools/papers', {'action':'classify','exam_id':exam,'etag':data['etag']})
         self.assertEqual((folder['class_type'], folder['weeks'], reading['class_type']), ('Tutorial', [6], 'Other'))
         past = next(row for row in data['resources'] if row['kind'] == 'paper')
         self.assertEqual(past['origin'], 'etd')
@@ -133,8 +182,11 @@ class SchoolMaterials(unittest.TestCase):
             self.assertTrue(any(row['id'] == folder['id'] for row in after_partial))
             self.download(folder, 'Past Paper.md', b'# Past Paper')
             self.download(specimen, 'Exam.md', b'# Specimen')
+        lessons = self.exams.view()['exams'][0]['progress']['lessons']
+        self.assertEqual(next(r for r in lessons if r['source']==tutorial)['directory'][-1], 'Revision folder')
+        self.assertIn('Specimen exam', [r['title'] for r in lessons if not r['remote']])
         candidates = self.rounds.view(exam)['materials']
-        self.assertEqual({(r['filename'], r['kind']) for r in candidates}, {('Exam.md', 'mock'), ('Past Paper.md', 'mock')})
+        self.assertEqual({(r['filename'], r['kind']) for r in candidates}, {('Exam.md', 'mock'), ('Past Paper.md', 'past')})
         paper = next(row for row in candidates if row['filename'] == 'Exam.md')
         self.assertEqual(self.rounds.prep.file(paper['id'])[0].read_bytes(), b'# Specimen')
         prepared = self.rounds.action({'action': 'paper', 'exam_id': exam, 'etag': self.rounds.view(exam)['etag'],
@@ -162,3 +214,53 @@ class SchoolMaterials(unittest.TestCase):
         self.assertEqual(data['school_report']['ebridge'], {'exams': 1, 'partial': True, 'rejected': 1})
         self.assertEqual(data['school_report']['etd']['papers'], 1)
         self.assertTrue(data['school_report']['lm']['partial'])
+
+    def test_legacy_notice_without_body_or_url_still_loads_and_extracts_tips(self):
+        saved = self.exams.save({'etag': self.exams.view()['etag'], 'fields': {
+            'course': 'ADS102', 'title': '期末考试', 'date': '2026-12-20',
+        }})['saved_id']
+        doc, _, etag, _ = self.exams.read()
+        doc['resources']['notice-legacy-1'] = {
+            'id': 'notice-legacy-1',
+            'exam_id': saved,
+            'course': 'ADS102',
+            'kind': 'notice',
+            'origin': 'school',
+            'title': 'Final Exam Scope & Calculator Reminder',
+            'summary': '老师确认不考第 11 章非参数检验；考场提供公式表，允许携带标准科学计算器。',
+            'published_at': '2026-12-14',
+            'updated_at': '2026-12-16T12:48:47+08:00',
+        }
+        self.exams.write(doc, etag)
+        view = self.exams.view()
+        exam = next(row for row in view['exams'] if row['id'] == saved)
+        self.assertEqual(len(exam['teacher_tips']), 1)
+        self.assertIn('允许携带标准科学计算器', exam['teacher_tips'][0]['text'])
+        self.assertEqual(exam['teacher_tips'][0]['url'], '')
+        self.assertEqual(exam['teacher_tips'][0]['updated'], '2026-12-16T12:48:47+08:00')
+        evidence = app.route_post('/api/exams/evidence', {
+            'exam_id': saved,
+            'notice_id': 'notice-legacy-1',
+            'text': '老师确认不考第 11 章非参数检验；考场提供公式表，允许携带标准科学计算器。',
+        })
+        self.assertTrue(evidence['entries'])
+
+    def test_section_first_classification_and_learning_mall_order(self):
+        from material_metadata import school_material
+        lec = school_material('CSI101-L03-L04 Assembly Programming', 'handout.pdf', 'Week 4 | October 5th-9th / Lecture')
+        lab = school_material('CSI101-Lab01 Comparing Numbers - Solutions', 'sol.pdf', 'Week 4 | October 5th-9th / Lab')
+        self.assertEqual(lec['fields']['class_type'], 'Lecture')
+        self.assertEqual(lec['fields']['weeks'], [4])
+        self.assertEqual(lab['fields']['class_type'], 'Lab')
+        self.assertEqual(lab['fields']['weeks'], [4])
+        incoming = snapshot()
+        incoming['lm']['courses'][0]['materials'] = [
+            {'id': 20, 'kind': 'resource', 'title': 'Zebra Intro', 'section': 'Week 1 / Lecture'},
+            {'id': 21, 'kind': 'resource', 'title': 'Alpha Lab', 'section': 'Week 1 / Lab'},
+            {'id': 22, 'kind': 'resource', 'title': 'Middle Slides', 'section': 'Week 2 / Lecture'},
+        ]
+        data = self.sync(incoming)
+        lessons = data['exams'][0]['progress']['lessons']
+        self.assertEqual([r['title'] for r in lessons], ['Zebra Intro', 'Alpha Lab', 'Middle Slides'])
+        self.assertEqual([r['type'] for r in lessons], ['Lecture', 'Lab', 'Lecture'])
+        self.assertEqual([r['section'] for r in lessons], ['Week 1 / Lecture', 'Week 1 / Lab', 'Week 2 / Lecture'])

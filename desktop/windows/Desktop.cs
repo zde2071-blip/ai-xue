@@ -12,7 +12,6 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("AI 学")]
 [assembly: AssemblyProduct("AI 学")]
-[assembly: AssemblyVersion("2.2.0.0")]
 
 namespace AiXue {
     static class Start {
@@ -25,7 +24,7 @@ namespace AiXue {
             using (var form=new Desktop(service)) Application.Run(form);
         }
     }
-    sealed class Desktop : Form {
+    sealed partial class Desktop : Form {
         public static readonly string Root = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AI Xue");
         static readonly string Preference = Path.Combine(Root,"config","keep-school");
@@ -33,7 +32,7 @@ namespace AiXue {
         readonly WebView2 view = new WebView2 { Dock=DockStyle.Fill, AllowExternalDrop=true };
         readonly Label loading = new Label { Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleCenter,
                                              Text="正在打开考试日历…", BackColor=Color.White };
-        readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength=24*1024*1024, RecursionLimit=16 };
+        readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength=90*1024*1024, RecursionLimit=16 };
         readonly Timer watch = new Timer { Interval=2000 };
         SchoolWindow school;
         bool ready, closing, canClose, clearing;
@@ -46,19 +45,30 @@ namespace AiXue {
             Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             StartPosition=FormStartPosition.CenterScreen;
             AutoScaleMode=AutoScaleMode.Dpi;
-            MinimumSize=new Size(1060,690);
             Size=new Size(Math.Min(1320,Screen.PrimaryScreen.WorkingArea.Width),
                           Math.Min(870,Screen.PrimaryScreen.WorkingArea.Height));
             BackColor=Color.White;
             Controls.Add(view);
             Controls.Add(loading);
             loading.BringToFront();
-            Shown += async (s,e) => await Initialize();
+            Shown += async (s,e) => { UpdateWindowLimits(); await Initialize(); };
+            DpiChanged += (s,e) => BeginInvoke(new Action(UpdateWindowLimits));
+            ResizeEnd += (s,e) => UpdateWindowLimits();
             FormClosing += CheckBeforeClosing;
-            FormClosed += (s,e) => { watch.Dispose(); Release(); };
+            FormClosed += (s,e) => { watch.Dispose(); updateTimer.Dispose(); Release(); };
             watch.Tick += (s,e) => {
                 if (!service.Alive) { watch.Stop(); Fail("本地服务已退出，请重新打开 AI 学。"); }
             };
+        }
+        void UpdateWindowLimits() {
+            if (IsDisposed || WindowState==FormWindowState.Minimized) return;
+            var area=Screen.FromControl(this).WorkingArea;
+            var frame=SizeFromClientSize(new Size((1160*DeviceDpi+95)/96,(720*DeviceDpi+95)/96));
+            MinimumSize=new Size(Math.Min(area.Width,frame.Width),Math.Min(area.Height,frame.Height));
+            if (WindowState!=FormWindowState.Normal) return;
+            int width=Math.Min(Width,area.Width), height=Math.Min(Height,area.Height);
+            Bounds=new Rectangle(Math.Max(area.Left,Math.Min(Left,area.Right-width)),
+                                 Math.Max(area.Top,Math.Min(Top,area.Bottom-height)),width,height);
         }
         bool Workspace(string address) {
             return service.Home!=null && Uri.TryCreate(address,UriKind.Absolute,out var url) &&
@@ -113,6 +123,7 @@ namespace AiXue {
                     if (e.IsSuccess && Workspace(core.Source)) {
                         ready=true;
                         loading.Visible=false;
+                        StartUpdates();
                     } else if (!e.IsSuccess && e.WebErrorStatus!=CoreWebView2WebErrorStatus.OperationCanceled) {
                         Fail("工作区载入失败，请重新打开 AI 学。");
                     }
@@ -154,6 +165,11 @@ namespace AiXue {
                 if (!IsDisposed) canClose=MessageBox.Show(this,"无法确认草稿是否已保存，仍然退出？","AI 学",
                     MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
             } finally { guard=null; closing=false; }
+            if (restartRequested && !IsDisposed) {
+                restartRequested=false;
+                if (canClose) canClose=LaunchVerifiedInstaller();
+                else PublishUpdate("ready");
+            }
             if (canClose && !IsDisposed) BeginInvoke(new Action(Close));
         }
 
@@ -179,6 +195,10 @@ namespace AiXue {
             Command job;
             try {
                 string raw=e.TryGetWebMessageAsString();
+                if (raw.StartsWith("update:",StringComparison.Ordinal)) {
+                    UpdateCommand(raw.Substring(7));
+                    return;
+                }
                 if (guard!=null && (raw=="leave-ok" || raw=="leave-stop")) {
                     guard.TrySetResult(raw=="leave-ok");
                     return;
@@ -218,7 +238,7 @@ namespace AiXue {
                 var child=school;
                 child.Deliver=(current,type,data)=>{
                     if (school!=child || IsDisposed) return;
-                    if (type=="opened" || type=="cancelled" || (type=="failed" && current.type!="fetch" && current.type!="etd"))
+                    if (type=="opened" || type=="cancelled" || (type=="failed" && current.type!="fetch" && current.type!="etd" && current.type!="programme"))
                         BeginInvoke(new Action(()=>{ if (school==child && school.Job==null) Release(); }));
                     Send(page,current,type,data);
                 };
@@ -231,6 +251,7 @@ namespace AiXue {
             if (type=="progress" && value is string[] phase) {
                 result["step"]=phase[0];
                 result["phase"]=phase[1];
+                if (phase.Length>2 && phase[2]=="policy") result["reason"]="policy";
             }
             if (type=="failed" && value is string) result["reason"]=value;
             if (type=="preferences") result["remember"]=value;

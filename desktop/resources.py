@@ -9,17 +9,17 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT = HERE / 'build'
-VERSION = '2.2.0'
+VERSION = '2.2.1'
 NAME = 'AI 学'
 # Verified against the archive pinned in tools/install_markdown_diagrams.py.
 MERMAID_SCRIPT_SHA256 = '336df803d87a38b70a01e736e666c8f7601d2ce42f5e47c8fafe5d721074b9a3'
 PYTHON_SOURCES = """
 academic_attachments academic_import academic_organization academic_rows agent_stream ai_services
 calendar_store calendar_subscription campus chat_input course_demo course_dialogue course_import
-course_notes course_workflow demo_content exam_evidence exam_language exam_notebook exam_practice exam_progress exam_store file_operations http_handler
+course_notes course_workflow demo_content exam_arrangements exam_evidence exam_identity exam_language exam_notebook exam_practice exam_progress exam_store file_operations http_handler
 learning_templates learning_units library_service local_model markdown_files material_extract material_metadata
-note_export original_inputs paper_store practice_builder practice_paper practice_tools preparation provider_settings reading_paths reading_tools
-resource_details school_directory school_discovery school_sync server source_preview storage_core
+note_export notice_translation original_inputs paper_store practice_builder practice_planner practice_paper practice_tools preparation provider_settings reading_paths reading_tools
+resource_details school_directory school_discovery school_sync school_assessments school_intake school_analysis school_etd school_papers school_programme programme_tables server source_preview storage_core
 study_discovery study_settings timetable_image xjtlu_calendar
 """.split()
 

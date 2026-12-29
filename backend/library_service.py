@@ -1,5 +1,6 @@
 """Library indexing, material recognition and workspace metadata."""
 import material_metadata
+from original_inputs import MAX_BYTES, SCHOOL_MAX_BYTES
 import resource_details
 import learning_units
 import calendar_store
@@ -172,7 +173,7 @@ def save_exam_material(app, data):
                                    course_label=exam['course'])['item']
 
 
-def upload_material(app, data, *, school=None, course_label=None):
+def upload_material(app, data, *, school=None, course_label=None, receipt_only=False):
     kind = data.get('kind')
     if kind not in app.LIBRARY_DIRS:
         raise app.Problem('请选择原始文件、笔记或练习题。')
@@ -188,8 +189,9 @@ def upload_material(app, data, *, school=None, course_label=None):
         raw = base64.b64decode(data['file'], validate=True) if data.get('file') else app.clean_text(data.get('text'), 1000001).encode()
     except (ValueError, TypeError):
         raise app.Problem('文件内容无效。')
-    if not raw or len(raw) > 15 * 1024 * 1024:
-        raise app.Problem('请选择非空文件，且大小不超过 15 MB。')
+    limit = SCHOOL_MAX_BYTES if school else MAX_BYTES
+    if not raw or len(raw) > limit:
+        raise app.Problem(f'请选择非空文件，且大小不超过 {limit // (1024 * 1024)} MB。')
     if school:
         fields['school_source'] = school
         course_label = school['course']
@@ -198,6 +200,17 @@ def upload_material(app, data, *, school=None, course_label=None):
         fields['role'] = 'material'
     identity = app.uid()
     relative = str((base / app.LIBRARY_DIRS[kind] / (identity + '-' + name)).relative_to(app.VAULT))
+    if school and school.get('directory'):
+        # Preserve the school's hierarchy and the actual filename. A new version
+        # gets its own directory instead of replacing a student-owned original.
+        folder = base / app.LIBRARY_DIRS[kind]
+        for part in school['directory']:
+            segment = re.sub(r'[\\/:*?"<>|\x00-\x1f]', '＿', part).strip(' .')[:70]
+            folder /= segment if segment else '未命名'
+        target = folder / name
+        if target.exists() or target.is_symlink():
+            target = folder / ('版本-' + identity) / name
+        relative = str(target.relative_to(app.VAULT))
     item = {'id': 'asset-' + identity, 'kind': kind, 'course_id': cid,
             'title': app.clean_text(data.get('title') or name, 150), 'filename': name,
             'relative_path': relative, 'created_at': app.now(), **fields}
@@ -209,11 +222,17 @@ def upload_material(app, data, *, school=None, course_label=None):
         try:
             with output:
                 output.write(raw)
+            if school and receipt_only:
+                item['school_source'] = {**school, 'mtime_ns': str(path.stat().st_mtime_ns)}
+                if index != app.library_index():
+                    raise app.Problem('资料目录已在外部修改，请刷新后重新同步。', 409)
             index['assets'].append(item)
             app.write_json(app.VAULT / 'library.json', index)
         except Exception:
             path.unlink(missing_ok=True)
             raise
+    if school and receipt_only:
+        return {'item': item}
     return {'item': app.find_library_item(item['id']), 'items': app.library_items()}
 
 

@@ -4,7 +4,7 @@
   const sections = [['materials','学习'],['papers','练习'],['notebook','笔记']];
   const current = () => D.data.exams.find(e=>e.id===D.examId);
   const sources = kind => D.data.resources.filter(r=>r.kind===kind && root.ExamPreparation.code(r.course)===root.ExamPreparation.code(current()?.course));
-  const pathLabel = exam => `${exam.course} ${exam.title}`;
+  const pathLabel = exam => `${exam.course} ${root.ExamPreparation.examTitle(exam)}`;
   const day = (value = new Date()) => {
     const offset = value.getTimezoneOffset();
     return new Date(value.valueOf()-offset*60000).toISOString().slice(0,10);
@@ -28,9 +28,7 @@
   }
   function navigation(){
     const label=esc(pathLabel(current()));
-    const treeOpen=reading()&&root.StudyDesk.isOpen();
-    const tree=reading()?control('tree',treeOpen?'收起目录':'展开目录','panel-left',`aria-expanded="${treeOpen}"`):'';
-    return `<div class="exam-switch">${tree}${control('calendar','返回考试日历','calendar-days')}
+    return `<div class="exam-switch">${control('calendar','返回考试日历','calendar-days')}
       <button data-desk="info" title="考试信息 · ${label}" aria-label="${label} 考试信息"><strong>${label}</strong>${icon('info')}</button></div>
       ${control('directory',({materials:'课件目录',papers:'试卷目录',notebook:'笔记目录'})[area()]||'目录','panel-left','aria-expanded="false"')}
       <nav class="desk-tabs" aria-label="考试导航">${sections.map(([key,name])=>
@@ -46,6 +44,7 @@
     const locked=root.ExamRoom?.active()?'disabled':'';
     const school=root.StudySchool?.status(true)||'未连接学校';
     return `<footer class="desktop-status" aria-label="工作区状态">
+      ${root.StudyUpdates?.status()||''}
       <button data-desk="school" ${locked} title="学校连接与同步">${icon('graduation-cap')}<span>${esc(school)}</span></button>
       <button data-desk="ai" ${locked} title="AI 服务">${icon('square-terminal')}<span>${esc(agentLabel())}</span></button>
       <button data-desk="settings" ${locked}>${icon('settings-2')}设置</button>
@@ -54,6 +53,12 @@
   function updateStatus(){
     const el=$('.desktop-status');
     if(el){el.outerHTML=status();icons();}
+    const busy=!!root.StudySchool?.syncing?.();
+    for(const btn of $$('[data-desk="check"]')){
+      if(busy)btn.setAttribute('aria-busy','true');
+      else btn.removeAttribute('aria-busy');
+      if(btn.classList.contains('icon-button'))btn.title=busy?'正在检查更新，点击查看进度':'检查更新';
+    }
   }
   function top(){
     if(!current())return '';
@@ -65,9 +70,10 @@
       context=file.title||file.filename;
       actions=`${root.StudyDesk.kindPicker()}<a class="icon-button" href="/api/library/${encodeURIComponent(file.id)}/file" download="${esc(file.filename)}" aria-label="下载原课件">${icon('download')}</a>
         ${D.originalFromNote?`<button class="primary" data-desk="return-note">${icon('arrow-left')}返回笔记</button>`:
-          `<button class="primary" data-study="begin">${icon('book-open')}${file.unit_id?'返回学习':S.settings.connected?'查看总览':'连接本机 AI'}</button>`}`;
+          `<button class="primary" data-study="begin">${icon('book-open')}${file.unit_id?'返回学习':'开始学习'}</button>`}`;
     }else if(studying()||reading()){
-      context=reading()?'':S.course.title;
+      const lesson=current().progress?.lessons?.find(r=>r.school_id&&r.unit_id===S.course.id);
+      context=reading()?'':lesson?.title||S.course.title;
       if(reading()){
         const node=document.createElement('template');
         node.innerHTML=header();
@@ -106,12 +112,14 @@
     if(S.view==='original'){
       const file=root.StudyDesk.original();
       const preview=/[.](md|txt)$/i.test(file.filename)?'':
-        `<iframe title="原课件预览" src="/api/library/${encodeURIComponent(file.id)}/preview"></iframe>`;
+        `<iframe title="原课件预览" src="/api/library/${encodeURIComponent(file.id)}/preview?flow=1"></iframe>`;
       return `<main class="original-document" data-material="${esc(file.id)}">${preview}</main>`;
     }
     if(papers())return root.ExamRoom.markup();
     if(reading()||studying()){
-      const directory=reading()&&root.StudyDesk.isOpen()?root.ExamNotebook.directory():'';
+      const directory=reading()
+        ?(root.StudyDesk.isOpen()?root.ExamNotebook.directory():`<div class="tree-expand">${control('tree','展开目录','panel-left','aria-expanded="false"')}</div>`)
+        :'';
       const source=studying()&&D.showSource?'<div id="learning-source-slot"></div>':'';
       const busy=S.busy&&S.busyText?`<div class="desk-busy" role="status">${icon('loader-circle')}${esc(S.busyText)}</div>`:'';
       return `${directory}${source}<main class="main">
@@ -164,7 +172,7 @@
         ${heading}<div class="${viewClass}">${body}</div>${status()}</div>`;
       if(studying()&&D.showSource)root.StudyUnits.mountSource();
       else if(S.view==='original')root.StudyUnits.previewText($('.original-document'),root.StudyDesk.original(),
-        `<iframe title="原课件预览" src="/api/library/${encodeURIComponent(D.selected)}/preview"></iframe>`);
+        `<iframe title="原课件预览" src="/api/library/${encodeURIComponent(D.selected)}/preview?flow=1"></iframe>`);
     }else updateStatus();
     if(studying()||reading()){
       $('.content-scroll').scrollTop=oldTop;
@@ -175,6 +183,7 @@
     const tree=$('.tree-scroll,.book-folders,.paper-tree-list');if(tree)tree.scrollTop=treeTop;
     if(home){root.ExamCalendar.tick();root.CalendarScroll?.mount(D);}
     if(papers())root.ExamRoom.mount();
+    if(S.view==='materials')root.StudyDesk.mount();
     if(['notebook','memo'].includes(S.view))root.ExamNotebook.mount();
     icons();StudyMarkdown.mount(rootEl);
     const url=route();
@@ -285,7 +294,7 @@
     if(e.key==='Escape'&&S.view==='review'&&$('.reference-pane:not([hidden])')){
       $('[data-room=closeReference]')?.click();return true;
     }
-    if(e.key==='Escape'&&$('.desk-body.drawer-open')&&!$('#sheet-picker:not([hidden])')){
+    if(e.key==='Escape'&&$('.desk-body.drawer-open')){
       drawer(false);$('[data-desk=directory]')?.focus();return true;
     }
     if(e.key==='Escape'&&reading()&&root.StudyDesk.isOpen()&&!S.editing){
@@ -303,15 +312,18 @@
   async function handle(button){
     const key=button.dataset.desk;
     if(key==='open'){
-      const exam=D.data.exams.find(e=>e.id===button.dataset.exam);
+      const task=D.data.exams.find(e=>e.id===button.dataset.exam);
+      const exam=task&&root.ExamCalendar.slotView(task,button.dataset.slot);
+      if(exam?.slotKey)D.activeSlot={id:exam.id,key:exam.slotKey};
       if(exam?.date&&button.closest('[data-agenda]')){D.calendarWindow=null;D.anchor=exam.date;D.month=exam.date.slice(0,7);}
       if(modal.open)modal.close();
-      return go('materials',button.dataset.exam);
+      return go(task?.arrangements?.length>1&&!button.closest('[data-agenda]')?'info':'materials',button.dataset.exam);
     }
     const targetExam=button.dataset.exam?D.data.exams.find(e=>e.id===button.dataset.exam):current();
-    if(key==='info'&&targetExam)return root.ExamCalendar.details(targetExam);
+    if(key==='info'&&targetExam)return root.ExamCalendar.details(targetExam,null,button.dataset.slot);
     if(key==='return-note')return go('notebook');
     if(key==='agenda')return root.ExamCalendar.agenda(D);
+    if(key==='resits')return root.ExamCalendar.toggleResits(D,button);
     if(key==='notebook'&&(reading()||S.view==='memo'||S.view==='notebook')){
       if(reading()&&!S.editing&&!root.StudyDesk.isOpen()){root.StudyDesk.expand();render();}
       if(compact())drawer(true);
@@ -333,12 +345,14 @@
       const notice=D.data.resources.find(r=>r.kind==='notice'&&root.ExamPreparation.code(r.course)===code&&r.id===button.dataset.id);
       return root.ExamEvidence.collect(targetExam,notice);
     }
+    if(key==='ai-extract'&&targetExam)return root.ExamEvidence.extractFromSources(targetExam,button);
     if(key==='checked'){
-      const exam=targetExam,windowDays=exam?.reminders?.[0];
+      const slotKey=button.dataset.slot||(D.activeSlot?.id===targetExam?.id?D.activeSlot?.key:null);
+      const exam=targetExam&&root.ExamCalendar.slotView(targetExam,slotKey),windowDays=exam?.reminders?.[0];
       if(!windowDays||!confirm('已自行核对学校考试安排和老师通知？确认后收起本场考试的本次提醒。'))return;
       button.disabled=true;
       try{
-        D.data=await api('/api/exams/checked',{id:exam.id,etag:D.data.etag,window:windowDays});
+        D.data=await api('/api/exams/checked',{id:exam.id,slot_key:exam.slotKey,etag:D.data.etag,window:windowDays});
         render();
         const updated=D.data.exams.find(e=>e.id===exam.id);
         if(modal.open&&updated)root.ExamCalendar.details(updated);
@@ -366,11 +380,11 @@
       return root.ExamRoom.refreshAccess();
     }
     if(root.DesktopSettings?.tab()||D.pending||!['calendar','info','materials'].includes(S.view)||$('#school-dialog')?.open||modal.open)return;
-    const view=S.view,id=D.examId;
+    const view=S.view,id=D.examId,resits=D.data.show_resits;
     if(view==='materials'&&document.activeElement?.closest('.lesson-directory'))return;
     const data=await api('/api/exams');
-    if(D.pending||view!==S.view||id!==D.examId||modal.open)return;
-    if(data.etag!==D.data.etag||data.progress_tag!==D.data.progress_tag){
+    if(D.pending||D.savingResits||resits!==D.data.show_resits||view!==S.view||id!==D.examId||modal.open)return;
+    if(data.etag!==D.data.etag||data.progress_tag!==D.data.progress_tag||data.show_resits!==D.data.show_resits){
       D.data=data;
       if(D.examId&&!current()){S.view='calendar';D.examId='';clearQuestions();}
       render();
@@ -401,6 +415,7 @@
     });
     window.addEventListener('hashchange',()=>restore().catch(e=>toast(e.message)));
     await restore();
+    if(S.view==='calendar'&&!current())root.StudyOnboarding?.maybeShow?.();
     let today=day();
     setInterval(()=>{
       if(S.view==='calendar')root.ExamCalendar.tick();
@@ -412,8 +427,9 @@
     try{parts=location.hash.slice(2).split('/').map(x=>decodeURIComponent(x));}
     catch{history.replaceState(null,'','#/');parts=[];}
     const [id,view,...args]=parts;
-    if(id&&D.data.exams.some(e=>e.id===id)){
-      try{await go(view||'materials',id,args,{restore:true});return;}catch(error){toast(error.message);}
+    const target=id&&D.data.exams.find(e=>e.id===id||e.merged_from===id);
+    if(target){
+      try{await go(view||'materials',target.id,args,{restore:true});return;}catch(error){toast(error.message);}
     }
     if(current()){await go('calendar');return;}
     S.view='calendar';render();

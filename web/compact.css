@@ -17,10 +17,7 @@
   .calendar-bar{padding-inline:16px}
   .calendar-pane{padding-inline:14px}
   .exam-sidebar{width:264px}
-  .lesson-focus{padding:32px 28px 45px}
-  .lesson-focus footer{flex-wrap:wrap}
   .desk-tools .desk-actions{gap:2px}
-  .study-library .lesson-outline{margin-top:18px}
   .settings-content{padding:24px 28px}
 }
 @media(max-width:820px){
@@ -35,7 +32,6 @@
   .side-directory{display:none;position:absolute;inset:0 auto 0 0;z-index:17;width:min(312px,90vw);max-width:none}
   .desk-body.drawer-open .side-directory{display:flex}
   .desk-body.drawer-open:after{content:"";inset:0;position:absolute;background:#0002;z-index:16}
-  .paper-tree #sheet-picker{max-width:calc(100% - 22px)}
   .calendar-year-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:205px}
   .calendar-split{flex-direction:column;overflow-y:auto}
   .calendar-pane{flex:none;min-height:360px}
@@ -61,24 +57,27 @@
   .desktop-status{padding-inline:5px;gap:3px}
   .desktop-status button{font-size:11px;gap:4px}
   .desktop-status button:not(:last-child){max-width:40vw}
-  .paper-stage>article{padding-inline:24px}
-  .paper-stage article>header,.active-paper-name{padding-bottom:16px}
+  .active-paper-name{padding-bottom:16px}
   .mock-bottom{padding-block:10px 14px}
-  .paper-stage article>footer{padding-top:10px}
-  .paper-stage>article{padding-bottom:14px}
   .paper-blank{padding-top:9vh}
   .exam-month-grid .day-exams .day-exam{padding-inline:0}
   #modal,#school-dialog{max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px)}
   .modal-head{padding:14px 13px 10px 17px}
   .modal-body{padding:2px 17px 17px}
 }
+/* Bound the virtual week track before stacking the sidebar. Otherwise its
+   scroll spacer stretches the pane and resets the calendar to its first week. */
+@media(min-width:681px) and (max-width:820px){
+  .calendar-pane:has(.exam-month-grid){height:clamp(430px,55dvh,600px)}
+}
 @media(max-width:680px){
   :root{--page-edge:18px;--ui-gutter:14px;--bar:48px}
   .calendar-bar{padding-inline:14px 10px;gap:8px}
   .calendar-bar h2{font-size:16px}
   .calendar-heading{gap:6px}
-  .calendar-heading .today-jump{padding:2px 8px;font-size:12px}
-  .calendar-bar .desk-actions{gap:2px}
+  .calendar-heading .today-jump{padding:2px 8px;font-size:12px;flex:none}
+  .calendar-bar .desk-actions{gap:2px;flex:none}
+  .calendar-bar .resit-filter{gap:5px;margin-right:2px;min-height:42px;padding:0 3px}
   .calendar-bar .quiet-action{padding-inline:6px;font-size:13px}
   .calendar-pane{padding-inline:14px;min-height:auto;padding-bottom:12px}
   .calendar-period .quiet-action{width:42px}
@@ -99,18 +98,22 @@
   .exam-month-grid .day-exams .exam-meter{max-width:none;gap:10px}
   .exam-month-grid .day-more{position:relative;inset:auto;order:2;padding:8px}
   .exam-month-grid:not(:has(.day-exam)) .period-empty{display:block;text-align:center;padding:55px 0 0;color:var(--muted)}
-  #modal:has(.exam-info){height:min(540px,calc(100dvh - 24px))}
-  #modal:has(.exam-info) .modal-head{padding:14px 12px 0 18px}
-  .exam-info{--gutter:18px}
+  #modal:has(.exam-header){--gutter:18px}
+  #modal .exam-header{padding-top:14px}
+  #modal .exam-header+.modal-body:not(:has(.exam-info)){padding-bottom:14px;margin-top:12px}
+  #modal .exam-header [data-action=close-modal]{padding-inline:10px}
+  #modal .exam-header [data-action=close-modal] svg{display:none}
   .exam-detail-bar{margin-top:6px}
   .exam-detail-bar [role=tablist]{gap:16px}
-  .exam-card{padding:13px 14px;border-radius:11px}
-  .exam-time-date{font-size:17px}
-  .exam-time-range{font-size:15px}
-  .exam-place-primary strong{font-size:15px}
+  .exam-schedule{margin:14px var(--gutter) 8px;gap:9px}
+  .exam-schedule [data-schedule-section]{grid-template-columns:minmax(0,1fr);gap:9px}
+  .schedule-fact{gap:6px}
+  .schedule-fact strong,.schedule-fact.clock strong{font-size:14px}
   .exam-rows>div{grid-template-columns:76px minmax(0,1fr);gap:9px}
-  .teacher-tips-card{margin:14px 0 6px;padding:12px 14px}
-  .exam-bottom{height:51px}
+  #modal .exam-header h2{font-size:17px;text-wrap:balance}
+  #modal:has(.exam-info) .modal-head .icon-button{width:29px;height:32px}
+  .exam-tools{gap:1px}
+  .exam-weight{display:block;margin-left:0}
   .desk-tools .note-kind{max-width:122px}
   .desk-tools .note-kind select{max-width:90px}
   .desk-tools>strong:has(+.desk-actions [data-note-kind]){display:none}
@@ -118,7 +121,7 @@
   .memo-columns>.memo-scroll,.memo-columns>.memo-links{overflow:visible}
   .memo-columns>.memo-links{padding:18px 21px;border-left:0;border-top:1px solid var(--line)}
   .view-memo .memo-body{padding-bottom:25px}
-  .view-memo .memo-body h1,.study-library .lesson-focus h1{font-size:21px}
+  .view-memo .memo-body h1{font-size:21px}
   .desk-body.view-review{flex-direction:column}
   .view-review>.review-paper{flex:1;min-height:0}
   .desk-tools .review-back{padding-inline:3px}
@@ -134,9 +137,8 @@
   .paper-stage article>header .quiet-action{padding-inline:5px}
   .paper-rounds button{gap:10px;flex-wrap:wrap}
   .paper-rounds button>svg:last-child{margin-left:auto}
-  .paper-stage>article{padding-inline:18px}
   .answer-option .markdown,.review-options .markdown{font-size:14px}
-  .paper-list-inner,.review-paper-inner,.lesson-focus{padding:22px 18px 40px}
+  .paper-list-inner,.review-paper-inner{padding:22px 18px 40px}
   .desk-nav .goal-meter .exam-meter [role=progressbar]{display:none}
   .desk-nav .goal-meter{gap:8px}
   .desk-nav .primary{padding-inline:12px}
@@ -147,8 +149,11 @@
   .modal-actions{flex-wrap:wrap;gap:6px}
   dialog{width:calc(100vw - 24px);border-radius:13px}
 }
+@media(max-width:520px){
+  .calendar-canvas .calendar-bar h2{white-space:normal;line-height:1.25;text-wrap:balance;font-size:15px}
+}
 @media(max-width:440px){
-  .calendar-bar h2{font-size:14px}
+  .calendar-canvas .calendar-bar h2{font-size:14px}
   .calendar-year-grid{grid-template-columns:minmax(0,1fr);grid-auto-rows:260px}
   .desk-tabs{gap:22px}
   .desk-nav .icon-button{width:31px}
@@ -158,6 +163,6 @@
   .mock-bottom .quiet-action{padding-inline:6px}
   .exam-detail-bar [role=tablist]{gap:12px}
   .exam-detail-bar [role=tab]{font-size:13px}
-  .exam-time-hero{flex-direction:column;gap:3px}
-  .exam-card-grid.is-place-meta{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .exam-detail-bar>.quiet-action{padding-inline:6px}
+  .exam-detail-bar>.quiet-action svg{display:none}
 }

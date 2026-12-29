@@ -4,7 +4,7 @@
 .text-preview:has(iframe){height:100%}
 .original-document .text-preview>article,.original-document .text-preview>pre{margin:auto;max-width:850px;padding-block:48px}
 .original-document iframe{display:block;width:100%;height:100%;border:0}
-.desk-directory .icon-button[aria-expanded=true]{background:var(--selection);color:var(--ink)}
+.desk-directory .icon-button[aria-expanded=true]:not([data-desk=tree]){background:var(--selection);color:var(--ink)}
 .directory-search{flex:none;display:flex;align-items:center;gap:8px;margin:4px 3px 10px;padding:0 8px;height:35px;border-radius:7px}
 .directory-search svg{color:#898989;width:15px;height:15px}
 .side-directory .directory-search input[type=search]{flex:1;min-width:0;margin:0;background:none;padding:6px 2px;border:none;box-shadow:none;font-size:13px}
@@ -186,22 +186,27 @@ button.status-step:hover,.status-step.current{background:#f4f4f4;color:var(--ink
 .lesson-receipt{background:none;color:var(--sub);font-size:12px;padding:7px 9px;gap:5px;white-space:nowrap}
 .lesson-receipt svg{width:15px;height:15px}
 .lesson-blank{display:flex;align-items:center;justify-content:center;gap:16px;height:100%}
-.lesson-focus{max-width:830px;padding:clamp(45px,9vh,108px) clamp(42px,5vw,78px) 68px;margin:auto}
-.lesson-focus>header,.lesson-focus footer,.lesson-outline li{display:flex;align-items:center;gap:8px}
-.lesson-focus>header>div{flex:1;min-width:0}
-.lesson-focus>header span{display:block;color:var(--muted);font-size:13px;margin-bottom:9px}
-.lesson-focus>header h1{font-size:25px;overflow-wrap:anywhere}
-.lesson-focus>header .icon-button,.lesson-focus>header .desk-menu{align-self:flex-end}
-.lesson-focus>header .desk-menu>summary{padding:0;justify-content:center}
-.lesson-focus .lesson-summary{font-size:15px;line-height:1.9;color:var(--sub);margin:20px 0 0}
-.lesson-outline{list-style:none;margin:28px 0 0;padding:12px 0 0;border-top:1px solid var(--line)}
-.lesson-outline li{gap:18px;min-height:40px;padding:8px 0;font-size:14px;overflow-wrap:anywhere}
-.lesson-outline span{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted)}
-.lesson-outline svg{margin-left:auto;width:16px;height:16px;color:var(--sub)}
-.lesson-focus footer{margin-top:36px;gap:18px}
-.lesson-focus footer .primary{padding:9px 17px;gap:13px}
-.lesson-focus footer .primary svg{width:15px;height:15px}
-.lesson-focus footer .note-kind,.lesson-focus footer .note-kind-group{order:1}
+.study-library .lesson-focus{display:flex;flex-direction:column;width:100%;height:100%;padding:0;min-height:0}
+.lesson-focus>header{display:flex;align-items:center;gap:6px;padding:10px 20px;min-height:60px;border-bottom:1px solid var(--line);flex:none}
+.lesson-title{flex:1;min-width:0}
+.lesson-title small,.study-library .lesson-focus h1{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.lesson-title small{font-size:12px;color:var(--muted);margin-bottom:2px}
+.study-library .lesson-focus h1{font-weight:550;font-size:16px}
+.lesson-focus .desk-menu>summary{padding:0;justify-content:center}
+.lesson-focus>header .primary{margin-left:5px;padding-inline:16px;white-space:nowrap}
+.lesson-focus .note-kind-manage{display:none}
+.lesson-document iframe{display:block;width:100%;height:100%;border:0}
+.lesson-document{overflow:auto;overscroll-behavior:contain;display:block;flex:1;width:100%;min-height:0;border:none;background:#f4f4f4}
+.lesson-focus .lesson-blank{font-size:14px;color:var(--muted)}
+.lesson-open svg{flex:none}
+.lesson-directory .tree-scroll{overscroll-behavior:contain}
+@media(max-width:640px){
+  .lesson-focus>header{gap:2px;padding:8px 10px 8px 16px;flex-wrap:wrap}
+  .lesson-focus .lesson-title{flex-basis:100%;margin-bottom:4px}
+  .lesson-focus .note-kind-group,.lesson-focus .lesson-receipt{margin-right:auto}
+  .lesson-focus .note-kind select{max-width:30vw}
+  .lesson-focus>header .primary{padding-inline:12px}
+}
 #modal:has(#template-modal){width:min(860px,94vw)}
 #modal:has(#template-modal .with-ai){width:min(1100px,96vw)}
 #template-modal .template-pages{display:flex;align-items:center;gap:24px;margin:0 0 18px;border-bottom:1px solid var(--line)}

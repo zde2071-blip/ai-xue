@@ -312,7 +312,7 @@ def review_action(rounds, data):
          '先判断卡点在读题、概念、方法还是表达，结合个人作答逐步解释。优先区分翻译造成的障碍和知识失误。'
          '仅有参考答案时说明假设，没有依据不能假装官方评分。禁止替学生更改成绩。'
          '返回 JSON {"answer":"中文 Markdown 回答","takeaway":"这一点下次如何判断，限 120 字"}。'},
-        {'role': 'user', 'content': json.dumps(values, ensure_ascii=False)}], True, originals=images or None)
+        {'role': 'user', 'content': json.dumps(values, ensure_ascii=False)}], True, scope='practice', originals=images or None)
     if not isinstance(result, dict) or not isinstance(result.get('answer'), str) or not result['answer'].strip():
         raise Problem('复盘回复不完整，答卷已保留。', 502)
     event = {'kind': 'explain', 'id': uid(), 'attempt_id': a['id'], 'question_id': q['id'], 'question': request,

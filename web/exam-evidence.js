@@ -8,11 +8,11 @@
     const etag=desk.data.data.etag;
     modalContent('从通知或手册补充信息',`<form data-desktop-form id="exam-evidence-form">
       <p class="modal-description">${esc(desk.pathLabel(exam))} · 确认后才会更新这场考试。</p>
-      <label class="field"><span>粘贴老师的邮件或通知</span><textarea name="text" rows="6" maxlength="90000" placeholder="考试范围、题型、时长、复习建议……">${esc(notice?.body||'')}</textarea></label>
+      <label class="field"><span>粘贴老师的邮件或通知</span><textarea name="text" rows="6" maxlength="90000" placeholder="考试范围、题型、时长、复习建议……">${esc(notice?.body||notice?.summary||'')}</textarea></label>
       <label class="field"><span>或选择课程手册</span><input type="file" name="attachment" accept=".pdf,.docx,.pptx,.txt,.md"></label>
-      ${canExtract()?`<label class="remember-school"><input type="checkbox" name="ai">同时让 ${esc(S.settings.model)} 从原文摘录备考要求</label>
-      <p class="school-caption">默认只在本机识别。勾选 AI 后，这份材料的文字会交给所选服务处理。</p>`:
-      '<p class="school-caption">仅在本机识别。</p>'}
+      ${canExtract()?`<label class="remember-school"><input type="checkbox" name="ai" checked>使用 ${esc(S.settings.model)} 提取（日程、考试范围、题型、要求等）</label>
+      <p class="school-caption">勾选后将文字交给所选 AI 提取并附原文依据；取消勾选则仅在本机规则识别。</p>`:
+      '<p class="school-caption">仅在本机识别（连接 AI 后可自动理解自然语言通知与手册）。</p>'}
       <div role="alert" class="error-message"></div>
       <div class="modal-actions"><button type="button" class="outline-button" data-action="close-modal">取消</button><button class="primary">预览</button></div>
     </form>`);
@@ -28,7 +28,8 @@
         if(content&&file)throw Error('每次请只提供一个来源。');
         if(file?.size>15*1024*1024)throw Error('请提供不超过 15 MB 的文件。');
         const payload=file?{attachment:{filename:file.name,file:await readUpload(file)}}:{text:content};
-        const fromPost=notice&&content===notice.body.trim();
+        const noticeText=String(notice?.body||notice?.summary||'').trim();
+        const fromPost=Boolean(notice&&noticeText&&content===noticeText);
         const data=await api('/api/exams/evidence',{...payload,exam_id:exam.id,notice_id:fromPost?notice.id:undefined,
           use_ai:!!(canExtract()&&form.elements.ai?.checked)});
         if(!form.isConnected||!modal.open)return;
@@ -38,19 +39,24 @@
     };
   }
   function choose(exam,etag,entries,source,original){
-    const first=entries.findIndex(row=>row.matches_exam);
-    original.hidden=true;
+    const first=Math.max(0,entries.findIndex(row=>row.matches_exam));
     const form=document.createElement('form');
     form.setAttribute('data-desktop-form','');
     form.id='exam-evidence-choices';
-    original.after(form);
+    if(original){
+      original.hidden=true;
+      original.after(form);
+    }else{
+      modalContent('AI 提取考试信息','');
+      $('.modal-body',modal).append(form);
+    }
     form.innerHTML=`<p class="modal-description">${esc(source)}</p>
       <label class="field"><span>选择与「${esc(exam.title)}」对应的考核</span>
       <select name="entry">${entries.map((r,i)=>`<option value="${i}" ${i===first?'selected':''}>${esc([r.title,r.fields.date||r.fields.timing,r.fields.weight].filter(Boolean).join(' · '))}</option>`).join('')}</select></label>
       <p id="entry-warning" class="school-help" hidden>未确认属于本场考试，请核对原文后手动勾选。</p>
       <div id="evidence-list"></div>
       <div role="alert" class="error-message"></div>
-      <div class="modal-actions"><button class="outline-button" type="button">返回</button><button class="primary">确认更新</button></div>`;
+      <div class="modal-actions"><button class="outline-button" type="button">${original?'返回':'取消'}</button><button class="primary">确认更新</button></div>`;
     const selected=()=>entries[Number(form.elements.entry.value)];
     const button=$('button.primary',form);
     const draw=()=>{
@@ -66,7 +72,10 @@
       $('.error-message',form).textContent='';
     };
     form.elements.entry.onchange=draw;draw();
-    $('button[type=button]',form).onclick=()=>{form.remove();original.hidden=false;};
+    $('button[type=button]',form).onclick=()=>{
+      if(original){form.remove();original.hidden=false;}
+      else root.ExamCalendar.details(exam);
+    };
     form.onsubmit=async event=>{
       event.preventDefault();
       if(button.disabled)return;
@@ -85,5 +94,16 @@
       finally{button.disabled=false;delete modal.dataset.working;}
     };
   }
-  root.ExamEvidence={collect};
+  async function extractFromSources(exam,button){
+    if(!canExtract()){toast('请先在设置中连接 AI 服务。');return;}
+    if(button?.disabled)return;
+    const etag=desk.data.data.etag, label=button?.innerHTML;
+    if(button){button.disabled=true;button.textContent='AI 提取中…';}
+    try{
+      const data=await api('/api/exams/evidence',{exam_id:exam.id,from_exam_sources:true,use_ai:true});
+      choose(exam,etag,data.entries,data.filename||'本课程通知与手册',null);
+    }catch(e){toast(e.message);}
+    finally{if(button&&button.isConnected){button.disabled=false;button.innerHTML=label;icons();}}
+  }
+  root.ExamEvidence={collect,extractFromSources};
 })(window);

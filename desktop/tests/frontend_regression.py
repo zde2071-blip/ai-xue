@@ -38,7 +38,7 @@ async function createMemo(title,content){
 }
 async function editExam(field,value){
   click('[data-desk=info]');await until(()=>q('.exam-info'));
-  click('.exam-detail-bar [data-desk=edit]');await until(()=>q('#exam-form'));
+  click('.exam-tools [data-desk=edit]');await until(()=>q('#exam-form'));
   fill('#exam-form [name='+field+']',value);submit('#exam-form');
   await until(()=>modal.open&&q('.exam-info')&&StudyDesktop.current()[field]===value);
   click('#modal .modal-head [data-action=close-modal]');await until(()=>!modal.open);
@@ -93,6 +93,8 @@ class Frontend(unittest.TestCase):
         b.run('set', 'viewport', *size)
         view = 'memo' if section=='notebook' else section.split('/')[0]
         b.wait(f'S.view==="{view}" && !StudyDesktop.data.pending && !S.busy && !ExamRoom.R.busy')
+        if section == 'papers':
+            b.click('[data-shelf=custom]', '!!document.querySelector(".paper-completed")')
         self.addCleanup(self.assert_no_errors, b)
         return b
 
@@ -104,6 +106,7 @@ class Frontend(unittest.TestCase):
         course(b)
         b.click('[data-action=review-mode][data-mode=edit]','S.editing && !!noteEditor')
         for escape, text in [(False,'自动保存'),(True,'快捷键保存')]:
+            b.click('.book-add summary', '!!document.querySelector(".book-add[open]")')
             b.click('.book-directory header [data-book=new]','!!document.querySelector("#modal[open] #book-form")')
             if escape:
                 b.run('press','Escape')
@@ -123,12 +126,75 @@ class Frontend(unittest.TestCase):
         return {ok:content.includes('快捷键保存')&&content.includes('自动保存')&&!S.editing&&!noteEditor};
         """)
 
+    def test_paper_proposal(self):
+        b = self.browser('papers')
+        check(b, """
+        click('[data-shelf=school]');
+        await until(()=>q('[data-shelf=school][aria-current]'));
+        expect(!q('[data-room=newPaper],#compose-text'),'浏览学校试卷时出现组卷入口');
+        click('[data-shelf=custom]');await until(()=>q('[data-room=newPaper]')&&ready());
+        click('[data-room=newPaper]');
+        await until(()=>q('#compose-text'));
+        expect(!q('.compose-thread'),'首次输入需求前不展示对话');
+        fill('#compose-text','请提取 Week 5 Tutorial 的原题');
+        const before=ExamRoom.R.data.papers.length;
+        submit('#compose-prompt');
+        await until(()=>q('.composition-plan'));
+        expect(ExamRoom.R.data.papers.length===before,'拟方案时提前创建了试卷');
+        expect(q('.compose-sources').innerText.includes('Tutorial · Counting'),'应使用学校活动标题');
+        click('.paper-tree-list [data-room=selectPaper]');
+        await until(()=>q('.return-to-draft'));
+        expect(!q('.paper-composer'),'已有试卷不显示对话');
+        click('.return-to-draft');
+        await until(()=>q('.composition-plan'));
+        fill('#compose-text','改成 30 分钟');
+        expect(q('[data-room=makePaper]').disabled,'不能生成尚未调整的旧方案');
+        submit('#compose-prompt');
+        await until(()=>q('.plan-meta')?.innerText.includes('30 分钟'));
+        click('[data-room=makePaper]');
+        await until(()=>ready()&&q('.paper-stage [data-room=quick]'));
+        return {ok:!q('#compose-text')&&ExamRoom.R.data.papers.length===before+1&&
+          q('.paper-stage').innerText.includes('How many ways')&&q('[data-room=start]').innerText.includes('30')};
+        """)
+
+    def test_manual_source_selection_and_simulation(self):
+        b = self.browser('papers')
+        check(b, """
+        click('[data-room=newPaper]');
+        await until(()=>q('#compose-text'));
+        click('[data-room=chooseSources]');
+        await until(()=>q('#pick-search'));
+        fill('#pick-search','Week 5');
+        click('.pick-file [data-preview]');
+        expect(!q('[data-pick]:checked'),'预览不应勾选资料');
+        click('[data-pick]');fill('#pick-search','Week 4');
+        click('[data-pick]');fill('#pick-search','');
+        expect(document.querySelectorAll('[data-pick]:checked').length===2,'跨周勾选未保留');
+        click('[data-continue]');
+        fill('#compose-text','按期末难度出题');
+        click('[data-room=generate]');
+        await until(()=>q('[data-room-form=compose]'));
+        expect(document.querySelectorAll('[name=material]:checked').length===2,'已选课件未带入仿真设置');
+        expect(q('[name=focus]').value==='按期末难度出题','补充要求未保留');
+        q('#modal [data-action=close-modal]').click();await until(()=>!modal.open);
+        expect(q('#compose-text').value==='按期末难度出题','取消设置不应清空草稿');
+        click('[data-room=generate]');await until(()=>q('[name=section]'));
+        for(const field of document.querySelectorAll('[name=material]:checked'))field.click();
+        const option=(name,title)=>[...document.querySelectorAll('[name='+name+']')].find(n=>n.closest('label').textContent.includes(title));
+        option('sample','2025 年期末卷').click();option('classroom','Tutorial 03').click();
+        q('[name=section]').value='choice';click('[data-room=moreSets]');
+        await until(()=>q('[name=quantity]').value==='2');
+        submit('[data-room-form=compose]');
+        await until(()=>!modal.open&&ready()&&q('.paper-stage [data-room=quick]'));
+        const all=ExamRoom.R.data.papers.filter(p=>p.category==='simulation');
+        return {ok:all.length===2&&all.every(p=>p.questions.length===8)&&
+          document.querySelectorAll('.paper-preview section').length===8&&!q('.return-to-draft,#compose-text')};
+        """)
+
     def test_table(self):
         b=self.browser('papers')
         check(b,r"""
-        click('[data-room=addPaper]');
-        await until(()=>q('[data-room=category][data-key=past]'));
-        click('[data-room=category][data-key=past]');
+        click('[data-room=newPaper]');
         await until(()=>q('[data-room=manual]'));
         click('[data-room=manual]');
         const base='[data-room-form=transcribe] ';
@@ -223,11 +289,15 @@ class Frontend(unittest.TestCase):
 
     def test_clock(self):
         b = self.browser('papers')
-        b.evaluate('''(() => {
-          const data=ExamRoom.R.data;
-          const key=data.shelf.find(id=>!data.attempts.some(a=>a.paper_id===id));
-          document.querySelector('[data-room=selectPaper][data-id="'+key+'"]').click();
-        })()''')
+        check(b, """
+          const paper=ExamRoom.R.data.papers.find(p=>p.title.includes('Tutorial 03'));
+          click('[data-room=restoreSets]');
+          await until(()=>q('[name=paper]'));
+          click('[name=paper][value="'+paper.id+'"]');
+          submit('[data-room-form=restorePapers]');
+          await until(()=>ready()&&q('[data-room=start]'));
+          return {ok:ExamRoom.R.paperId===paper.id};
+        """)
         b.click('[data-room=start]','!!document.querySelector("[data-room-form=begin]")')
         check(b, """
         fill('[data-room-form=begin] input[name=minutes]','1');submit('[data-room-form=begin]');
@@ -291,17 +361,85 @@ class Frontend(unittest.TestCase):
         return {ok:S.course.id===expected&&location.hash.includes(expected),before,after:S.course.title,hash:location.hash};
         """)
 
+    def test_exam_details_fullscreen(self):
+        b = self.browser('materials')
+        for width,height in ((1280,800),(1160,720),(390,844)):
+            b.run('set','viewport',width,height)
+            b.click('.exam-switch [data-desk=info]','!!document.querySelector("#modal[open] .exam-info")')
+            b.check('modal.offsetWidth===innerWidth && modal.offsetHeight===innerHeight')
+            b.check('!document.activeElement.matches("[role=tab]")')
+            b.click('#exam-tab-notices')
+            b.check('modal.querySelectorAll(".notice-list button[aria-current=true]").length===1')
+            if width>680:
+                b.check('modal.querySelector(".notice-list").getBoundingClientRect().right<=modal.querySelector(".teacher-post:not([hidden])").getBoundingClientRect().left')
+            else:
+                b.click('.notice-list button[aria-current=true]')
+                b.check('!modal.querySelector(".notice-list").offsetWidth')
+                b.click('.teacher-post:not([hidden]) [data-list]')
+                b.check('modal.querySelector(".notice-list").offsetWidth>0')
+                b.click('.notice-list button[aria-current=true]')
+            b.check('modal.querySelector(".teacher-post:not([hidden]) .notice-letter").offsetWidth>0')
+            b.evaluate('window.examCloseCount=0;modal.addEventListener("close",()=>window.examCloseCount++,{once:true});true')
+            for trigger,content in (('[data-exam-sources]','.source-sheet'),('.exam-tools [data-desk=edit]','#exam-form')):
+                b.click(trigger,f'!!modal.querySelector("{content}")')
+                b.check('modal.offsetWidth===innerWidth && modal.offsetHeight===innerHeight')
+                b.check('modal.querySelector(".exam-header button").innerText.trim()==="返回"')
+                b.click('.exam-header button','!!modal.querySelector("#exam-tab-notices[aria-selected=true]")')
+                b.check('modal.querySelector(".teacher-post:not([hidden]) .notice-letter").offsetWidth>0')
+                b.check('!document.activeElement.matches("[role=tab]")')
+            b.check('window.examCloseCount===0 && modal.open')
+            b.check('modal.querySelector("[data-action=close-modal]").innerText.trim()==="关闭"')
+            b.click('#modal [data-action=close-modal]','!modal.open')
+            b.check('S.view==="materials" && document.activeElement.matches(".exam-switch [data-desk=info]")')
+
+    def test_shared_appointments(self):
+        b = self.browser('materials')
+        check(b, """
+        const original=StudyDesktop.current(),id=original.id,n=StudyDesktop.data.data.exams.length;
+        click('.exam-switch [data-desk=info]');await until(()=>q('.exam-info'));
+        click('.exam-tools [data-desk=edit]');await until(()=>q('#exam-form'));
+        fill('#exam-form [name=assessment_type]','项目');
+        click('#exam-form [data-add-slot]');
+        const first='[data-appointment]:first-child ',second='[data-appointment]:last-child ';
+        fill(first+'[name=label]','现场答辩');
+        fill(first+'[name=submission]','远程会议');
+        fill(second+'[name=label]','提交报告');
+        fill(second+'[name=date]',ExamCalendar.moveDate(original.date,1));
+        fill(second+'[name=due_time]','17:00');
+        fill(second+'[name=release_time]','08:30');
+        fill(second+'[name=location]','资料室');
+        submit('#exam-form');
+        await until(()=>q('.exam-steps'));
+        expect(StudyDesktop.current().id===id && StudyDesktop.data.data.exams.length===n,'重复创建任务');
+        expect(q('.exam-schedule').innerText.includes('远程会议'),'固定时段丢失线上入口');
+        click('#exam-tab-notices');click('.exam-steps summary');click('[data-step-key]:last-child');
+        expect(!q('#exam-panel-notices').hidden,'切换安排改变了标签页');
+        const details=q('.exam-schedule').innerText;
+        expect(['资料室','17:00','08:30'].every(v=>details.includes(v))&&!details.includes('远程会议'),'安排互相串用');
+        click('.exam-tools [data-desk=edit]');
+        expect(q('[data-appointment][open] [name=label]').value==='提交报告','编辑未定位到当前安排');
+        click('#exam-form [data-action=close-modal]');
+        expect(q('.exam-steps summary').innerText.includes('提交报告'),'返回丢失定位');
+        click('#modal .modal-head [data-action=close-modal]');
+        await StudyDesktop.go('calendar');await until(ready);
+        const buttons=[...document.querySelectorAll('.sidebar-exam-info')].filter(el=>el.dataset.exam===id);
+        expect(buttons.length===2&&buttons[0].dataset.slot!==buttons[1].dataset.slot,'没有分别列出两次安排');
+        const report=buttons.find(el=>el.getAttribute('aria-label').includes('提交报告'));
+        report.click();await until(()=>q('.exam-steps'));
+        return {ok:q('.exam-steps summary').innerText.includes('提交报告')&&q('#exam-tab-assessment').innerText==='项目要求'};
+        """)
+
     def test_modal_shortcuts(self):
         b = self.browser()
         b.click('[data-book=edit]','!!document.querySelector("#memo-content")')
         self.assertTrue(js(b,"fill('#memo-content','快捷键测试，仍在编辑');return leaveGuard()"))
         b.click('[data-desk=info]','!!document.querySelector("#modal[open] .exam-info")')
-        for form in ('.exam-info','#exam-form','#exam-evidence-form'):
+        for form in ('.exam-info','#exam-form','.source-sheet'):
             if form=='#exam-form':
-                b.click('.exam-detail-bar [data-desk=edit]')
-            elif form=='#exam-evidence-form':
+                b.click('.exam-tools [data-desk=edit]')
+            elif form=='.source-sheet':
                 b.click('#exam-tab-notices')
-                b.click('.exam-detail-bar [data-desk=evidence]')
+                b.click('.exam-tools [data-exam-sources]')
             b.wait(f'!!document.querySelector("#modal[open] {form}")')
             for key in ('Meta+k','Control+k','Meta+s','Meta+e'):
                 b.run('press',key)
@@ -400,6 +538,7 @@ class Frontend(unittest.TestCase):
 
     def test_followup_and_recap(self):
         b = self.browser('papers')
+        b.click('.paper-rounds summary')
         b.click('[data-room=attempt]', 'S.view==="review" && !ExamRoom.R.busy')
         check(b, """
         const ask='[data-room-form=explain] textarea',cause='[data-room-form=cause]';
@@ -491,7 +630,11 @@ class Frontend(unittest.TestCase):
         for mode in ('four','month'):
             with self.subTest(mode=mode):
                 b.click('[data-desk=calendar]', 'S.view==="calendar" && !StudyDesktop.data.pending')
-                js(b, f"""click('[data-desk=calendar-mode][data-mode={mode}]');await frame();return true""")
+                # The current header opens four weeks directly. Exercise the
+                # retained month view through the same calendar controller.
+                js(b, f"""if(StudyDesktop.data.mode!=='{mode}')
+                  ExamCalendar.navigate(StudyDesktop.data,{{dataset:{{desk:'calendar-mode',mode:'{mode}'}}}});
+                  await frame();expect(q('.calendar-canvas').dataset.calendarMode==='{mode}','日历视图');return true""")
                 b.run('mouse','move',640,400)
                 b.run('mouse','wheel',55)
                 b.wait('Math.abs(StudyDesktop.data.calendarWindow.fraction)>0.01')
@@ -570,7 +713,14 @@ class Frontend(unittest.TestCase):
         b.click('.paper-completed [data-room=quick]', 'S.view==="mock" && !ExamRoom.R.busy')
         check(b, """
         expect(S.settings.connected,'需要本机模拟 Agent');
-        click('[data-desk=info]');click('#exam-tab-notices');click('.teacher-post [data-desk=evidence]');
+        expect(!q('#compose-text,[data-room=newPaper],[data-room=generate]'),'闭卷中不应出现组卷入口');
+        click('[data-desk=info]');click('#exam-tab-notices');
+        await until(()=>q('.teacher-post:not([hidden]) .notice-letter'));
+        expect(!q('[data-desk=ai-extract]'),'闭卷中不应出现 AI 提取入口');
+        // The notice reader no longer has an extract button. The retained
+        // evidence form must also stay local if invoked while answering.
+        const exam=StudyDesktop.current();
+        ExamEvidence.collect(exam,ExamCalendar.relatedNotices(exam)[0]);
         await until(()=>q('#exam-evidence-form'));
         expect(!q('#exam-evidence-form [name=ai]'),'作答中仍有 AI 摘录入口');
         let sent=null;

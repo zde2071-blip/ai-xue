@@ -211,7 +211,7 @@
         if(id!==serial||!body.isConnected)return;
         target.version=file.version;
       }catch(e){if(id===serial)body.textContent=e.message;return;}
-      const url=resource+'/preview';
+      const url=resource+'/preview?flow=1';
       if(item.pages)target.page=Number(page)||1;
       const fallback=`<iframe title="对照原课件" src="${url}${item.pages?'#page-'+target.page:''}"></iframe>`;
       const file=S.resources.find(row=>row.id===target.material_id);

@@ -65,7 +65,11 @@ def answer(cfg, messages, max_tokens, json_mode):
                                'Accept':'application/json'}, method='POST')
     # Construct TLS explicitly so SSLKEYLOGFILE cannot enable TLS key logging.
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.load_default_certs()
+    try:
+        import certifi
+        context.load_verify_locations(cafile=certifi.where())
+    except Exception:
+        context.load_default_certs()
     opener = build_opener(ProxyHandler({}), _NoRedirect(), _PublicHTTPS(context=context))
     try:
         with opener.open(request, timeout=60) as response:

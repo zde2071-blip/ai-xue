@@ -63,6 +63,11 @@ class ServerArchitectureTests(unittest.TestCase):
             with patch.multiple(server, VAULT=vault, CONFIG=config):
                 self.assertEqual(server.folder('example'), vault / '课程' / 'example')
                 self.assertFalse(server.active_ai()['connected'])
+                # A fresh or API-only installation has no CLI choice to clear.
+                with patch.object(server, 'write_text') as writer:
+                    server.route_post('/api/ai/disconnect', {})
+                    writer.assert_not_called()
+                server.write_json(config.with_name('agent.json'), {'agent': 'codex'})
                 with patch.object(server, 'write_text') as writer:
                     server.route_post('/api/ai/disconnect', {})
                     self.assertEqual(writer.call_args.args[0], config.with_name('agent.json'))

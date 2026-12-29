@@ -146,7 +146,8 @@ def handbook_date(value):
     from academic_import import datetime, re
     # Slash-only dates can be ambiguous. A year must be printed in the handbook.
     value=re.sub(r'(?<=\d)(st|nd|rd|th)\b','',value,flags=re.I)
-    for pattern in ('%Y-%m-%d','%Y年%m月%d日','%d %B %Y','%d %b %Y','%B %d, %Y','%b %d, %Y','%B %d %Y','%b %d %Y'):
+    value=re.sub(r'(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日',r'\1年\2月\3日',value.strip())
+    for pattern in ('%Y-%m-%d','%Y/%m/%d','%Y.%m.%d','%Y年%m月%d日','%d %B %Y','%d %b %Y','%B %d, %Y','%b %d, %Y','%B %d %Y','%b %d %Y'):
         try:return datetime.strptime(value,pattern).date().isoformat()
         except ValueError:continue
     return ''

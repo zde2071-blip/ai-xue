@@ -8,7 +8,6 @@
   const material=id=>materials().find(x=>x.id===id);
   const getPaper=id=>papers().find(p=>p.id===id);
   const idAttr=id=>`data-id="${esc(id)}"`;
-  const selected=()=>R.category||'past';
   const source=p=>root.PaperDirectory.group(p);
   const showTitle=()=>S.view==='mistakes'?'错题复练':'答卷记录';
   function top(){
@@ -18,30 +17,6 @@
     const actions=p?`<button class="goal-meter" data-room="goal" aria-label="${label} · 练习目标" title="${esc(root.ExamCalendar.targetLabel(p))} · 调整目标">
       ${p.mode==='skip'?label:root.ExamCalendar.meter(p.percent,'练习完成度',label)}${icon('sliders-horizontal')}</button>`:'';
     return {parts:[],actions};
-  }
-  function localPapers(){
-    return materials().filter(m=>m.kind===(selected()==='sample'?'mock':'past')).map(row=>`<div class="paper-source">
-      <button data-room="original" ${idAttr(row.id)} title="${esc(row.filename)}">${icon('file-text')}<span>${esc(row.filename)}</span></button>
-      ${button('sheet','建立答题卡','','text-button',idAttr(row.id))}
-      ${button('scan','识别题目','scan-text','outline-button',idAttr(row.id))}</div>`).join('');
-  }
-  function schoolPapers(){
-    const remote=[...desk.sources('paper'),...desk.data.data.resources.filter(row=>row.kind==='catalog')];
-    if(!remote.length)return '';
-    return `<section class="paper-group"><header><h2>学校真题库</h2><small>ETD · 仅供个人学习</small></header>
-      ${remote.map(row=>`<button class="paper-source etd-paper" data-school-read="${esc(row.id)}">
-        ${icon('library')}<span>${esc(row.title)}</span><small>${esc(row.year)}</small>查看题录${icon('arrow-up-right')}</button>`).join('')}</section>`;
-  }
-  function onlineQuizzes(){
-    const quizzes=desk.sources('quiz');
-    if(!quizzes.length)return '';
-    return `<section class="paper-group"><header><h2>在线练习</h2><small>Learning Mall</small></header>
-      ${quizzes.map(row=>`<button class="paper-source" data-school-read="${esc(row.id)}">
-        ${icon('arrow-up-right')}<span>${esc(row.title)}</span></button>`).join('')}</section>`;
-  }
-  function paperFiles(){
-    const sample=selected()==='sample';
-    modalContent(sample?'样卷原件':'历年真题',`<div class="paper-files">${localPapers()}${sample?onlineQuizzes():schoolPapers()}</div>`);
   }
   function historyRow(a){
     return `<button class="paper-history-row" data-room="attempt" ${idAttr(a.id)}>
@@ -93,7 +68,7 @@
     const p=getPaper(btn.dataset.id);
     const duration=exam().duration||'';
     const parsed=duration.match(/(\d+(?:\.\d+)?)\s*(小时|h(?:our|r)?s?|分钟|min(?:ute)?s?)/ig);
-    const minutes=parsed?.reduce((n,str)=>n+parseFloat(str)*(/小时|h/i.test(str)?60:1),0)||Number(duration)||120;
+    const minutes=p.suggested_minutes||parsed?.reduce((n,str)=>n+parseFloat(str)*(/小时|h/i.test(str)?60:1),0)||Number(duration)||120;
     modalContent('限时作答',form('begin',
       `<input type="hidden" name="paper" value="${esc(p.id)}">
         <label class="field"><span>限时（分钟）</span><input type="number" name="minutes" min="1" max="600" required value="${Math.max(1,Math.min(600,Math.round(minutes)))}"></label>
@@ -104,86 +79,80 @@
     await send('start',{paper_id:p.id,paper_version:p.version,minutes:Number(data.get('minutes'))});
     modal.close();navigate('mock',draftFor(p.id).id);
   }
-  function builder(extracting){
+  function builder(){
     const progress=exam().progress;
-    const samples=papers().filter(p=>['past','sample'].includes(source(p))&&!p.sheet&&!draftFor(p.id));
-    const activeFiles=new Set(R.data.drafts.map(d=>d.paper?.material_id).filter(Boolean));
-    const originals=materials().filter(m=>!activeFiles.has(m.id));
+    const {text,selected}=root.PaperComposer.inputs();
+    const refs=root.CoursePicker.sources();
     const classroom=papers().filter(p=>source(p)==='classroom'&&!p.sheet&&!draftFor(p.id));
-    const chosen=progress.lessons.filter(l=>!l.remote&&(extracting?l.source:l.note||l.source));
-    const selectable=chosen.map(l=>{
-      const entry=l.source?S.resources.find(r=>r.id===l.source&&r.available!==false):null;
-      const id=extracting?entry?.id:l.note||entry?.id;
-      if(!id)return '';
-      return `<label><input type="checkbox" value="${esc(id)}" name="material" ${extracting||!l.note?'data-original':''}><span>${esc(l.title)}</span><small>${extracting||!l.note?'课件':'笔记'}</small></label>`;
+    const renderRefs=(kinds)=>refs.filter(r=>kinds.includes(r.kind)).map(r=>{
+      const fields={lesson:'material',note:'material',sample:'sample',file:'sample-file',review:'review'};
+      const label={lesson:'课件',note:'笔记',sample:'试卷',file:'原卷',review:'错题与存疑题'}[r.kind];
+      const path=[...r.directory.slice(1),r.name].join(' / ');
+      const checked=selected.has(root.CoursePicker.key(r));
+      return `<label><input type="checkbox" value="${esc(r.id)}" name="${fields[r.kind]}" ${checked?'checked':''}>
+        <span>${esc(path)}</span><small>${label}</small></label>`;
     }).join('');
+    const references=renderRefs(['sample','file']);
     const labels={choice:'选择题',essay:'作文',written:'书面作答',blank:'填空题',code:'编程题',any:'其他题目'};
     const target=Object.entries(progress.practice.targets);
     const scope=[exam().scope,exam().question_types,exam().instructions].filter(Boolean).join(' · ');
     const setRow=(name,id,title,meta)=>`<label><input type="checkbox" name="${name}" value="${esc(id)}"><span>${esc(title)}</span><small>${meta}</small></label>`;
     const choices=(name,items)=>items.map(p=>setRow(name,p.id,root.PaperDirectory.title(p),p.questions.length+' 题')).join('');
-    const references=choices('sample',samples)+originals.map(m=>setRow('sample-file',m.id,m.filename,'原卷')).join('');
     const group=(key,name,list,open=false)=>list?`<details class="basis-group" data-options="${key}" ${open?'open':''}>
       <summary>${icon('chevron-right')}${name}<small></small></summary><div class="choose-questions">${list}</div></details>`:'';
     const scopePicker=target.length?`<label class="field"><span>练习范围</span><select name="section"><option value="">整卷 · ${progress.practice.total} 题</option>
       ${target.map(([k,v])=>`<option value="${k}">${labels[k]} · ${v} 题</option>`).join('')}</select></label>`:
       '<label class="field"><span>每套题量</span><input name="count" type="number" min="1" max="150" value="10" required></label>';
-    modalContent(extracting?'课堂习题组卷':'AI 生成新卷',form('compose',
-      `<input type="hidden" name="action" value="${extracting?'classroom':'simulate'}">
-       ${scope?`<p class="compose-scope">${esc(scope)}</p>`:''}
-       ${extracting?`${group('material','选择课件',selectable,true)}
-       ${!selectable?'<p class="paper-note">请先在「学习」中添加含有原题的课件。</p>':''}
-       <label class="field"><span>组卷方式</span><select name="split"><option value="one">合成一套</option><option value="each">每份课件各一套</option></select></label>`:
-       `${group('reference','参考试卷',references,true)}
-        ${group('material','课程资料',selectable,!references)}
+    modalContent('AI 仿真卷',form('compose',
+      `${scope?`<p class="compose-scope">${esc(scope)}</p>`:''}
+       ${group('reference','参考试卷',references,true)}
+       ${group('material','课程资料',renderRefs(['lesson','note']),!references)}
+       ${group('review','按错题考点出新题',renderRefs(['review']))}
         ${group('classroom','混入课堂原题',choices('classroom',classroom))}
         <div class="compose-setup">${scopePicker}
         <div class="paper-quantity">套数<span>${button('lessSets','','minus','icon-button','aria-label="减少一套"')}<input type="number" name="quantity" value="1" min="1" max="10" required aria-label="生成套数">${button('moreSets','','plus','icon-button','aria-label="增加一套"')}</span></div></div>
-        <details class="basis-group"><summary>${icon('chevron-right')}补充要求</summary>
-          <textarea name="focus" aria-label="补充要求" maxlength="1500" rows="2" placeholder="选填，如保留英文题干、侧重某章节"></textarea></details>`}
-       <p class="paper-note compose-notice"></p>`,extracting?'组卷':'生成练习'));
+        <details class="basis-group" ${text?'open':''}><summary>${icon('chevron-right')}补充要求</summary>
+          <textarea name="focus" aria-label="补充要求" maxlength="1500" rows="2" placeholder="选填，如保留英文题干、侧重某章节">${esc(text)}</textarea></details>
+       <p class="paper-note compose-notice"></p>`,'生成练习'));
     const formNode=$('[data-room-form=compose]',modal);
+    if(selected.size)for(const group of formNode.querySelectorAll('details[data-options]')){
+      group.open=!!group.querySelector('input:checked');
+    }
     function update(){
       const checked=sel=>formNode.querySelectorAll(sel+':checked').length;
       for(const section of formNode.querySelectorAll('details[data-options]')){
         const n=section.querySelectorAll('input:checked').length;
         $('summary small',section).textContent=n?'已选 '+n:'';
       }
-      const use=checked('[name=sample]')||checked('[name=sample-file]');
-      const count=extracting?(formNode.elements.split.value==='each'?checked('[name=material]'):1):Number(formNode.elements.quantity.value)||1;
-      const submit=$('button[type=submit]',formNode);
-      submit.disabled=extracting&&!checked('[name=material]');
-      submit.textContent=extracting?(count>1?`组 ${count} 套`:'组卷'):`生成 ${count} 套${use?'仿真卷':'练习'}`;
-      if(!extracting){
-        $('[data-room=lessSets]',formNode).disabled=count<=1;
-        $('[data-room=moreSets]',formNode).disabled=count>=10;
-      }
-      const file=checked('[name=sample-file]')||formNode.querySelector('[name=material][data-original]:checked');
-      $('.compose-notice',formNode).textContent=file?(extracting?'将发送所选课件原件，仅提取原题。':'将发送所选原件全文，请确认有权使用。'):'';
+      const use=checked('[name=sample]')||checked('[name=sample-file]')||checked('[name=review]');
+      const count=Number(formNode.elements.quantity.value)||1;
+      $('button[type=submit]',formNode).textContent=`生成 ${count} 套${use?'仿真卷':'练习'}`;
+      $('[data-room=lessSets]',formNode).disabled=count<=1;
+      $('[data-room=moreSets]',formNode).disabled=count>=10;
+      const content=checked('[name=sample-file]')||checked('[name=material]');
+      $('.compose-notice',formNode).textContent=content?'生成时将考试要求和所选资料全文发送给 AI。':'生成时将考试要求和所选题目发送给 AI。';
     }
     formNode.addEventListener('input',update);update();
     root.DesktopSettings.requireAI(formNode);
   }
   async function compose(form,data){
     const button=$('button[type=submit]',form),title=button.textContent;
-    const params={exam_etag:desk.data.data.etag,material_ids:data.getAll('material'),sample_ids:data.getAll('sample'),sample_files:data.getAll('sample-file'),classroom_ids:data.getAll('classroom'),
+    const params={exam_etag:desk.data.data.etag,material_ids:data.getAll('material'),sample_ids:data.getAll('sample'),sample_files:data.getAll('sample-file'),review_ids:data.getAll('review'),classroom_ids:data.getAll('classroom'),
       count:Number(data.get('count')),mode:data.has('classroom')?'mix':'fresh',section:data.get('section')||'',focus:data.get('focus')||''};
-    const extracting=data.get('action')==='classroom';
-    if(extracting&&!params.material_ids.length)throw new Error('请选择含有习题的课件。');
-    const jobs=extracting?(data.get('split')==='each'?params.material_ids.map(id=>[id]):[params.material_ids]):
-      Array.from({length:Math.min(10,Number(data.get('quantity'))||1)},()=>params.material_ids);
+    const quantity=Math.min(10,Number(data.get('quantity'))||1);
     const ids=[];modal.dataset.working='1';
     const fields=$('.room-form-fields',form);
     fields.inert=true;
     const closeButtons=$$('button[data-action="close-modal"]',modal);
     closeButtons.forEach(b=>b.disabled=true);
     try{
-      for(const [i,materials] of jobs.entries()){
-        button.textContent=`正在组卷 ${i+1} / ${jobs.length}…`;
-        const result=await send(data.get('action'),{...params,material_ids:materials,add_to_shelf:true,
-          numbered:!extracting,batch_index:i+1,batch_size:jobs.length,previous_ids:ids});
+      for(let i=1;i<=quantity;i++){
+        button.textContent=`正在组卷 ${i} / ${quantity}…`;
+        const result=await send('simulate',{...params,add_to_shelf:true,
+          numbered:true,batch_index:i,batch_size:quantity,previous_ids:ids});
         ids.push(result.created);
       }
+      root.PaperComposer.clear();
       modal.close();navigate('papers',ids[0]);
     }catch(e){
       if(!ids.length)throw e;
@@ -205,7 +174,11 @@
     if(files.some(f=>!f.size||!accept.split(',').some(ext=>f.name.toLowerCase().endsWith(ext))))throw new Error('请选择 PDF、图片、PPTX、DOCX、Markdown 或 TXT 原卷。');
     await run(async()=>{
       const attachments=await Promise.all(files.map(async f=>({filename:f.name,file:await readUpload(f)})));
-      await send('upload',{attachments,category:selected()});root.PaperDirectory.close();paperFiles();
+      const before=new Set(materials().map(m=>m.id));
+      const result=await send('upload',{attachments,category:'sample'});
+      const first=result.materials.find(m=>!before.has(m.id));
+      if(first)navigate('papers','file-'+first.id);
+      else toast('这份原卷已在目录中。');
     });
   }
   function choose(){
@@ -216,8 +189,8 @@
   function scan(btn){
     const row=material(btn.dataset.id);
     modalContent('识别原卷题目',form('extract',`<input type="hidden" name="id" value="${row.id}">
-        <p class="paper-name">${esc(row.filename)}</p>
-        <p class="modal-description">将原卷发给本机 AI 识别题目，请确认有权使用；无标准答案的题目交卷后自评。</p>`,'确认识别'));
+        <p class="paper-name">${esc(row.title||row.filename)}</p>
+        <p class="modal-description">将这份原卷发给已连接的 AI 识别题目，请确认有权使用。没有标准答案的题目可在交卷后自评。</p>`,'确认识别'));
     root.DesktopSettings.requireAI($('[data-room-form=extract]',modal));
   }
   async function extract(form,data){
@@ -237,7 +210,7 @@
     const prefill=targets.length&&targets.reduce((n,[,count])=>n+count,0)<=150;
     modalContent('建立原卷答题卡',form('createSheet',`<input type="hidden" name="id" value="${m.id}">
       <p class="modal-description">对照原卷分题作答，原卷不上传 AI。</p>
-      <label class="field"><span>试卷名称</span><input name="title" value="${esc(m.filename.replace(/\.\w+$/,''))}" maxlength="160" required></label>
+      <label class="field"><span>试卷名称</span><input name="title" value="${esc((m.title||m.filename).replace(/\.\w+$/,''))}" maxlength="160" required></label>
       <div class="sheet-head"><strong>按原卷顺序设置</strong><span id="sheet-total" aria-live="polite"></span></div>
       ${prefill?'<p class="paper-note">已按本场题量预填，请核对顺序与选项数。</p>':''}
       <div id="sheet-parts"></div>
@@ -284,7 +257,7 @@
   }
   function manual(){
     modalContent('手动录题',form('transcribe',
-      `<label class="field"><span>题目来源</span><select name="category"><option value="past">历年真题</option><option value="sample" ${selected()==='sample'?'selected':''}>老师样卷</option><option value="classroom" ${selected()==='classroom'?'selected':''}>课堂习题</option></select></label>
+      `<label class="field"><span>题目来源</span><select name="category"><option value="past">历年真题</option><option value="classroom">课堂原题</option></select></label>
       <label class="field"><span>试卷名称</span><input name="title" placeholder="如 2025 Final" maxlength="160" required></label>
       <label class="paper-ack" hidden><input type="checkbox" name="update">更新原同名卷，已交答卷和草稿保留原版</label>
       <div id="transcript"></div>${button('plusQuestion','添加题目','plus','text-button')}`,'保存试卷'));
@@ -351,13 +324,13 @@
     e.preventDefault();host.classList.toggle('is-dragging',type==='dragover');
     if(type==='drop')upload([...e.dataTransfer.files]).catch(problem);
   });
-  register('library',{top,markup},{
+  register('library',{top,markup,mount:()=>root.PaperComposer?.mount()},{
     start,begin,manual,scan,sheet,plusQuestion,transcribe,createSheet,extract,upload:choose,
     addPart:()=>part(),removePart:btn=>{btn.closest('.sheet-part').remove();updateSheet();},
-    goal,setGoal,generate:()=>builder(false),classroom:()=>builder(true),compose,
+    goal,setGoal,generate:builder,compose,
     memo:btn=>desk.go('memo',exam().id,[btn.dataset.id]),
-    paperFiles,lessSets:()=>quantity(-1),moreSets:()=>quantity(1),
-    original:btn=>modalContent(material(btn.dataset.id)?.filename||'原卷',`<div class="paper-original">${original(btn.dataset.id)}</div>`),
+    lessSets:()=>quantity(-1),moreSets:()=>quantity(1),
+    original:btn=>modalContent(material(btn.dataset.id)?.title||material(btn.dataset.id)?.filename||'原卷',`<div class="paper-original">${original(btn.dataset.id)}</div>`),
     removeQuestion:btn=>{btn.closest('fieldset').remove();renumber();},
     resume:btn=>desk.go('mock',desk.data.examId,[btn.dataset.id]),
     attempt:btn=>root.ExamRoom.openReview(btn.dataset.id),

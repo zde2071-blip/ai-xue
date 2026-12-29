@@ -30,9 +30,12 @@
       const d=dateAt(first);d.setUTCDate(i+1-start);return d.toISOString().slice(0,10);
     });
   }
-  const fields={course:'课程代码',title:'考试名称',module_title:'课程名称',date:'考试日期',date_end:'考试期结束',start:'开考',
-    admission:'入场',duration:'时长',end:'结束',location:'考场',seat:'座位',area:'区域',entrance:'入口',weight:'课程占比',
-    question_types:'题型与题量',instructions:'老师建议',scoring:'分值与评分标准',practice_target:'练习目标（可选）',scope:'考试范围',requirements:'考试要求',timing:'时间说明'};
+  const moment=e=>e.time_type==='deadline'?e.due_time:e.start;
+  const timeLabel=e=>e.time_type==='deadline'?[e.due_time,'截止'].filter(Boolean).join(' '):e.start;
+  const fields={assessment_type:'考核类型',label:'安排名称',component:'考核项目',component_weight:'项目总占比',component_rule:'项目计分规则',
+    online_url:'线上入口',release_time:'发布时刻',release_note:'发布说明',attempt:'考核轮次',time_type:'时间类型',due_time:'截止时刻',release_date:'发布日期',submission:'提交方式',period_days:'完成天数',course:'课程代码',title:'考试名称',module_title:'课程名称',date:'考试日期',date_end:'考试期结束',start:'开考',
+    admission:'入场',duration:'时长',end:'结束',location:'考场',seat:'座位',weight:'课程占比',
+    question_types:'题型与题量',instructions:'老师建议',scoring:'分值与评分标准',practice_target:'练习目标（可选）',scope:'考试范围',requirements:'考试规则',timing:'时间说明'};
   function counts(exam,today=day()){
     if(!exam.date)return ['待定',null];
     if((exam.date_end||exam.date)<today)return ['已结束',null];
@@ -47,7 +50,7 @@
   }
   function onDate(rows,date){
     return rows.filter(e=>e.date && e.date<=date && (e.date_end||e.date)>=date)
-      .sort((a,b)=>(a.start||'99').localeCompare(b.start||'99'));
+      .sort((a,b)=>(moment(a)||'99').localeCompare(moment(b)||'99'));
   }
   const modes={four:'四周',day:'日',week:'周',month:'月',year:'年'};
   const weekNames=['一','二','三','四','五','六','日'];
@@ -75,58 +78,86 @@
     return start.slice(0,4)+' 年 '+label(start)+' – '+
       (start.slice(0,4)===end.slice(0,4)?'':end.slice(0,4)+' 年 ')+label(end);
   };
-  function calendarHeader(D,today){
-    const mode=D.mode||'four',anchor=D.anchor||today;
-    const actions=!D.data.exams.length
-      ?`<div class="desk-actions first-exam">
-          <button class="quiet-action" data-desk="check">${icon('refresh-cw')}从学校同步</button>
-          <button class="primary" data-desk="add">${icon('plus')}添加考试</button>
-        </div>`
-      :`<div class="desk-actions">
-          <button class="quiet-action" data-desk="check" ${D.data.exams.some(e=>e.reminders?.length)?'data-alert="true"':''}>${icon('refresh-cw')}检查更新</button>
-          <button class="quiet-action" data-desk="add" aria-label="添加考试">${icon('plus')}添加</button>
-        </div>`;
+  // Keep all records available for school sync, editing and direct links.
+  const visibleExams=D=>(D.data.show_resits?D.data.exams:D.data.exams.filter(e=>!root.ExamPreparation.isResit(e))).flatMap(calendarEntries);
+  async function toggleResits(D,button){
+    if(D.savingResits)return;
+    D.savingResits=true;
+    button.setAttribute('aria-busy','true');
+    try{
+      const saved=await api('/api/exams/calendar-filter',{show_resits:!D.data.show_resits});
+      D.data.show_resits=saved.show_resits;
+      if(S.view!=='calendar')return;
+      const expanded=$('.past-exams')?.open;
+      const positions=['.calendar-split','.exam-sidebar-body','.time-scroll','.calendar-year-grid']
+        .map(selector=>[selector,$(selector)?.scrollTop]);
+      render();
+      if(expanded&&$('.past-exams'))$('.past-exams').open=true;
+      for(const [selector,top] of positions)if(top&&$(selector))$(selector).scrollTop=top;
+      $('[data-desk=resits]')?.focus({preventScroll:true});
+    }finally{
+      D.savingResits=false;
+      button.removeAttribute('aria-busy');
+    }
+  }
+  function calendarHeader(D,today,rows){
+    const mode=D.mode||'four',anchor=D.anchor||today,checking=!!root.StudySchool?.syncing?.();
+    const caption=titleFor(anchor,mode);
+    const compact=mode==='four'&&root.matchMedia?.('(max-width: 680px)').matches;
+    const monthCode=d=>d.slice(0,7).replace('-','.');
+    const start=firstDay(anchor);
+    const short=[...new Set([monthCode(start),monthCode(moveDate(start,27))])].join(' – ');
+    const empty=!D.data.exams.length;
+    const sync=empty
+      ?`<button class="quiet-action" data-desk="check" ${checking?'aria-busy="true"':''}>${icon('refresh-cw')}从学校同步</button>`
+      :`<button type="button" class="resit-filter" data-desk="resits" role="switch" aria-checked="${!!D.data.show_resits}">显示补考<i aria-hidden="true"></i></button>
+        <button class="icon-button" data-desk="check" aria-label="检查更新" title="${checking?'正在检查更新，点击查看进度':'检查更新'}" ${checking?'aria-busy="true"':''} ${rows.some(e=>e.reminders?.length)?'data-alert="true"':''}>${icon('refresh-cw')}</button>`;
     return `<header class="desk-bar calendar-bar">
       <div class="calendar-heading">
-        <h2 aria-live="polite">${titleFor(anchor,mode)}</h2>
+        <h2 aria-live="polite"${compact?` aria-label="${caption}"`:''}>${compact?short:caption}</h2>
         <button class="quiet-action today-jump" data-desk="today">今天</button>
       </div>
-      ${actions}
+      <div class="desk-actions${empty?' first-exam':''}">
+        ${sync}
+        <button class="icon-button" data-desk="add" aria-label="添加考试" title="添加考试">${icon('plus')}</button>
+      </div>
     </header>`;
   }
   function sidebarEntry(exam,today){
     const [count,days]=counts(exam,today);
-    const detail=[exam.date_end?`${label(exam.date)} – ${label(exam.date_end)}`:shortDay(exam.date),exam.start].filter(Boolean).join('  ');
+    const detail=[exam.date_end?`${label(exam.date)} – ${label(exam.date_end)}`:shortDay(exam.date),timeLabel(exam)].filter(Boolean).join('  ');
     const progressHint=exam.progress?.practice?.mode==='skip'?'已设置无需练习，只统计本次已复习的笔记':'课程复习和练习复盘各占一半';
     return `<div class="sidebar-exam-item">
-      <button class="sidebar-exam-open" title="${esc(pathLabel(exam))} · ${progressHint}" data-desk="open" data-exam="${esc(exam.id)}">
+      <button class="sidebar-exam-open" title="${esc(entryName(exam))} · ${progressHint}" data-desk="open" data-exam="${esc(exam.id)}"${slotAttr(exam)}>
         <span class="sidebar-exam-top">
-          <strong class="sidebar-exam-title">${esc(pathLabel(exam))}</strong>
+          <strong class="sidebar-exam-title">${esc(entryName(exam))}</strong>
         </span>
         <span class="sidebar-exam-meta">
           <time>${esc(detail)}</time>
-          ${days?badge(days):count?`<span class="days-left">${count}</span>`:''}
+          ${days?badge(days):exam.date&&count?`<span class="days-left">${count}</span>`:''}
         </span>
         ${exam.reminders?.length?`<span class="check-label">${icon('bell')}待核对更新</span>`:''}
         ${meter(exam.progress?.percent??0,'复习完成度')}
       </button>
-      <button type="button" class="icon-button sidebar-exam-info" data-desk="info" data-exam="${esc(exam.id)}" aria-label="${esc(pathLabel(exam))} 考试详情与调整" title="考试详情与调整">${icon('info')}</button>
+      <button type="button" class="icon-button sidebar-exam-info" data-desk="info" data-exam="${esc(exam.id)}"${slotAttr(exam)} aria-label="${esc(entryName(exam))} 考试详情与调整" title="考试详情与调整">${icon('info')}</button>
     </div>`;
   }
-  function sidebar(D,today){
-    const {groups,past}=root.ExamPreparation.agendaGroups(D.data.exams,today);
+  function sidebar(D,today,rows){
+    const {groups,past}=root.ExamPreparation.agendaGroups(rows,today);
     const upcoming=Array.from(groups.values()).flat();
     const undated=upcoming.filter(e=>!e.date).length;
+    const tasks=new Set(upcoming.map(e=>e.id)).size;
+    const count=upcoming.length===tasks?tasks+' 场':tasks+' 项 · '+upcoming.length+' 次安排';
     const list=!D.data.exams.length
       ?`<div class="sidebar-empty"><p>还没有考试安排</p><p class="sidebar-empty-hint">可从学校同步课表与考试，或点击右上角手动添加。</p></div>`
       :`${upcoming.length
           ?`<div class="sidebar-exam-list">${upcoming.map(e=>sidebarEntry(e,today)).join('')}</div>`
-          :'<p class="sidebar-empty-hint">近期没有待考科目</p>'}
+          :`<p class="sidebar-empty-hint">${rows.length?'近期没有待考科目':'当前筛选下没有考试'}</p>`}
         ${past.length?`<details class="past-exams"><summary>${icon('chevron-right')}已结束<span>${past.length}</span></summary><div class="sidebar-exam-list">${past.map(e=>sidebarEntry(e,today)).join('')}</div></details>`:''}`;
     return `<aside class="exam-sidebar" aria-label="考试列表" data-agenda>
       <div class="exam-sidebar-head">
         <h3>考试列表</h3>
-        ${upcoming.length?`<span class="sidebar-count">${upcoming.length} 场${undated?` · ${undated} 待定`:''}</span>`:''}
+        ${upcoming.length?`<span class="sidebar-count">${count}${undated?` · ${undated} 待定`:''}</span>`:''}
         <button type="button" class="icon-button sidebar-help" data-desk="formula" aria-label="复习完成度说明" title="复习完成度说明">${icon('circle-help')}</button>
       </div>
       <div class="exam-sidebar-body">${list}</div>
@@ -134,32 +165,33 @@
   }
   function calendar(D,today){
     const mode=D.mode||'four',anchor=D.anchor||today;
-    const body=['month','four'].includes(mode)?monthGrid(D,today):mode==='year'?yearGrid(D,anchor,today):timeline(D,mode,anchor,today);
+    const exams=visibleExams(D);
+    const body=['month','four'].includes(mode)?monthGrid(D,today,exams):mode==='year'?yearGrid(anchor,today,exams):timeline(mode,anchor,today,exams);
     return `<section class="calendar-canvas" aria-label="考试日历" data-calendar-mode="${mode}">
-      ${calendarHeader(D,today)}
+      ${calendarHeader(D,today,exams)}
       ${D.data.warning?`<p class="notice">${esc(D.data.warning)}</p>`:''}
       <div class="calendar-split">
         <div class="calendar-pane">${body}</div>
-        ${sidebar(D,today)}
+        ${sidebar(D,today,exams)}
       </div>
     </section>`;
   }
-  const examAttrs=e=>`data-desk="open" data-exam="${esc(e.id)}"
-    aria-label="${esc([pathLabel(e),e.date,e.start].filter(Boolean).join(' '))}" title="${esc([pathLabel(e),e.start,e.location].filter(Boolean).join(' · '))}"`;
-  function monthGrid(D,today){
+  const examAttrs=e=>`data-desk="open" data-exam="${esc(e.id)}"${slotAttr(e)}
+    aria-label="${esc([entryName(e),e.date,timeLabel(e)].filter(Boolean).join(' '))}" title="${esc([entryName(e),timeLabel(e),e.submission||e.location].filter(Boolean).join(' · '))}"`;
+  function monthGrid(D,today,exams){
     const saved=D.calendarWindow;
     const restore=saved?.mode===D.mode&&saved.anchor===D.anchor;
     const first=restore?saved.start:D.mode==='four'?firstDay(D.anchor||today):firstDay(D.month+'-01');
     const rows=restore?saved.rows:D.mode==='four'?4:monthDays(D.month).length/7;
     return `<div class="calendar-weekdays">${weekNames.map(x=>`<span>周${x}</span>`).join('')}</div>
       <div class="exam-month-grid" tabindex="0" aria-label="上下滚动浏览考试日期" data-start="${first}" data-rows="${rows}" style="--rows:${rows}">
-        <div class="calendar-track">${Array.from({length:rows},(_,i)=>weekMarkup(D,today,moveDate(first,7*i),first)).join('')}</div>
+        <div class="calendar-track">${Array.from({length:rows},(_,i)=>weekMarkup(D,today,moveDate(first,7*i),first,exams)).join('')}</div>
         <div class="period-empty">这段时间没有考试</div></div>`;
   }
-  function weekMarkup(D,today,monday,first){
+  function weekMarkup(D,today,monday,first,rows=visibleExams(D)){
     return `<div class="calendar-week" data-monday="${monday}">${Array.from({length:7},(_,i)=>{
         const date=moveDate(monday,i);
-        const scheduled=onDate(D.data.exams,date),now=date===today;
+        const scheduled=onDate(rows,date),now=date===today;
         // An exam period gets one progress bar, including when it began before this view.
         const exams=scheduled.filter(e=>e.date===date||(date===first&&e.date<date));
         const daysLeft=distance(date,today);
@@ -172,13 +204,13 @@
             ${countdown}</button>
           ${exams.length>2?`<button class="day-more" ${dayButton} aria-label="查看 ${date} 全部考试">+${exams.length-2}</button>`:''}
           <div class="day-exams">${exams.slice(0,2).map(e=>`<button ${examAttrs(e)} class="day-exam">
-            <strong>${esc(pathLabel(e))}${e.date_end?' · 至 '+esc(label(e.date_end)):''}</strong>
+            <strong>${esc(cellName(e))}${e.date_end?' · 至 '+esc(label(e.date_end)):''}</strong>
             ${meter(e.progress?.percent??0,'复习完成度')}</button>`).join('')}
           </div>
         </div>`;
       }).join('')}</div>`;
   }
-  function yearGrid(D,anchor,today){
+  function yearGrid(anchor,today,rows){
     const year=anchor.slice(0,4);
     return `<div class="calendar-year-grid">${Array.from({length:12},(_,i)=>{
       const ym=year+'-'+String(i+1).padStart(2,'0');
@@ -186,7 +218,7 @@
       return `<section class="year-month"><button class="year-title" data-desk="calendar-mode" data-mode="month" data-date="${ym}-01">${i+1} 月</button>
         <div class="year-days">${weekNames.map(n=>`<span>${n}</span>`).join('')}
         ${dates.map((date,index)=>{
-          const exams=onDate(D.data.exams,date);
+          const exams=onDate(rows,date);
           const attrs=exams.length===1?examAttrs(exams[0]):`data-desk="${exams.length?'day':'calendar-mode'}" data-mode="day" data-date="${date}" aria-label="${date}${exams.length?' 查看考试':''}"`;
           return `<div class="year-cell" ${index?'':`style="grid-column:${(dateAt(date).getUTCDay()+6)%7+1}"`}>
             <button class="year-day" ${date===today?'aria-current="date"':''} ${attrs}><span>${Number(date.slice(8))}</span></button>
@@ -197,7 +229,8 @@
   }
   const minutes=time=>Number(time.slice(0,2))*60+Number(time.slice(3,5));
   function examEnd(e){
-    const start=minutes(e.start),end=e.end&&minutes(e.end);
+    const start=minutes(moment(e)),end=e.end&&minutes(e.end);
+    if(e.time_type==='deadline')return start;
     if(end>start)return end;
     const duration=String(e.duration||'').trim();
     const h=/^(\d+(?:\.\d+)?)\s*(?:小时|h(?:ours?|rs?)?)/i.exec(duration);
@@ -211,7 +244,7 @@
   function timeSlots(exams){
     const groups=[];
     for(const exam of exams){
-      const start=minutes(exam.start),end=Math.max(start+45,examEnd(exam));
+      const start=minutes(moment(exam)),end=Math.max(start+45,examEnd(exam));
       let group=groups.at(-1);
       if(!group||start>=group.until){
         group={until:end,lanes:[],items:[]};groups.push(group);
@@ -224,24 +257,24 @@
     }
     return groups.flatMap(g=>g.items.map(item=>({...item,width:g.lanes.length})));
   }
-  function timeline(D,mode,anchor,today){
+  function timeline(mode,anchor,today,exams){
     const week=mode==='week',first=week?firstDay(anchor):anchor;
     const dates=Array.from({length:week?7:1},(_,i)=>moveDate(first,i));
-    const rows=dates.map(d=>onDate(D.data.exams,d));
-    const floating=rows.map(list=>list.filter(e=>!e.start||e.date_end));
-    const timed=rows.map(list=>timeSlots(list.filter(e=>e.start&&!e.date_end)));
+    const rows=dates.map(d=>onDate(exams,d));
+    const floating=rows.map(list=>list.filter(e=>!moment(e)||e.date_end));
+    const timed=rows.map(list=>timeSlots(list.filter(e=>moment(e)&&!e.date_end)));
     const hours=Array.from({length:24},(_,i)=>i);
     const dayColumn=(date,i)=>`<div class="time-lane" data-date="${date}">
       ${timed[i].map(({exam:e,lane,start,end,width})=>`<button class="timeline-event" ${examAttrs(e)}
         style="--start:${start};--end:${Math.min(1440,end)};--lanes:${width};--lane:${lane}">
-        <strong>${esc(week?e.course:pathLabel(e))}</strong>
-        <time>${esc(e.start)}${!week&&e.duration?' · '+esc(e.duration):''}</time>
+        <strong>${esc(week?e.slotLabel||e.course:entryName(e))}</strong>
+        <time>${esc(timeLabel(e))}${!week&&e.duration?' · '+esc(e.duration):''}</time>
         ${!week&&e.location?`<span>${esc(e.location)}</span>`:''}</button>`).join('')}
       ${date===today?'<div class="now-line" aria-label="当前时间"></div>':''}</div>`;
     return `<div class="time-board ${week?'is-week':'is-day'}" style="--days:${dates.length}">
       <div class="time-row time-head"><span></span>${dates.map((date,i)=>`<button data-desk="calendar-mode" data-mode="day" data-date="${date}"
         ${date===today?'aria-current="date"':''}>${weekdays[dateAt(date).getUTCDay()]} <b>${Number(date.slice(8))}</b>${week?dateBadge(rows[i],date,today):''}</button>`).join('')}</div>
-      ${floating.some(list=>list.length)?`<div class="time-row time-floating"><small>待定 / 考试期</small>${floating.map(list=>`<div>${list.map(e=>`<button class="day-exam" ${examAttrs(e)}>${esc(week?e.course:pathLabel(e))}</button>`).join('')}</div>`).join('')}</div>`:''}
+      ${floating.some(list=>list.length)?`<div class="time-row time-floating"><small>待定 / 考试期</small>${floating.map(list=>`<div>${list.map(e=>`<button class="day-exam" ${examAttrs(e)}>${esc(week?e.slotLabel||e.course:entryName(e))}</button>`).join('')}</div>`).join('')}</div>`:''}
       <div class="time-scroll"><div class="time-row timeline">
         <div class="time-axis">${hours.map(h=>`<span data-hour="${h}" style="--h:${h}">${String(h).padStart(2,'0')}:00</span>`).join('')}
           ${dates.includes(today)?'<time class="clock-now"></time>':''}</div>
@@ -294,11 +327,11 @@
   }
   function entry(exam, today){
     const [count,days]=counts(exam,today);
-    const detail=[exam.date_end?`${label(exam.date)} – ${label(exam.date_end)}`:shortDay(exam.date),exam.start].filter(Boolean).join('  ');
+    const detail=[exam.date_end?`${label(exam.date)} – ${label(exam.date_end)}`:shortDay(exam.date),timeLabel(exam)].filter(Boolean).join('  ');
     const progressHint=exam.progress?.practice?.mode==='skip'?'已设置无需练习，只统计本次已复习的笔记':'课程复习和练习复盘各占一半';
-    return `<button class="countdown-entry" title="${esc(pathLabel(exam))} · ${progressHint}" data-desk="open" data-exam="${esc(exam.id)}">
+    return `<button class="countdown-entry" title="${esc(entryName(exam))} · ${progressHint}" data-desk="open" data-exam="${esc(exam.id)}"${slotAttr(exam)}>
       <span class="subject-marker" aria-hidden="true"></span>
-      <span class="countdown-main"><strong>${esc(pathLabel(exam))}</strong><time>${esc(detail)}</time>
+      <span class="countdown-main"><strong>${esc(entryName(exam))}</strong><time>${esc(detail)}</time>
       ${exam.reminders?.length?`<span class="check-label">${icon('bell')}待核对更新</span>`:''}</span>
       ${days?badge(days):count?`<span class="days-left">${count}</span>`:''}
       ${meter(exam.progress?.percent??0,'复习完成度')}
@@ -308,7 +341,7 @@
     return `<main class="calendar-home">${calendar(D,day())}</main>`;
   }
   function agenda(D){
-    const today=day(),{groups,past}=root.ExamPreparation.agendaGroups(D.data.exams,today);
+    const today=day(),{groups,past}=root.ExamPreparation.agendaGroups(visibleExams(D),today);
     const upcoming=Array.from(groups.values()).flat();
     modalContent('全部考试',`<div class="day-menu" data-agenda>
       ${upcoming.map(e=>entry(e,today)).join('')}
@@ -317,59 +350,11 @@
         <button class="outline-button" data-desk="add">${icon('plus')}添加考试</button></div></div>`);
   }
   function dayMenu(D,date){
-    modalContent(shortDay(date),`<div class="day-menu">${onDate(D.data.exams,date).map(e=>entry(e,day())).join('')}
+    modalContent(shortDay(date),`<div class="day-menu">${onDate(visibleExams(D),date).map(e=>entry(e,day())).join('')}
       <div class="modal-actions"><button class="outline-button" data-desk="add" data-date="${date}">${icon('plus')}添加考试</button></div></div>`);
     modal.querySelectorAll('[data-desk="open"]').forEach(el=>el.addEventListener('click',()=>modal.close()));
   }
-  function edit(exam, selected=''){
-    const record=exam||{date:selected,title:'期末'};
-    const input=(name,placeholder='',type='text',required=false)=>{
-      const props=`name="${name}" placeholder="${esc(placeholder)}" ${required?'required':''} maxlength="${{course:80,title:150,seat:50,scope:6000,requirements:4000,question_types:2000,instructions:6000,scoring:3000,practice_target:300,timing:300,module_title:200,location:200}[name]||100}"`;
-      const ctrl=type==='textarea'?`<textarea ${props} rows="2">${esc(record[name])}</textarea>`:
-        `<input ${props} type="${type}" value="${esc(record[name])}">`;
-      const label=!exam&&name==='date'?'考试日期（选填）':fields[name];
-      return `<label class="field"><span>${label}</span>${ctrl}</label>`;
-    };
-    modalContent(exam?'编辑考试':'添加考试',`<form id="exam-form" data-desktop-form ${exam?'':'data-new'}>
-      <div class="exam-form-fields">
-        <div class="form-grid two">${input('course','如 ADS102','text',true)}${input('title','如 期末','text',true)}</div>
-        ${!exam?input('date','','date'):`${input('module_title','选填')}
-        <div class="form-grid three">${input('date','','date')}${input('start','','time')}${input('duration','如 120 分钟')}</div>
-        <div class="form-grid place">${input('location','校区与教室')}${input('seat','选填')}</div>
-        ${input('scope','如 Week 1–6，或填写具体章节与不考内容','textarea')}
-        <div class="form-grid place">${input('question_types','如 15 道选择题 + 1 篇作文')}${input('weight','如 60%')}</div>
-        <details><summary>${icon('chevron-right')}评分、复习建议与练习目标</summary>
-          ${input('scoring','各部分分数与评分标准','textarea')}
-          ${input('instructions','老师在邮件或课堂上给出的复习重点、样题与建议','textarea')}
-          ${input('practice_target','默认按题型与题量计算，可填 20、15 道选择题 + 1 篇作文或整套')}
-        </details>
-        <details><summary>${icon('chevron-right')}入场与考试要求</summary>
-          <div class="form-grid three">${input('admission','','time')}${input('area')}${input('entrance')}</div>
-          <div class="form-grid three">${input('date_end','','date')}${input('end','','time')}${input('timing')}</div>
-          ${input('requirements','携带物品、开卷规则等','textarea')}
-        </details>`}
-      </div>
-      <div class="error-message" role="alert"></div>
-      <div class="modal-actions"><button type="button" class="outline-button" data-action="close-modal">取消</button>
-      <button class="primary" type="submit">${exam?'保存修改':'添加考试'}</button></div></form>`);
-    const D=root.StudyDesktop.data,etag=D.data.etag;
-    const form=$('#exam-form');
-    form.addEventListener('submit',async event=>{
-      event.preventDefault();
-      const submit=$('button[type="submit"]',form);
-      if(submit.disabled)return;
-      submit.disabled=true;
-      try{
-        const values=Object.fromEntries(new FormData(form));
-        const result=await api('/api/exams',{id:exam?.id,etag,fields:values});
-        D.data=result;
-        if(values.date&&values.date!==exam?.date){D.calendarWindow=null;D.anchor=values.date;D.month=values.date.slice(0,7);}
-        modal.close();render();toast(exam?'考试信息已保存':'已添加考试');
-      }catch(error){$('.error-message',form).textContent=error.message;}
-      finally{submit.disabled=false;}
-    });
-    if(!exam)form.elements.course.focus();
-  }
+  function edit(...args){return root.ExamEditor.edit(...args);}
   const targetLabel=p=>{
     if(p?.mode==='skip')return '无需练习';
     if(p?.mode==='done')return '已手动完成';
@@ -377,24 +362,54 @@
     return Object.entries(p?.targets||{}).map(([key,total])=>`${labels[key]} ${p.matched[key]||0}/${total}`).join(' · ')||
       (p?.done?'已复盘 1 套':'完整复盘 1 套');
   };
-  // This switcher belongs to the exam dialog. Keep the workspace and its
-  // active document mounted, including any unsent input and the current timer.
-  const detailTabs=[['schedule','时间地点'],['assessment','考纲要求'],['notices','老师提醒']];
-  function details(exam,previous=null){
-    modalContent(pathLabel(exam),info(exam));
+  function examHeader(back=false){
+    const header=modal.querySelector('.modal-head');
+    header.classList.add('exam-header');
+    const title=header.querySelector('h2');
+    title.tabIndex=-1;
+    title.focus({preventScroll:true});
+    const button=header.querySelector('[data-action=close-modal]');
+    button.classList.replace('icon-button','outline-button');
+    if(back){
+      button.textContent='返回';
+      button.setAttribute('aria-label','返回考试详情');
+    }else button.append('关闭');
+    return header;
+  }
+  function details(exam,previous=null,slotKey){
+    const D=root.StudyDesktop.data;
+    const saved=D.activeSlot?.id===exam.id?D.activeSlot.key:null;
+    let activeKey=slotView(exam,slotKey||previous?.slotKey||saved).slotKey;
+    if(activeKey)D.activeSlot={id:exam.id,key:activeKey};
+    const name=root.ExamPreparation.examTitle(exam).replace(/^(期末|期中)(?=$|（补考）$)/,'$1考试');
+    modalContent([root.ExamPreparation.code(exam.course)||exam.course,name].join(' · '),info(exam,activeKey));
     const dialog=modal.querySelector('.exam-info');
+    const schedule=dialog.querySelector('.exam-schedule');
+    schedule.addEventListener('click',event=>{
+      const option=event.target.closest('[data-step-key]');
+      if(!option)return;
+      activeKey=option.dataset.stepKey;
+      D.activeSlot={id:exam.id,key:activeKey};
+      schedule.innerHTML=scheduleMarkup(exam,activeKey);
+      schedule.scrollTop=0;
+      schedule.querySelector('summary')?.focus({preventScroll:true});
+      icons();
+    });
+    const header=examHeader();
+    const tools=dialog.querySelector('.exam-tools');
+    header.insertBefore(tools,header.querySelector('[data-action=close-modal]'));
+    const weight=dialog.querySelector('.exam-weight');
+    if(weight)header.querySelector('h2').append(weight);
     const tabs=[...dialog.querySelectorAll('[role=tab]')];
     const panels=[...dialog.querySelectorAll('[role=tabpanel]')];
+    const reader=noticeReader(panels[1],exam,previous?.notice);
     function select(index){
       tabs.forEach((tab,i)=>{
         tab.setAttribute('aria-selected',String(i===index));
         tab.tabIndex=i===index?0:-1;
         panels[i].hidden=i!==index;
       });
-      const notices=tabs[index].dataset.detailTab==='notices';
-      dialog.querySelector('[data-desk=edit]').hidden=notices;
-      dialog.querySelector('[data-desk=evidence]').hidden=!notices;
-      tabs[index].focus({preventScroll:true});
+      if(tabs[index].dataset.detailTab==='notices')reader?.show();
     }
     tabs.forEach((tab,i)=>{
       tab.onclick=()=>select(i);
@@ -403,165 +418,327 @@
         const target={ArrowLeft:(i+n-1)%n,ArrowRight:(i+1)%n,Home:0,End:n-1}[event.key];
         if(target===undefined)return;
         event.preventDefault();select(target);
+        tabs[target].focus({preventScroll:true});
       };
     });
     select(previous?.index??0);
     if(previous){
-      for(const d of dialog.querySelectorAll('details'))d.open=previous.open.has(d.dataset.item);
+      if(previous.notice)reader?.restore();
       panels.forEach((panel,i)=>{panel.scrollTop=previous.scroll[i];});
+      dialog.querySelector('.exam-schedule').scrollTop=previous.scheduleTop;
+      if(previous.keyboard)tools.querySelector(previous.trigger).focus({preventScroll:true});
     }
-    // Edit, import and progress reuse #modal. Return to the same detail tab.
-    dialog.addEventListener('click',event=>{
-      if(!event.target.closest('[data-desk=edit],[data-desk=evidence],[data-desk=formula]'))return;
-      const state={index:tabs.findIndex(t=>t.tabIndex===0),scroll:panels.map(p=>p.scrollTop),
-        open:new Set(Array.from(dialog.querySelectorAll('details[open]'),d=>d.dataset.item))};
-      modal.addEventListener('close',function returnToDetails(){
-        // The close event is queued. A previous close can arrive after the
-        // student has already opened the next editor in the same dialog.
-        if(modal.open)return;
-        modal.removeEventListener('close',returnToDetails);
+    tools.addEventListener('click',event=>{
+      const source=event.target.closest('[data-exam-sources]');
+      if(!source&&!event.target.closest('[data-desk=edit]'))return;
+      event.stopPropagation();
+      const state={slotKey:activeKey,trigger:source?'[data-exam-sources]':'[data-desk=edit]',keyboard:event.detail===0,
+        index:tabs.findIndex(t=>t.tabIndex===0),scroll:panels.map(p=>p.scrollTop),
+        scheduleTop:dialog.querySelector('.exam-schedule').scrollTop,
+        notice:reader?.snapshot()};
+      // Keep the same native dialog open so the underlying workspace never flashes.
+      const events=new AbortController();
+      function back(){
+        events.abort();
         const updated=root.StudyDesktop.data.data.exams.find(e=>e.id===exam.id);
-        if(!dialog.isConnected&&updated)details(updated,state);
-      });
+        if(updated)details(updated,state);
+        else modal.close();
+      }
+      if(source)modalContent('信息来源',sourceDetails(slotView(exam,activeKey)));
+      else edit(exam,'',back,activeKey);
+      examHeader(true);
+      for(const button of modal.querySelectorAll('[data-action=close-modal]')){
+        button.onclick=e=>{e.stopPropagation();back();};
+      }
+      modal.addEventListener('keydown',e=>{
+        if(e.key!=='Escape'||e.isComposing||e.defaultPrevented)return;
+        e.preventDefault();back();
+      },{signal:events.signal});
+      modal.addEventListener('cancel',e=>{
+        if(e.cancelable){e.preventDefault();back();}
+        else modal.addEventListener('close',back,{once:true});
+      },{signal:events.signal});
+      modal.addEventListener('close',()=>{if(!modal.open)events.abort();},{signal:events.signal});
     });
   }
   function sourceDetails(exam){
-    const evidence=new Map();
+    const groups=new Map();
     for(const key of Object.keys(fields)){
-      const source=exam.field_sources?.[key];
-      if(!source||!exam[key])continue;
-      if(!evidence.has(source))evidence.set(source,[]);
-      evidence.get(source).push(fields[key]);
-    }
-    const originals=new Map();
-    if(typeof exam.evidence==='string'&&exam.evidence)originals.set(exam.evidence,'考试依据');
-    for(const row of Object.values(exam.references||{}))if(row?.evidence)originals.set(row.evidence,row.source);
-    const school=exam.origin==='ebridge'||Object.values(exam.field_sources||{}).includes('e-Bridge');
-    if(!evidence.size&&!originals.size&&!school)return '';
-    return `<details class="exam-evidence" data-item="sources"><summary>${icon('chevron-right')}信息来源</summary>
-      ${[...evidence].map(([source,labels])=>`<p class="field-source">${esc(labels.join('、'))}依据 · ${esc(source)}</p>`).join('')}
-      ${school?'<p class="arrangement-source">同步时会核对 e-Bridge 与课程手册，手动修改的内容优先保留。</p>':''}
-      ${[...originals].map(([quote,name],i)=>`<details class="exam-evidence" data-item="source-${i}"><summary>${icon('chevron-right')}${esc(name)} · 原文</summary><p>${esc(quote)}</p></details>`).join('')}
-    </details>`;
-  }
-  const TIP_PATTERN=/(?:计算器|calculator|身份证|学生证|证件|student\s*(?:id|card)|photo\s*id|\bID\b|开卷|闭卷|open[\s-]?book|closed[\s-]?book|cheat\s*sheet|formula\s*sheet|公式表|词典|dictionary|建议|recommend|suggest|focus\s+on|review|revise|revision|重点|复习|注意|提醒|记得|务必|请带|携带|允许|禁止|不得|不要|bring|allow(?:ed)?|permit(?:ted)?|prohibit(?:ed)?|forbid(?:den)?|must|reminder|tip|note\s+that|make\s+sure)/i;
-  function normalizeTipItems(value){
-    if(!value)return [];
-    const list=Array.isArray(value)?value:typeof value==='string'?value.split(/\r?\n+/):[];
-    return list.map(item=>{
-      if(typeof item==='string')return item;
-      if(item&&typeof item==='object')return item.text||item.tip||item.content||item.summary||'';
-      return '';
-    }).map(s=>String(s).replace(/^[\s•·\-*–—]+/,'').trim()).filter(Boolean);
-  }
-  function extractTeacherTips(exam,related=[]){
-    const tips=[],seen=new Set();
-    const push=raw=>{
-      const cleaned=String(raw||'').replace(/^[\s•·\-*–—]+/,'').replace(/^\d+[.)、]\s+/,'').replace(/\s+/g,' ').trim();
-      if(cleaned.length<4)return;
-      const clipped=cleaned.length>220?cleaned.slice(0,219).trimEnd()+'…':cleaned;
-      const key=clipped.toLowerCase();
-      if(seen.has(key))return;
-      seen.add(key);
-      tips.push(clipped);
-    };
-    for(const item of normalizeTipItems(exam.teacher_tips))push(item);
-    for(const notice of related){
-      for(const item of normalizeTipItems(notice.teacher_tips))push(item);
-      for(const item of normalizeTipItems(notice.highlights))push(item);
-    }
-    if(tips.length)return tips.slice(0,8);
-    for(const notice of related){
-      const body=String(notice.body||'').slice(0,16000);
-      if(!body)continue;
-      const parts=body
-        .replace(/([。！？!?；;])/g,'$1\n')
-        .replace(/(\.)\s+(?=[A-Z0-9\u4e00-\u9fa5])/g,'$1\n')
-        .split(/\r?\n+/);
-      for(const part of parts){
-        const line=part.trim();
-        if(line.length<4||line.length>260)continue;
-        if(TIP_PATTERN.test(line))push(line);
-        if(tips.length>=8)return tips;
+      if(!exam[key])continue;
+      const ref=exam.references?.[key];
+      const name=ref?.source||exam.field_sources?.[key]||(exam.manual?.includes(key)?'手动填写':
+        exam.origin==='ebridge'?'e-Bridge · Examination Timetable':'');
+      if(!name)continue;
+      if(!groups.has(name))groups.set(name,{fields:[],quotes:new Set()});
+      const group=groups.get(name);
+      group.fields.push(fields[key]);
+      if(ref?.evidence)group.quotes.add(ref.evidence);
+      for(const basis of ref?.basis||[]){
+        if(!basis.source||!basis.evidence)continue;
+        if(!groups.has(basis.source))groups.set(basis.source,{fields:[],quotes:new Set()});
+        const support=groups.get(basis.source);
+        if(!support.fields.includes(fields[key]))support.fields.push(fields[key]);
+        support.quotes.add(basis.evidence);
       }
     }
-    return tips;
+    if(exam.evidence)groups.set('考核原文',{fields:[],quotes:new Set([exam.evidence])});
+    return `<div class="source-sheet">${[...groups].map(([name,group])=>`<article>
+        <strong>${esc(name)}</strong><small>${esc(group.fields.join('、'))}</small>
+        ${[...group.quotes].map(q=>`<blockquote>${esc(q)}</blockquote>`).join('')}</article>`).join('')||
+        '<p class="school-help">这场考核还没有关联学校原文。</p>'}</div>`;
   }
-  function noticeList(exam){
+  function relatedNotices(exam){
     const code=root.ExamPreparation.code(exam.course);
-    const notices=(root.StudyDesktop.data.data.resources||[]).filter(r=>r.kind==='notice'&&root.ExamPreparation.code(r.course)===code);
-    const related=notices.filter(n=>n.exam_id===exam.id);
-    const other=notices.filter(n=>n.exam_id!==exam.id);
-    const tips=extractTeacherTips(exam,related);
-    const tipsBlock=tips.length?`<div class="teacher-tips-card" role="region" aria-label="老师重点提醒与建议">
-      <div class="teacher-tips-head"><span>${icon('pin')}老师重点提醒与建议</span></div>
-      <ul class="teacher-tips-list">${tips.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>
-    </div>`:'';
-    if(!notices.length)return tipsBlock||'<p class="notice-empty">暂无老师通知</p>';
-    const post=notice=>`<details class="teacher-post" data-item="post-${esc(notice.id)}">
-      <summary><span><strong>${esc(notice.title)}</strong><small>${esc(postedAt(notice.updated))}</small></span>${icon('chevron-down')}</summary>
-      ${notice.module?`<div class="notice-meta">${esc(notice.module)}</div>`:''}
-      <p>${esc(notice.body||'正文尚未同步，请重新检查更新。')}</p>
-      ${notice.body?`<button class="quiet-action" data-desk="evidence" data-exam="${esc(exam.id)}" data-id="${esc(notice.id)}">提取考试要求${icon('arrow-up-right')}</button>`:''}
-    </details>`;
-    return tipsBlock+related.map(post).join('')+(other.length?`<details class="other-notices" data-item="other">
-      <summary>${icon('chevron-right')}本课程其他通知<span>${other.length}</span></summary>
-      ${other.map(post).join('')}</details>`:'');
+    const stamp=row=>{
+      const v=String(row.updated||row.updated_at||row.published_at||'');
+      return /^\d{10,13}$/.test(v)?Number(v)*(v.length===10?1000:1):Date.parse(v)||0;
+    };
+    return (root.StudyDesktop.data.data.resources||[]).filter(r=>r.kind==='notice'&&root.ExamPreparation.code(r.course)===code&&
+      (!r.review_status||r.review_status==='related')&&(r.exam_id===exam.id||r.exam_ids?.includes(exam.id))).sort((a,b)=>stamp(b)-stamp(a));
   }
-  function info(exam){
-    const rows=(keys,required=[])=>keys.filter(k=>exam[k]||required.includes(k)).map(k=>
-      `<div><dt>${fields[k]}</dt><dd${exam[k]?'':' class="unset"'}>${esc(exam[k]||'待确认')}</dd></div>`).join('');
-    const dateWithYear=value=>value.slice(0,4)+' 年 '+shortDay(value);
-    const date=exam.date?(exam.date_end?dateWithYear(exam.date)+' – '+dateWithYear(exam.date_end):dateWithYear(exam.date)):'日期待定';
-    const hasTime=Boolean(exam.start||exam.end);
-    const time=exam.start?[exam.start,exam.end].filter(Boolean).join(' – '):exam.end?'结束 '+exam.end:'时间待确认';
-    const reminder=exam.reminders?.length?`<div class="reminder-row">
-      <span>${icon('bell')}请核对考试安排与通知</span>
-      <button class="quiet-action" data-desk="checked" data-exam="${esc(exam.id)}">我已核对</button></div>`:'';
-    return `<div class="exam-info">
-      ${exam.module_title?`<p class="exam-course">${esc(exam.module_title)}</p>`:''}
-      <div class="exam-detail-bar">
-        <div role="tablist" aria-label="考试详情">${detailTabs.map(([id,name],i)=>
-          `<button type="button" id="exam-tab-${id}" role="tab" data-detail-tab="${id}" aria-controls="exam-panel-${id}" aria-selected="${!i}" tabindex="${i?-1:0}"${i?'':' autofocus'}>${name}</button>`).join('')}</div>
-        <button class="quiet-action" data-desk="edit" data-exam="${esc(exam.id)}">${icon('pencil')}编辑</button>
-        <button class="quiet-action" data-desk="evidence" data-exam="${esc(exam.id)}" aria-label="导入通知或手册" title="导入通知或手册" hidden>${icon('file-input')}导入</button>
-      </div>
-      <section id="exam-panel-schedule" role="tabpanel" aria-labelledby="exam-tab-schedule" tabindex="0">
-        <div class="exam-schedule-stack">
-          <div class="exam-card exam-card-time" data-schedule-section="time">
-            <div class="exam-card-head"><span>${icon('clock')}考试时间</span></div>
-            <div class="exam-time-hero">
-              <h3 class="exam-time-date${exam.date?'':' is-unset'}">${esc(date)}</h3>
-              <p class="exam-time-range${hasTime?'':' is-unset'}">${esc(time)}</p>
-            </div>
-            ${exam.duration||exam.admission?`<dl class="exam-card-grid is-time-meta">
-              ${exam.duration?`<div class="exam-kv"><dt>考试时长</dt><dd>${esc(exam.duration)}</dd></div>`:''}
-              ${exam.admission?`<div class="exam-kv"><dt>入场时间</dt><dd>${esc(exam.admission)}</dd></div>`:''}
-            </dl>`:''}
-            ${exam.timing?`<div class="exam-card-note"><span class="exam-note-label">时间说明</span><p>${esc(exam.timing)}</p></div>`:''}
-          </div>
-          <div class="exam-card exam-card-place" data-schedule-section="place">
-            <div class="exam-card-head"><span>${icon('map-pin')}考场地点</span></div>
-            <div class="exam-place-primary">
-              <strong class="${exam.location?'':'unset'}">${esc(exam.location||'待确认')}</strong>
-            </div>
-            ${exam.seat||exam.area||exam.entrance?`<dl class="exam-card-grid is-place-meta">
-              ${exam.seat?`<div class="exam-kv"><dt>座位号</dt><dd>${esc(exam.seat)}</dd></div>`:''}
-              ${exam.area?`<div class="exam-kv"><dt>区域</dt><dd>${esc(exam.area)}</dd></div>`:''}
-              ${exam.entrance?`<div class="exam-kv"><dt>入口</dt><dd>${esc(exam.entrance)}</dd></div>`:''}
-            </dl>`:''}
-          </div>
+  const noticeRequests=new Map();
+  function noticeList(notices){
+    if(!notices.length)return '<p class="notice-empty">还没有与本场考核相关的公告</p>';
+    const chinese=(document.documentElement?.lang||'zh').startsWith('zh');
+    const english=text=>/[a-z]{3}/i.test(text)&&(!/[\u3400-\u9fff]/.test(text)||/[a-z]{3,}\s+[a-z]{3,}/i.test(text));
+    const rows=[],articles=[];
+    notices.forEach((notice,i)=>{
+      const title=esc(notice.title||'课程公告');
+      const time=esc(postedAt(notice.updated||notice.updated_at||notice.published_at));
+      const original=notice.body||notice.summary||'';
+      const confirmed=notice.review_status==='related'&&notice.zh;
+      const translate=chinese&&(english(notice.title)||(!confirmed&&english(original)));
+      const bilingual=translate||chinese&&confirmed&&original;
+      const body=confirmed||(!english(original)?original:'');
+      rows.push(`<button type="button" data-notice-id="${esc(notice.id)}" aria-current="${!i}" aria-controls="teacher-post-${i}">
+        <strong>${title}</strong><time>${time}</time></button>`);
+      articles.push(`<article class="teacher-post" id="teacher-post-${i}" ${i?'hidden':''} ${translate?'data-translate':''}>
+        <header><button class="quiet-action notice-back" type="button" data-list>${icon('chevron-left')}全部提醒</button>
+          <time>${time}</time>
+          ${bilingual?'<button type="button" class="quiet-action" data-original aria-pressed="false">查看原文</button>':''}</header>
+        <div class="notice-letter" tabindex="0">
+          <h3>${title}</h3>
+          <div role="status" hidden><span></span><button type="button" class="outline-button" data-retry hidden>重试</button></div>
+          ${bilingual?`<p data-zh>${esc(body)}</p>`:''}
+          <p data-en ${bilingual?'hidden':''}>${esc(original||notice.zh||'正文尚未同步。')}</p>
         </div>
-        ${reminder}
+      </article>`);
+    });
+    return `<nav class="notice-list" aria-label="老师提醒列表">${rows.join('')}</nav>${articles.join('')}`;
+  }
+
+  function noticeReader(panel,exam,previous){
+    const list=panel.querySelector('.notice-list');
+    if(!list)return;
+    const rows=[...list.querySelectorAll('button')],posts=[...panel.querySelectorAll('.teacher-post')];
+    const titles=rows.map(row=>row.querySelector('strong').textContent);
+    const etag=root.StudyDesktop.data.data.etag;
+    let current=Math.max(0,rows.findIndex(row=>row.dataset.noticeId===previous?.id));
+    let pendingScroll=previous?.id===rows[current].dataset.noticeId&&!previous.original?previous.top:0;
+    const narrow=()=>root.matchMedia('(max-width:680px)').matches;
+    function language(i,original){
+      const post=posts[i],button=post.querySelector('[data-original]');
+      if(!button)return;
+      button.setAttribute('aria-pressed',String(original));
+      button.textContent=original?'查看中文':'查看原文';
+      post.querySelector('[data-en]').hidden=!original;
+      post.querySelector('[data-zh]').hidden=original;
+      post.querySelector('h3').textContent=original?titles[i]:rows[i].querySelector('strong').textContent;
+      post.querySelector('[role=status]').hidden=original||!post.dataset.status;
+    }
+    async function translate(i){
+      const post=posts[i];
+      if(!post.hasAttribute('data-translate'))return;
+      post.removeAttribute('data-translate');
+      const status=post.querySelector('[role=status]'),retry=status.querySelector('button');
+      const original=()=>post.querySelector('[data-original]').getAttribute('aria-pressed')==='true';
+      const payload={id:rows[i].dataset.noticeId,exam_id:exam.id,etag};
+      const key=JSON.stringify(payload);
+      post.dataset.status='loading';
+      status.hidden=original();
+      status.querySelector('span').textContent='AI 正在翻译…';
+      retry.hidden=true;
+      try{
+        if(root.ExamRoom?.active())throw Error('作答期间请查看原文，交卷后可使用 AI 翻译。');
+        if(!noticeRequests.has(key)){
+          const request=api('/api/exams/notice-translation',payload).finally(()=>noticeRequests.delete(key));
+          noticeRequests.set(key,request);
+        }
+        const result=await noticeRequests.get(key);
+        if(!post.isConnected)return;
+        for(const [j,row] of rows.entries()){
+          const subject=i===j?result.title:result.subjects?.[row.dataset.noticeId];
+          if(subject&&(j===i||posts[j].hasAttribute('data-translate')))row.querySelector('strong').textContent=subject;
+        }
+        post.querySelector('[data-zh]').textContent=result.body||'正文尚未同步。';
+        delete post.dataset.status;
+        language(i,original());
+        if(i===current&&pendingScroll&&!original()){
+          post.querySelector('.notice-letter').scrollTop=pendingScroll;
+          pendingScroll=0;
+        }
+      }catch(error){
+        post.dataset.status='failed';
+        status.querySelector('span').textContent=error.message||'AI 翻译未完成';
+        retry.hidden=false;
+      }
+    }
+    function show(){
+      rows.forEach((row,i)=>{
+        row.setAttribute('aria-current',String(i===current));
+        posts[i].hidden=i!==current;
+      });
+      if(!panel.hidden)translate(current);
+    }
+    panel.addEventListener('click',event=>{
+      const button=event.target.closest('button');
+      if(!button)return;
+      if(button.hasAttribute('data-notice-id')){
+        if(current!==rows.indexOf(button))pendingScroll=0;
+        current=rows.indexOf(button);
+        panel.classList.add('reading-notice');
+        show();
+        if(narrow())posts[current].querySelector('[data-list]').focus({preventScroll:true});
+      }else if(button.hasAttribute('data-list')){
+        panel.classList.remove('reading-notice');
+        rows[current].focus({preventScroll:true});
+      }else if(button.hasAttribute('data-original')){
+        pendingScroll=0;
+        language(current,button.getAttribute('aria-pressed')!=='true');
+      }else if(button.hasAttribute('data-retry')){
+        posts[current].setAttribute('data-translate','');
+        translate(current);
+      }
+    });
+    if(previous){
+      panel.classList.toggle('reading-notice',previous.reading);
+      language(current,previous.original);
+    }
+    return {show,restore(){
+      list.scrollTop=previous.listTop;
+      posts[current].querySelector('.notice-letter').scrollTop=previous.top;
+    },snapshot:()=>({id:rows[current].dataset.noticeId,reading:panel.classList.contains('reading-notice'),
+      original:!!posts[current].querySelector('[data-original][aria-pressed=true]'),listTop:list.scrollTop,
+      top:posts[current].querySelector('.notice-letter').scrollTop})};
+  }
+  // Project the same task onto each of its dates. Only the task ID can own
+  // a study workspace. The optional key selects a step within its details.
+  function slotView(task,key){
+    const slots=task.arrangements;
+    if(!slots?.length)return task;
+    const step=slots.find(s=>s.key===key)||slots[0];
+    return {...task,...step,id:task.id,slotKey:step.key,slotLabel:step.label,
+      references:{...task.references,...step.references},field_sources:{...task.field_sources,...step.field_sources},
+      manual:[...(task.manual||[]),...(step.manual||[])]};
+  }
+  function calendarEntries(task){
+    return task.arrangements?.length?task.arrangements.map(s=>slotView(task,s.key)):[task];
+  }
+  const slotAttr=e=>e.slotKey?` data-slot="${esc(e.slotKey)}"`:'';
+  const entryName=e=>[pathLabel(e),e.slotLabel].filter(Boolean).join(' · ');
+  const cellName=e=>e.slotLabel?root.ExamPreparation.code(e.course)+' '+e.slotLabel:pathLabel(e);
+  function category(task){
+    // Legacy rows have no category. A deadline alone does not make a quiz homework.
+    if(task.assessment_type)return /测验|考试|笔试|quiz|exam/i.test(task.assessment_type)?'考试':task.assessment_type;
+    if(/报告|report/i.test(task.title))return '报告';
+    if(/项目|project/i.test(task.title)||task.arrangements?.length>1)return '项目';
+    if(/测验|考试|期末|期中|quiz|exam|test/i.test(task.title))return '考试';
+    return task.time_type==='deadline'||/作业|coursework|assignment/i.test(task.title)?'作业':'考试';
+  }
+  function contentLabels(type){
+    if(type==='考试')return {heading:'考试大纲',names:{question_types:'题型与题量',scope:'考试范围',requirements:'考试规则'}};
+    const label=type==='报告'?'报告':type==='项目'?'项目':type==='作业'?'作业':'任务';
+    return {heading:label+'要求',names:{scope:label==='报告'?'报告主题':label+'内容',
+      question_types:'任务形式',requirements:'提交要求',scoring:'评分标准'}};
+  }
+  function stepSelector(task,current){
+    const slots=task.arrangements;
+    if(!slots?.length)return '';
+    if(slots.length===1)return current.slotLabel?`<strong>${esc(current.slotLabel)}</strong>`:'';
+    const index=slots.findIndex(s=>s.key===current.slotKey);
+    return `<details class="exam-steps"><summary><strong>${esc(current.slotLabel)}</strong>
+      <span>第 ${index+1} / ${slots.length} 次安排</span>
+      <span class="step-toggle"><span>查看全部</span><span>收起安排</span>${icon("chevron-down")}</span></summary>
+      <div class="step-list">${slots.map((slot,i)=>`<button type="button" data-step-key="${esc(slot.key)}" aria-current="${i===index}"><span>${i+1}</span><strong>${esc(slot.label)}</strong><time>${esc(root.ExamPreparation.when(slot))}</time></button>`).join("")}</div>
+    </details>`;
+  }
+  function entryLink(value){
+    if(!value)return '';
+    try{
+      const url=new URL(value);
+      if(url.protocol==='https:'&&!url.username&&!url.password)
+        return `<a class="exam-entry-link" href="${esc(url.href)}" target="_blank" rel="noopener noreferrer" title="${esc(url.href)}">打开入口 ${icon('arrow-up-right')}</a>`;
+    }catch{}
+    return '';
+  }
+  const present=value=>value&&!/^(?:[-–—/]+|n\/?a|null|none|无)$/i.test(value.trim());
+  function scheduleMarkup(task,key){
+    const exam=slotView(task,key);
+    const deadline=exam.time_type==='deadline'||(!exam.time_type&&exam.due_time);
+    const fact=(glyph,label,value,small='',style='',action='')=>`<div class="schedule-fact ${style}" title="${esc(label)}">
+      ${icon(glyph)}<span class="visually-hidden">${esc(label)}</span><strong>${esc(value)}</strong>${small?`<small>${esc(small)}</small>`:''}${action}</div>`;
+    const fullDate=value=>value?`${value.slice(0,4)}年${Number(value.slice(5,7))}月${Number(value.slice(8,10))}日`:'';
+    const date=exam.date?[exam.date,exam.date_end].filter(Boolean).map(fullDate).join(' – '):'';
+    const weekday=exam.date&&!exam.date_end?weekdays[dateAt(exam.date).getUTCDay()]:'';
+    const interval=exam.start&&exam.end?exam.start+' – '+exam.end:exam.start?exam.start+' 开始':exam.end?exam.end+' 结束':'';
+    const length=present(exam.duration)?exam.duration:'';
+    const timing=[length,exam.admission&&exam.admission+' 入场'].filter(Boolean).join(' · ');
+    const published=[fullDate(exam.release_date),exam.release_time].filter(Boolean).join(' ');
+    const release=published?published+' 发布':exam.release_note;
+    const period=exam.period_days?'期限 '+exam.period_days+' 天':'';
+    const parts=[];
+    if(deadline){
+      const due=[date,exam.due_time].filter(Boolean).join(' ');
+      parts.push(fact('calendar-days','截止时间',due?due+' 截止':'截止时间待定',[weekday,length].filter(Boolean).join(' · ')));
+      if(release||period)parts.push(fact('history','发布与期限',release||period,[published&&exam.release_note,release&&period].filter(Boolean).join(' · '),'minor'));
+    }else{
+      if(date||!exam.timing)parts.push(fact('calendar-days','考试日期',date||'日期待定',weekday));
+      if(interval||timing)parts.push(fact('clock','考试时段',interval||'时刻待定',timing,'clock'));
+    }
+    const place=[],link=entryLink(exam.online_url);
+    if(present(exam.location))place.push(fact('map-pin','地点',exam.location));
+    if(present(exam.seat))place.push(fact('armchair','座位','座位 '+exam.seat));
+    if(present(exam.submission)||link){
+      const platform=present(exam.submission)&&exam.submission!==exam.online_url?exam.submission:'线上';
+      place.push(fact('monitor','平台或提交方式',platform,'','',link));
+    }
+    // Keep the original generic exam week in sources once a personal date is known.
+    const genericWeek=exam.date&&!exam.date_end&&!exam.manual?.includes('timing')&&
+      (exam.origin==='ebridge'||exam.field_sources?.date?.includes('Examination Timetable'))&&
+      exam.field_sources?.timing?.includes('Programme Assessment Calendar')&&
+      /^期末考试周\s*[（(][\d年月日\s至到–—~～\-]+[）)]。?$/.test(exam.timing);
+    return `${stepSelector(task,exam)}
+      ${parts.length?`<div data-schedule-section="time">${parts.join('')}</div>`:''}
+      ${exam.timing&&!genericWeek?`<p class="schedule-note">${esc(exam.timing)}</p>`:''}
+      ${place.length?`<div data-schedule-section="place">${place.join('')}</div>`:''}
+      ${task.component_rule?`<p class="schedule-note">${esc(task.component_rule)}</p>`:''}`;
+  }
+  function info(exam,key){
+    const {heading,names}=contentLabels(category(exam));
+    const rows=Object.keys(names).filter(k=>exam[k]&&!/^(?:未提及|未说明|未提供|暂未获取|[-–—/]+|n\/?a)$/i.test(exam[k].trim())).map(k=>
+      `<div><dt>${names[k]}</dt><dd>${esc(exam[k])}</dd></div>`).join('');
+    const notices=relatedNotices(exam);
+    const tabs=[['assessment',heading],['notices','老师提醒']];
+    const tool=(name,glyph,attrs)=>`<button type="button" class="icon-button" ${attrs} title="${name}" aria-label="${name}" data-exam="${esc(exam.id)}">${icon(glyph)}</button>`;
+    const component=exam.component_weight?`${exam.component||'系列'}合计 ${exam.component_weight}`:exam.component;
+    const weight=[exam.weight&&(component?'本次 ':'占比 ')+exam.weight,component].filter(Boolean).join(' · ');
+    return `<div class="exam-info">
+      ${weight?`<small class="exam-weight">${esc(weight)}</small>`:''}
+      <div class="exam-tools">${tool('查看信息来源','file-search','data-exam-sources')}
+        ${tool('编辑考试','pencil','data-desk="edit"')}
+        ${tool('重新同步学校信息','refresh-cw','data-desk="check"')}</div>
+      <div class="exam-schedule" role="group" aria-label="时间与地点">
+        ${scheduleMarkup(exam,key)}
+      </div>
+      <div class="exam-detail-bar">
+        <div role="tablist" aria-label="考试详情">${tabs.map(([id,name],i)=>
+          `<button type="button" id="exam-tab-${id}" role="tab" data-detail-tab="${id}" aria-controls="exam-panel-${id}" aria-selected="${!i}" tabindex="${i?-1:0}">${name}</button>`).join('')}</div>
+      </div>
+      <section id="exam-panel-assessment" role="tabpanel" aria-labelledby="exam-tab-assessment" tabindex="0">
+        ${rows?`<dl class="exam-rows exam-assess-rows">${rows}</dl>`:`<p class="notice-empty">暂未获取${heading}</p>`}
       </section>
-      <section id="exam-panel-assessment" role="tabpanel" aria-labelledby="exam-tab-assessment" tabindex="0" hidden>
-        <dl class="exam-rows exam-assess-rows">${rows(['scope','question_types','weight','scoring','requirements','instructions'],['scope','question_types'])}</dl>
-        ${sourceDetails(exam)}
-      </section>
-      <section id="exam-panel-notices" role="tabpanel" aria-labelledby="exam-tab-notices" tabindex="0" hidden>${noticeList(exam)}</section>
-      <footer class="exam-bottom"><button data-desk="formula" class="quiet-action">${icon('circle-help')}复习完成度</button>
-        <button data-desk="check" class="quiet-action">${icon('refresh-cw')}检查更新</button></footer>
+      <section id="exam-panel-notices" role="tabpanel" aria-labelledby="exam-tab-notices" tabindex="0" hidden>${noticeList(notices)}</section>
     </div>`;
   }
-  Object.assign(base,{home,agenda,details,edit,info,extractTeacherTips,meter,targetLabel,navigate,dayMenu,monthDays,counts,onDate,tick,fields,postedAt,movePeriod,firstDay,timeSlots,titleFor,moveDate,weekMarkup});
+  Object.assign(base,{home,agenda,details,edit,info,relatedNotices,sourceDetails,meter,targetLabel,navigate,dayMenu,monthDays,counts,onDate,tick,fields,postedAt,movePeriod,firstDay,timeSlots,titleFor,moveDate,weekMarkup,visibleExams,toggleResits,slotView,calendarEntries,category,contentLabels,examHeader});
 })(typeof window==='undefined'?null:window);

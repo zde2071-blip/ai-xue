@@ -28,10 +28,13 @@
         <span aria-hidden="true">${on?i+1:icon('plus')}</span>${label}</button>`;
     }).join('');
   }
-  function menu(area){
+  function menu(area,options={}){
+    const glyph=options.icon||'list-filter';
+    const label=options.label||'目录分类';
+    const extra=options.extra||'';
     return `<details class="file-order" data-directory="${area}">
-      <summary class="icon-button" aria-label="目录分类" title="目录分类">${icon('list-filter')}</summary>
-      <div role="group" aria-label="目录层级">${buttons(area)}</div></details>`;
+      <summary class="icon-button" aria-label="${esc(label)}" title="${esc(label)}">${icon(glyph)}</summary>
+      <div role="group" aria-label="目录层级">${buttons(area)}${extra}</div></details>`;
   }
   function search(id,hint,query){
     return `<label class="directory-search">${icon('search')}<input id="${id}" type="search" autocomplete="off"
@@ -41,7 +44,10 @@
     const area=control.dataset.directory,pref=preferenceKey(area);
     preferences.set(pref,next);
     try{localStorage.setItem(pref,JSON.stringify(next));}catch{}
-    control.querySelector('div').innerHTML=buttons(area);
+    const list=control.querySelector('div');
+    const extras=[...list.querySelectorAll('[data-order-extra]')];
+    list.innerHTML=buttons(area);
+    for(const node of extras)list.append(node);
     // Preserve the reading position, active editor and unsaved text on the right.
     if(area==='lessons')root.StudyDesk.refreshTree();
     else root.ExamNotebook.refreshTree();
@@ -59,6 +65,8 @@
       if(branch.open)closed.delete(branch.dataset.branch);else closed.add(branch.dataset.branch);
       return;
     }
+    const action=event.target.closest('[data-book]');
+    if(action&&control)control.open=false;
     const button=event.target.closest('[data-file-order]');
     if(!button||!control)return;
     const key=button.dataset.fileOrder,active=order(control.dataset.directory);
@@ -145,7 +153,50 @@
       }).join('');
       return content+(independent.length?branch(independent,depth+1,path,context):'');
     }
-    return branch(rows.slice().sort((a,b)=>nav.compareRows(a,b,'name')),0,[],filters);
+    const compare=(a,b)=>{
+      const ao=typeof a.order==='number'?a.order:null, bo=typeof b.order==='number'?b.order:null;
+      if(ao!==null||bo!==null)return (ao??1e9)-(bo??1e9)||nav.compareRows(a,b,'name');
+      return nav.compareRows(a,b,'name');
+    };
+    return branch(rows.slice().sort(compare),0,[],filters);
   }
-  root.ExamFiles={menu,search,order,annotate,tree};
+  // Learning and the course picker share the same ordered path components.
+  // A directory is identified by its full path, never by its display label.
+  function directory(row){
+    if(Array.isArray(row.directory))return row.directory;
+    return (row.section||'').split(' / ').map(part=>part.trim()).filter(Boolean);
+  }
+  function originalTree(rows,entry,folder){
+    const node=()=>({groups:new Map(),children:[],items:[]}),top=node();
+    for(const row of rows){
+      let parent=top;
+      for(const name of directory(row)){
+        if(!parent.groups.has(name)){
+          const child={...node(),name};
+          parent.groups.set(name,child);
+          parent.children.push(child);
+        }
+        parent=parent.groups.get(name);
+        parent.items.push(row);
+      }
+      parent.children.push({row});
+    }
+    function markup(current,path){
+      return current.children.map(child=>{
+        if(child.row)return entry(child.row);
+        const parts=[...path,child.name];
+        return folder(child.name,parts,child.items,markup(child,parts));
+      }).join('');
+    }
+    return markup(top,[]);
+  }
+  function originalLessons(rows,entry,searching){
+    return originalTree(rows,entry,(name,path,items,content)=>{
+      const id=JSON.stringify([S.user?.id,desk.current()?.id,'lessons-lm',...path]);
+      return `<details class="tree-folder" data-branch="${esc(id)}" ${searching||!closed.has(id)?'open':''}>
+        <summary title="${esc(name)}">${icon('chevron-right')}<span>${esc(name)}</span></summary>
+        <div class="tree-children">${content}</div></details>`;
+    });
+  }
+  root.ExamFiles={menu,search,order,annotate,tree,directory,originalTree,originalLessons};
 })(window);

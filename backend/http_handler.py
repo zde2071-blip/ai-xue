@@ -22,12 +22,26 @@ import traceback
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, unquote, quote, parse_qs
+from original_inputs import local_limit, SCHOOL_MAX_BYTES
 
 
 def route_post(app, path, data):
     if path in ('/api/exams/evidence','/api/schools/handbook'):
         import exam_evidence
         return exam_evidence.read_source(app, data, school=path.endswith('/handbook'))
+    if path in ('/api/schools/matches', '/api/schools/stage', '/api/schools/ai-analyze', '/api/schools/cancel'):
+        import school_intake
+        if path.endswith('/cancel'):
+            return school_intake.cancel(app, data)
+        if path.endswith('/matches'):
+            school_intake.require_ai(app)
+            return school_intake.candidates(data.get('snapshot'))
+        if path.endswith('/stage'):
+            return school_intake.stage(app, data)
+        return school_intake.analyze_course(app, data)
+    if path == '/api/exams/notice-translation':
+        import notice_translation
+        return notice_translation.translate(app, data)
     if path == '/api/exams/material':
         return library_service.save_exam_material(app, data)
     if path == '/api/notebook':
@@ -35,16 +49,30 @@ def route_post(app, path, data):
         return Notebook(vars(app)).action(data)
     if path == '/api/practice':
         return Rounds(vars(app)).action(data)
+    if path == '/api/schools/programme':
+        import school_programme
+        return school_programme.analyze(app, data)
+    if path == '/api/schools/etd':
+        import school_etd
+        return school_etd.search(app, data)
+    if path == '/api/schools/papers':
+        import school_papers
+        return school_papers.manage(app, data)
     if path == '/api/schools/material':
         return school_sync.import_original(app, data)
+    if path == '/api/schools/downloads':
+        return school_sync.download_report(app, data)
     if path == '/api/schools/select':
         return Exams(vars(app)).select_school(data)
     if path == '/api/schools/discover':
         return school_discovery.discover(data.get('id'))
     if path in ('/api/schools/preview', '/api/schools/merge'):
-        return school_sync.sync(vars(app), data, commit=path.endswith('/merge'))
+        import school_assessments
+        return school_assessments.review(app, data, commit=path.endswith('/merge'))
     if path == '/api/exams':
         return Exams(vars(app)).save(data)
+    if path == '/api/exams/calendar-filter':
+        return Exams(vars(app)).calendar_filter(data)
     if path == '/api/exams/scope':
         return Exams(vars(app)).lesson_scope(data.get('id'),data)
     if path == '/api/exams/review':
@@ -264,9 +292,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not item['available'] or item.get('note_id'):
                     raise app.Problem('找不到这份原件。', 404)
                 with app.library_path(item['relative_path']).open('rb') as source:
-                    raw = source.read(15*1024*1024+1)
-                if len(raw)>15*1024*1024:
-                    raise app.Problem('原件超过 15 MB。',413)
+                    raw = source.read(local_limit(item)+1)
+                if len(raw)>local_limit(item):
+                    raise app.Problem('原件超过可预览的大小。',413)
                 return self.preview_document(item['filename'], raw, original[1], original[2],
                                              '/api/library/'+original[1]+'/preview')
             if path == '/api/markdown-file':
@@ -335,8 +363,8 @@ class Handler(BaseHTTPRequestHandler):
                 src = app.library_path(item['relative_path'])
                 if not src.is_file():
                     raise app.Problem('原件已移走，请检查原路径。', 404)
-                if src.stat().st_size > 15 * 1024 * 1024:
-                    raise app.Problem('文件超过 15 MB。')
+                if src.stat().st_size > local_limit(item):
+                    raise app.Problem('原件过大，无法打开。')
                 return self.preview_document(src.name, src.read_bytes(), c['id'], preview_match[2])
             source_text=re.fullmatch(r'/api/courses/([\w-]+)/source-text',path)
             if source_text:
@@ -350,8 +378,8 @@ class Handler(BaseHTTPRequestHandler):
                 src=app.library_path(item['relative_path'])
                 if not src.is_file():
                     raise app.Problem('原件已移走，请检查原路径。', 404)
-                if src.stat().st_size > 15 * 1024 * 1024:
-                    raise app.Problem('文件超过 15 MB。')
+                if src.stat().st_size > local_limit(item):
+                    raise app.Problem('原件过大，无法打开。')
                 return self.respond(src.read_bytes(), content_type=mimetypes.guess_type(src.name)[0] or 'application/octet-stream')
             file = (app.ROOT / 'web' / (path.lstrip('/') or 'index.html')).resolve()
             if not file.is_relative_to((app.ROOT / 'web').resolve()) or not file.is_file():
@@ -422,7 +450,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise app.Problem('请求格式无效。', 403)
             try:
                 length = int(self.headers.get('Content-Length', '0'))
-                if not 0 < length <= 23 * 1024 * 1024:
+                limit = 23 * 1024 * 1024
+                if urlparse(self.path).path in ('/api/schools/material', '/api/schools/handbook'):
+                    limit = (SCHOOL_MAX_BYTES + 2) // 3 * 4 + 65536
+                if not 0 < length <= limit:
                     raise app.Problem('请求数据过大或为空。', 413)
                 data = json.loads(self.rfile.read(length))
             except (ValueError, TypeError):

@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import server as app
+from tests.legacy_school import fixture
 from exam_store import Exams, reminders
 from preparation import Preparation
 from school_discovery import XJTLU, catalog, discover
@@ -36,11 +37,11 @@ class ExamCases(unittest.TestCase):
 
     def preview(self, sample=None):
         sample = sample or snapshot()
-        view = app.route_post('/api/schools/preview', {'snapshot': sample})
+        view = fixture(app, '/api/schools/preview', {'snapshot': sample})
         return {**view, 'snapshot': sample, 'selected': [c['id'] for c in view['changes'] if not c.get('locked')]}
 
     def merge(self, data):
-        return app.route_post('/api/schools/merge', data)
+        return fixture(app, '/api/schools/merge', data)
 
     def test_sparse_ebridge_rows_keep_undated_exams_and_localized_dates(self):
         sample = {'ebridge': {'headers': list(HEADERS), 'rows': [
@@ -430,3 +431,48 @@ class ExamCases(unittest.TestCase):
         extra['lm']['courses'].append({'shortname': 'PHY101-2627-S1', 'id': 9, 'notices': [
             {'id': 99, 'title': 'Empty', 'body': ''}]})
         self.assertTrue(self.merge(self.preview(extra))['check_partial'])
+
+    def test_override_locked_allows_explicit_opt_in_and_preserves_409_by_default(self):
+        saved = self.merge(self.preview())
+        exam_id = saved['exams'][0]['id']
+        self.store.save({'id': exam_id, 'etag': saved['etag'],
+                         'fields': {'scope': 'My custom scope'}})
+        sample = snapshot(room='Room B')
+        sample['lm']['courses'][0]['notices'][0]['body'] = 'Exam scope: Chapters 1-5'
+        preview = self.preview(sample)
+        locked_scope = next(c for c in preview['changes'] if c.get('field') == 'scope')
+        self.assertTrue(locked_scope['locked'])
+        # Bare selected without override_locked still fails with 409
+        with self.assertRaises(app.Problem) as err:
+            self.merge({**preview, 'selected': [locked_scope['id']]})
+        self.assertEqual(err.exception.status, 409)
+        # Explicit override_locked succeeds and clears 'scope' from manual
+        updated = self.merge({**preview, 'selected': [locked_scope['id']],
+                              'override_locked': [locked_scope['id']]})
+        exam = updated['exams'][0]
+        self.assertEqual(exam['scope'], 'Chapters 1-5')
+        self.assertNotIn('scope', exam.get('manual', []))
+
+    def test_plan_does_not_overwrite_ai_parsed_fields_with_handbook_regex(self):
+        sample = snapshot()
+        sample['ebridge']['handbooks'] = [{
+            'course': 'MAT101',
+            'text': 'Final Exam (60% of the module mark)\nScope: Raw English Scope\nWeight: 60%'
+        }]
+        saved = self.merge(self.preview(sample))
+        doc, _, etag, _ = self.store.read()
+        exam_id = saved['exams'][0]['id']
+        doc['exams'][exam_id]['scope'] = '中文 AI 考纲：第1-12周'
+        doc['exams'][exam_id].setdefault('field_sources', {})['scope'] = '课程手册与通知（AI 解析）'
+        self.store.write(doc, etag)
+        preview = self.preview(sample)
+        self.assertFalse(any(c.get('field') == 'scope' for c in preview['changes']))
+
+    def test_preview_reports_calendar_updated(self):
+        sample = snapshot()
+        sample['ebridge']['assessment_calendar'] = 'W1 (07/Sep-13/Sep) | Quiz'
+        first = self.preview(sample)
+        self.assertTrue(first['calendar_updated'])
+        self.merge(first)
+        second = self.preview(sample)
+        self.assertFalse(second['calendar_updated'])

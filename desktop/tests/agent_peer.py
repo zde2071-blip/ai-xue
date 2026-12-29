@@ -51,6 +51,28 @@ def once():
     final = history[-1]['content']
     if final == 'Reply only OK':
         answer = 'OK'
+    elif '值得参考的往年试卷' in history[0]['content']:
+        data = json.loads(final)
+        assert data['history'][0][1:3] == ['CPT107', 'Introductory Calculus']
+        assert 'Private student detail' not in final and 'WRONG101' not in final
+        answer = json.dumps({'matches':[{'course':'MAT101', 'ref':1, 'reason':'均为微积分课程，学期一致。'}]})
+    elif '西浦考核信息核对员' in history[0]['content']:
+        data=json.loads(final)
+        sources=data['sources']
+        assert not any(name in str(sources) for name in ('slides.pdf','intro.pdf','tutorial.pdf','paper-2025.pdf'))
+        guide,=[s for s in sources if s['kind']=='handbook']
+        assert any(s['kind']=='calendar' and 'Final review' in s['body'] for s in sources)
+        assert any(s['kind']=='timetable' and 'Demo Hall' in s['body'] for s in sources)
+        scope,=[s for s in sources if s['kind']=='notice' and 'Limits' in s['body']]
+        rules,=[s for s in sources if s['kind']=='notice' and 'Last paragraph' in s['body']]
+        quote='Final Examination (60%) 13 Jan 2027'
+        ref={'source':guide['id'],'quote':quote}
+        answer=json.dumps({'papers':[],'assessments':[{'key':'final','title':'期末考试','time_type':'fixed','attempt':'normal',**ref,
+            'fields':{'scope':{'value':'Limits','source':scope['id'],'quote':'Exam scope: Limits'},
+                      'requirements':{'value':'No calculator','source':rules['id'],'quote':'No calculator'},
+                      'weight':{'value':'60%',**ref}},'times':[{'date':'2027-01-13',**ref}]}],
+            'notices':[{'id':scope['id'],'status':'related','targets':['final'],'zh':'考试范围为极限。题型为证明。'},
+                       {'id':rules['id'],'status':'related','targets':['final'],'zh':'考试要求为禁止使用计算器。最后一段。'}]})
     elif '你整理一个人的考试复习笔记' in history[0]['content']:
         data=json.loads(final)
         assert '词汇' in data['request'] and len(data['notes'])==2
@@ -58,6 +80,19 @@ def once():
         answer=json.dumps({'moves':[],'create':[{
             'title':'离散数学 · 常用词汇','folder':'词汇','sources':[n['id'] for n in data['notes']],
             'content':'# 离散数学 · 常用词汇\n\n- **reflexive**　自反的。检查每个元素是否都与自己有关。\n- **relation**　关系。有序对构成的集合。\n- **function**　函数。同一输入对应唯一输出。'}]})
+    elif '你是组卷规划助手' in history[0]['content']:
+        data = json.loads(final)
+        assert data['exam']['course'] == 'ADS102'
+        assert 'How many ways' not in final and 'P(A|B)' not in final
+        assert all('id' not in row and 'body' not in row for row in data['catalogue'])
+        lesson, = [row for row in data['catalogue'] if row['kind']=='lesson' and 'Week 5' in row['name']]
+        revised = len(data['dialogue']) > 1
+        if revised:
+            assert data['selected'] == [lesson['ref']]
+        answer = json.dumps({'action':'classroom', 'ready':True, 'title':'Week 5 · 课堂原题',
+                             'reply':'已调整限时。' if revised else '找到了第五周的 Tutorial。',
+                             'focus':'按原顺序保留题目。', 'minutes':30 if revised else 0,
+                             'refs':[lesson['ref']]})
     elif '只摘录所选课件' in history[0]['content']:
         data, _ = json.JSONDecoder().raw_decode(final)
         material, = data['materials']

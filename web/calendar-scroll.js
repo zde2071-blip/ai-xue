@@ -11,7 +11,8 @@
     const today=day(),mode=D.mode,rows=Number(grid.dataset.rows);
     const title=grid.closest('.calendar-canvas').querySelector('h2');
     const first=grid.dataset.start,anchor=D.anchor||today;
-    const hasPeriods=D.data.exams.some(e=>e.date_end);
+    const exams=root.ExamCalendar.visibleExams(D);
+    const hasPeriods=exams.some(e=>e.date_end);
     const cached=D.calendarWindow;
     let fraction=cached?.anchor===anchor&&cached.mode===mode&&cached.start===first?cached.fraction:0;
     // Reserve space in either direction. Only the visible weeks and their
@@ -53,7 +54,7 @@
         let node=elements.get(i);
         if(!node){
           const template=document.createElement('template');
-          template.innerHTML=weekMarkup(D,today,moveDate(first,i*7),start);
+          template.innerHTML=weekMarkup(D,today,moveDate(first,i*7),start,exams);
           node=template.content.firstElementChild;
           elements.set(i,node);
           track.insertBefore(node,after);

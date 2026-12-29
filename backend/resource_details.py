@@ -170,11 +170,13 @@ class Details:
             if not row or not row['available']:self.fail('关联原件不可用，请在详细信息中检查后重试。',409)
             path=self.call('library_path',row['relative_path'])
             try:
-                if path.stat().st_size>original_inputs.MAX_BYTES:self.fail('原件超过 15 MB，请缩小材料范围。',413)
+                if path.stat().st_size>original_inputs.local_limit(row):self.fail('原件过大，请缩小材料范围。',413)
                 raw=path.read_bytes();pages=link.get('pages','')
+                original_inputs.check_original(row, raw)
                 raw=original_inputs.select_pages(row['filename'],raw,pages)
             except (OSError,ValueError):self.fail('无法读取关联原件或指定页码，请检查后重试。',409)
-            files.append({'filename':row['filename'],'raw':raw,'pages':pages})
+            files.append({'filename':row['filename'],'raw':raw,'pages':pages,
+                          **({'school_original':True} if row.get('school_source') else {})})
         if not files:self.fail('没有关联的课件原件，请在详细信息中添加原件。',409)
         return files
 

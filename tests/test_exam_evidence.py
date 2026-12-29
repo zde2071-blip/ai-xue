@@ -9,6 +9,7 @@ import exam_evidence as facts
 from exam_store import Exams
 import school_sync
 import server as app
+from tests.legacy_school import fixture
 from tests.test_exam_store import snapshot
 
 
@@ -43,14 +44,14 @@ class ExaminationSources(unittest.TestCase):
         self.store=Exams(vars(app))
 
     def import_data(self,source):
-        state=app.route_post('/api/schools/preview',{'snapshot':source})
+        state=fixture(app, '/api/schools/preview',{'snapshot':source})
         chosen=[r['id'] for r in state['changes'] if not r.get('locked')]
-        return app.route_post('/api/schools/merge',{**state,'snapshot':source,'selected':chosen})
+        return fixture(app, '/api/schools/merge',{**state,'snapshot':source,'selected':chosen})
 
     def test_one_course_multiple_exams_guide_conflict_roundtrip(self):
         with patch.object(app,'ask',side_effect=AssertionError('automated sync stays local')):
             raw=school()
-            preview=app.route_post('/api/schools/preview',{'snapshot':raw})
+            preview=fixture(app, '/api/schools/preview',{'snapshot':raw})
         self.assertFalse(self.store.view()['exams'])
         conflict,=[c for c in preview['changes'] if c.get('alternative')]
         self.assertEqual(conflict['alternative'],{'source':'e-Bridge','value':'2027-01-12'})
@@ -71,7 +72,7 @@ class ExaminationSources(unittest.TestCase):
         self.assertEqual(self.import_data(raw)['applied'],0)
         saved=self.store.save({'id':f['id'],'etag':current['etag'],'fields':{'date':'2027-01-14'}})
         self.assertNotIn('date',next(x for x in saved['exams'] if x['id']==f['id'])['references'])
-        check=app.route_post('/api/schools/preview',{'snapshot':raw})
+        check=fixture(app, '/api/schools/preview',{'snapshot':raw})
         self.assertTrue(next(c for c in check['changes'] if c.get('field')=='date')['locked'])
         kept=self.import_data(raw)
         self.assertEqual(next(x for x in kept['exams'] if x['id']==f['id'])['date'],'2027-01-14')
@@ -79,9 +80,9 @@ class ExaminationSources(unittest.TestCase):
     def test_two_choices_and_defer_do_not_implicitly_take_timetable(self):
         raw=school()
         def preview():
-            return app.route_post('/api/schools/preview',{'snapshot':raw})
+            return fixture(app, '/api/schools/preview',{'snapshot':raw})
         def commit(p,choices):
-            return app.route_post('/api/schools/merge',{**p,'snapshot':raw,'selected':choices})
+            return fixture(app, '/api/schools/merge',{**p,'snapshot':raw,'selected':choices})
         first=preview()
         conflict,=[c for c in first['changes'] if 'alternative_id' in c]
         new=next(c for c in first['changes'] if c['kind']=='exam' and c['exam_id']==conflict['exam_id'])
@@ -111,7 +112,7 @@ class ExaminationSources(unittest.TestCase):
         raw=school()
         self.import_data(raw)
         raw['ebridge']['rows'][0][2]='2027-01-16'
-        state=app.route_post('/api/schools/preview',{'snapshot':raw})
+        state=fixture(app, '/api/schools/preview',{'snapshot':raw})
         choice,=[c for c in state['changes'] if 'alternative_id' in c]
         self.assertEqual((choice['before'],choice['after'],choice['alternative']['value']),
                          ('2027-01-13','2027-01-13','2027-01-16'))
@@ -243,3 +244,195 @@ class ExaminationSources(unittest.TestCase):
         self.assertIn('Read the sample.',exam['references']['instructions']['evidence'])
         with self.assertRaises(app.Problem):
             app.route_post('/api/exams',update)
+
+    def test_multiline_labels_chapters_sections_and_unambiguous_dates(self):
+        multiline = (
+            'Final Examination 2027/01/15 09:00-11:00\n'
+            'Exam Scope:\n'
+            'Chapters 1 to 6 (Lectures 1-10)\n'
+            'Question Types:\n'
+            '- Section A: 20 MCQs (40%)\n'
+            '- Section B: 3 Short Answer Questions (60%)\n'
+        )
+        parsed = facts.fields_for(multiline)
+        self.assertEqual(parsed['date'], '2027-01-15')
+        self.assertEqual(parsed['start'], '09:00')
+        self.assertEqual(parsed['end'], '11:00')
+        self.assertEqual(parsed['scope'], 'Chapters 1 to 6 (Lectures 1-10)')
+        self.assertIn('Section A: 20 MCQs (40%)', parsed['question_types'])
+        self.assertIn('Section B: 3 Short Answer Questions (60%)', parsed['question_types'])
+
+        prose = (
+            'The final exam covers Chapters 1–5 and consists of 15 MCQs and 2 calculation questions.\n'
+            'Section A: 15 MCQs.\n'
+            'Section B: 2 calculation questions.'
+        )
+        extracted = facts.fields_for(prose)
+        self.assertEqual(extracted['scope'], 'Chapters 1–5')
+        self.assertEqual(extracted['question_types'], '15 MCQs and 2 calculation questions')
+
+        sections_only = 'Section A: 10 MCQs.\nSection B: 3 case studies.'
+        self.assertEqual(facts.fields_for(sections_only)['question_types'], 'Section A: 10 MCQs；Section B: 3 case studies')
+
+        cn = '期末考试时间 2027.01.18 14:00，考试范围包括第1-5章和所有实验内容。'
+        cn_parsed = facts.fields_for(cn)
+        self.assertEqual(cn_parsed['date'], '2027-01-18')
+        self.assertEqual(cn_parsed['scope'], '第1-5章和所有实验内容')
+
+        wrapped = 'Final Exam\nCovers Lectures 1\nto 10\n20 MCQs'
+        with patch.object(app, 'ask', return_value={'scope': 'Covers Lectures 1 to 10', 'question_types': 'invented'}):
+            ai_entry = app.route_post('/api/exams/evidence', {'text': wrapped, 'use_ai': True, 'title': '期末'})['entries'][0]
+        self.assertEqual(ai_entry['fields'], {'scope': 'Covers Lectures 1 to 10'})
+
+    def test_structured_ai_extracts_schedule_scope_question_types_and_exam_sources(self):
+        saved = self.import_data(snapshot())
+        exam = saved['exams'][0]
+        notice = (
+            'Hi everyone, the final exam will take place on 18 Jan 2027 from 9:00 AM to 11:00 AM in FB235.\n'
+            'Topics tested include Linear Algebra and Eigenvalues (Chapters 1 to 4).\n'
+            'Part A has 10 multiple choice questions (40%), Part B has 3 problem solving questions (60%).'
+        )
+        llm_reply = {
+            'fields': {
+                'date': '2027-01-18',
+                'start': '09:00',
+                'end': '11:00',
+                'location': 'FB235',
+                'scope': 'Chapters 1–4（Linear Algebra, Eigenvalues）',
+                'question_types': 'Part A: 10 道选择题 (40%)；Part B: 3 道解答题 (60%)',
+                'weight': '99%',
+            },
+            'quotes': {
+                'date': '18 Jan 2027',
+                'start': '9:00 AM to 11:00 AM',
+                'end': '9:00 AM to 11:00 AM',
+                'location': 'in FB235',
+                'scope': 'Topics tested include Linear Algebra and Eigenvalues (Chapters 1 to 4).',
+                'question_types': 'Part A has 10 multiple choice questions (40%), Part B has 3 problem solving questions (60%).',
+                'weight': 'totally made up quote',
+            },
+        }
+        with patch.object(app, 'ask', return_value=llm_reply):
+            res = app.route_post('/api/exams/evidence', {'exam_id': exam['id'], 'text': notice, 'use_ai': True})
+        row = res['entries'][0]
+        self.assertEqual(row['fields']['date'], '2027-01-18')
+        self.assertEqual(row['fields']['start'], '09:00')
+        self.assertEqual(row['fields']['end'], '11:00')
+        self.assertEqual(row['fields']['location'], 'FB235')
+        self.assertIn('Linear Algebra', row['fields']['scope'])
+        self.assertIn('选择题', row['fields']['question_types'])
+        self.assertNotIn('weight', row['fields'])
+
+        source_reply = {
+            'fields': {'scope': '第1-6周核心内容', 'question_types': '填空与计算'},
+            'quotes': {'scope': '考试占比', 'question_types': '填空与计算'},
+        }
+        with patch.object(app, 'ask', return_value=source_reply):
+            agg = app.route_post('/api/exams/evidence', {
+                'exam_id': exam['id'], 'from_exam_sources': True, 'use_ai': True,
+            })
+        self.assertTrue(agg['entries'][0]['matches_exam'])
+        self.assertEqual(agg['entries'][0]['fields']['question_types'], '填空与计算')
+
+    def test_module_handbook_separate_syllabus_populates_final_exam_scope(self):
+        handbook = (
+            'Module Code: MAT101\n'
+            'Module Title: Calculus and Linear Algebra\n'
+            '1. Module Overview\n'
+            'This module introduces foundational mathematics.\n'
+            '2. Indicative Content\n'
+            '- Limits, continuity and differentiation\n'
+            '- Integration and differential equations\n'
+            '- Matrices, determinants and eigenvalues\n'
+            '3. Assessment\n'
+            'Coursework 40% Week 8\n'
+            'Final Examination\n'
+            '60%\n'
+            '2 hours\n'
+            '4. Reading List\n'
+            'Stewart, Calculus.\n'
+        )
+        raw = snapshot()
+        row = raw['lm']['courses'][0]
+        row['materials'].append({'kind': 'resource', 'id': 19, 'title': 'MAT101_Handbook.txt'})
+        row['handbooks'] = [{'id': 19, **app.route_post('/api/schools/handbook', {
+            'course': 'MAT101',
+            'attachment': {'filename': 'MAT101_Handbook.txt', 'file': base64.b64encode(handbook.encode()).decode()},
+        })}]
+        merged = self.import_data(raw)
+        exam = next(e for e in merged['exams'] if e['title'] == '期末')
+        self.assertIn('Limits, continuity and differentiation', exam['scope'])
+        self.assertIn('Matrices, determinants and eigenvalues', exam['scope'])
+        self.assertEqual(exam['weight'], '60%')
+        self.assertNotIn('Stewart', exam['scope'])
+
+    def test_xjtlu_handbook_ignores_group_project_cw_na_toc_and_resit(self):
+        handbook = (
+            'Syllabus & Teaching Plan\n'
+            'Assessment Details\n'
+            'Syllabus & Teaching Plan\n'
+            'Week Number\n'
+            'Mode of Delivery\n'
+            'Topic\n'
+            'W1\n'
+            'Lecture\n'
+            'Data Types and Control Flow\n'
+            'W2\n'
+            'Lecture\n'
+            'Objects, Classes and Inheritance\n'
+            'Assessment Details\n'
+            'Initial Assessment\n'
+            'Final Group Project (35% of the module mark)\n'
+            'Assessment Type: CW\n'
+            'Duration: N/A\n'
+            'Resit opportunity: S\n'
+            'Weighting\n'
+            '35%\n'
+            'Final Exam (40% of the module mark)\n'
+            'Assessment Type: EXAM\n'
+            'Duration: 2.0 hours\n'
+            'Resit opportunity: S\n'
+            'Brief Description of the Assessment Task\n'
+            'The exam will take place on exam week. Closed book.\n'
+            'Resit Assessment\n'
+            'Coursework (100% of the module mark)\n'
+            'Assessment Type: CW\n'
+            'Duration: N/A\n'
+            'Exam (100% of the module mark)\n'
+            'Assessment Type: EXAM\n'
+            'Duration: 2.0 hours\n'
+        )
+        import exam_evidence
+        rows = exam_evidence.candidates(handbook)
+        self.assertEqual(len(rows), 1)
+        final = rows[0]
+        self.assertEqual(final['title'], '期末')
+        fields = final['fields']
+        self.assertEqual(fields.get('weight'), '40%')
+        self.assertEqual(fields.get('duration'), '2.0 hours')
+        self.assertNotIn('question_types', fields)
+        self.assertIn('Data Types and Control Flow', fields.get('scope', ''))
+        self.assertNotIn('& Teaching Plan', fields.get('scope', ''))
+        self.assertNotEqual(fields.get('weight'), '35%')
+        self.assertNotEqual(fields.get('weight'), '100%')
+        self.assertNotEqual(fields.get('duration'), 'N/A')
+
+    def test_timetable_final_blocks_ai_date_end_and_timing_and_sanitizes_on_read(self):
+        raw = snapshot('2027-01-05')
+        raw['ebridge']['handbooks'] = [{'course': 'MAT101', 'text': 'Syllabus\nWeek 1-12.\nAssessment\nFinal Exam 60%'}]
+        merged = self.import_data(raw)
+        final_id = merged['exams'][0]['id']
+        # Seed previously leaked AI date_end (inverted) and timing onto the e-Bridge final
+        doc, _, etag, _ = self.store.read()
+        doc['exams'][final_id]['date_end'] = '2027-01-03'
+        doc['exams'][final_id]['timing'] = '第一考试周（2026年12月28日至2027年1月3日）'
+        doc['exams'][final_id].setdefault('field_sources', {}).update({
+            'date_end': '课程手册与通知（AI 解析）',
+            'timing': '课程手册与通知（AI 解析）',
+        })
+        self.store.write(doc, etag)
+        # Exams.view() sanitizes on read immediately without touching disk
+        viewed = next(e for e in self.store.view()['exams'] if e['id'] == final_id)
+        self.assertEqual(viewed['date'], '2027-01-05')
+        self.assertNotIn('date_end', viewed)
+        self.assertNotIn('timing', viewed)
