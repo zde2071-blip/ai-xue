@@ -279,6 +279,7 @@ def stage(app, data):
         if terms:
             doc['enrollments'] = terms
         session = {'id': uid(), 'courses': {}, 'pending': pending, 'calendar': calendar, 'timetable': table}
+        session['paper_ids'] = [k for k, r in entries.items() if r['kind'] == 'paper']
         session['original_tables'] = [_course_table(t, bridge_read)
             for t in bridge_read.rows(bridge.get('original_tables', []), 40) if isinstance(t, dict)]
         doc['school_stage'] = session
@@ -331,7 +332,14 @@ def cancel(app, data):
     with app.LOCK:
         doc, _, etag, _ = store.read()
         stage = doc.get('school_stage', {})
-        if not stage or stage.get('confirmed') or data.get('stage') != stage['id']:
+        if not stage or data.get('stage') != stage['id'] or stage.get('cancelled'):
+            return {'cancelled': False}
+        if data.get('retry') is True:
+            # Invalidate the in-flight retry, never the previous review.
+            stage.update(id=uid())
+            store.write(doc, etag)
+            return {'cancelled': True}
+        if stage.get('confirmed'):
             return {'cancelled': False}
         stage.update(id=uid(), cancelled=True)
         doc['check_partial'] = True
@@ -348,7 +356,10 @@ def analyze_course(app, data):
         doc, _, etag, _ = store.read()
         stage = doc.get('school_stage', {})
         info = stage.get('courses', {}).get(course)
-        if not info or data.get('stage') != stage['id'] or data.get('etag') != etag:
+        retry = data.get('retry') is True
+        if (not info or data.get('stage') != stage['id'] or data.get('etag') != etag or stage.get('cancelled')
+                or (stage.get('confirmed') and not retry)
+                or (retry and course not in doc['school_report']['awaiting_ai'])):
             raise Problem('学校资料或考试已变化，请重新同步。', 409)
         sources = sources_for(doc, course)
         cached = doc['school_analysis'].get(course, {})
@@ -390,9 +401,11 @@ def analyze_course(app, data):
         if checked is not None:
             _apply_assessments(doc, course, records, info, checked)
             warnings += checked['warnings']
+            if retry:
+                doc['school_stage']['confirmed'] = False
         for item in doc['school_report']['courses']:
             if item['course'] == course:
-                item['analyzed'] = True
+                item['analyzed'] = not assess or checked is not None
                 item['warnings'] = warnings
         _analysis_status(doc)
         store.write(doc, etag)

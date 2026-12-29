@@ -287,6 +287,7 @@ class Exams:
 
     def view(self, today=None):
         import school_etd
+        from school_review import summary
         from school_discovery import school_id
         doc, rows, etag, warning = self.read()
         resources = [resource_view(r) for r in doc['resources'].values()]
@@ -329,6 +330,7 @@ class Exams:
                 'etag': etag, 'progress_tag': revision, 'warning': warning + status,
                 'school': school_id(doc.get('school', '')), 'last_check': doc.get('last_check', ''),
                 'school_report': doc.get('school_report'),
+                'school_review': summary(doc),
                 'preferred_school': school_id(doc.get('preferred_school','')), 'school_name': doc.get('school_name',''),
                 'check_partial': bool(doc.get('check_partial'))}
 

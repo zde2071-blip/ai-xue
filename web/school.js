@@ -14,7 +14,6 @@
     policy:'使用协议待确认',incomplete:'未能确认全部结果','not-run':'尚未检索',
     unavailable:step==='ebridge'?'未找到考试表':'资料页不可用'
   }[reason]||'资料页不可用');
-  const labels={handbook:'课程手册',exam:'新增考试',arrangements:'考核安排',field:'考试信息',notice:'老师通知',material:'课件',quiz:'在线练习',paper:'往年真题',catalog:'真题库入口'};
   const dialog=()=>document.getElementById('school-dialog');
   const panel=()=>document.getElementById('school-settings');
   const xjtlu='03zmrmn05';
@@ -132,9 +131,9 @@
       throw e;
     }finally{clearTimeout(timer);requests.delete(controller);}
   }
-  function display(title,body,footer=''){
+  function display(title,body,footer='',back=false){
     const el=dialog();
-    el.innerHTML=`<div class="modal-head"><h2 id="school-heading">${esc(title)}</h2>
+    el.innerHTML=`<div class="modal-head">${back?'<button type="button" class="icon-button" data-school="review-back" aria-label="返回">'+icon('chevron-left')+'</button>':''}<h2 tabindex="-1" id="school-heading">${esc(title)}</h2>
       <button class="icon-button" data-school="close" aria-label="关闭">${icon('x')}</button></div>
       <div class="modal-body">${body}<div id="school-error" class="error-message" role="alert"></div></div>
       ${footer?`<footer class="school-footer">${footer}</footer>`:''}`;
@@ -187,6 +186,8 @@
     if(selection()!==xjtlu)return (name||'已选学校')+' · 手动导入';
     if(syncView)return '西浦 · '+syncView.short;
     if(syncResult)return '西浦 · '+syncResult.short;
+    if(pending()?.pending)return '西浦 · 有更新待核对';
+    if(pending()?.retry)return '西浦 · 部分同步，查看详情';
     if(!data.last_check||!data.school_report||canonical(data.school)!==xjtlu)return '西浦 · 待同步';
     if(compact)return '西浦 · '+(data.check_partial?'部分同步':'已同步');
     const last=root.ExamCalendar.postedAt(data.last_check);
@@ -291,7 +292,7 @@
     const state=supported?(desktop?status().replace(/^西浦 · /,''):'请在桌面端同步'):'手动导入';
     const consent=firstSync()&&aiReady();
     const report=desk.data.data.school_report;
-    const review=syncResult&&!syncResult.error&&preview;
+    const review=pending()?.pending||syncResult&&!syncResult.error&&preview&&!preview.confirmed;
     const syncLabel=review?'核对更新':!aiReady()?'连接 AI':consent?'同意并同步':'从学校同步';
     settingsBody(`<div class="school-connection">
       <div class="preference-title"><h2>学校连接</h2>
@@ -371,11 +372,13 @@
       showWorking();
       return;
     }
-    if(syncResult&&(!check||(!syncResult.error&&preview))){
-      if(syncResult.error)return failure(syncResult.error);
-      return drawChanges();
-    }
     if(occupied())return;
+    if(syncResult?.error&&!check)return failure(syncResult.error);
+    if(preview&&syncResult&&(!check||!preview.confirmed)){
+      if(preview.stage&&preview.etag!==desk.data.data.etag&&pending())return resume(true);
+      return reviewUI.draw(preview);
+    }
+    if(pending()?.pending||(!check&&pending()?.retry))return resume();
     if(check&&!bridge.available())return browserHelp();
     if(check&&!aiReady())return setupAI();
     if(!check||!selection()||selection()!==xjtlu)return root.DesktopSettings.open('school',{check});
@@ -456,7 +459,8 @@
         '<button class="outline-button" data-school="cancel-sync">取消同步</button><button class="primary" data-school="confirm-courses">确认并继续</button>');
       syncView.match={show,resolve,matched};
       syncView.short='课程待核对';
-      desk.updateStatus?.();show();
+      desk.updateStatus?.();
+      if(dialog().open||!studying())show();
     });
   }
   function confirmCourses(){
@@ -469,6 +473,7 @@
     delete syncView.match;dialog().close();resolve(selections);
   }
   async function connect(agreeEtd=false){
+    if(pending()?.pending)return open(true);
     if(occupied())return;
     if(!aiReady())return setupAI();
     if(selection()!==xjtlu)return root.DesktopSettings.open('school',{check:true});
@@ -519,23 +524,7 @@
       if(list(start.downloads).length)await refreshMaterials(n);
       if(!live(n))return;
       const tasks=list(start.courses).filter(c=>!c.ready&&c.has_sources);
-      for(const [i,item] of tasks.entries()){
-        if(!live(n))return;
-        updateSync(`${item.course} · AI 核对考核 ${i+1} / ${tasks.length}`,'先看手册，再查两张表，最后逐条核对公告。',`AI 核对 ${i+1}/${tasks.length}`);
-        for(let retry=0;retry<2;retry++){
-          try{
-            const result=await local('/api/schools/ai-analyze',{course:item.course,...state},300000);
-            state.etag=result.etag;
-            issues.push(...list(result.warnings).map(w=>item.course+' · '+w));
-            break;
-          }catch(e){
-            if(!live(n))return;
-            if(e.status===409)throw e;
-            if(!retry&&e.status===502)continue;
-            issues.push(item.course+' · AI 未完成，'+e.message);break;
-          }
-        }
-      }
+      await analyzeCourses(tasks.map(item=>item.course),state,n,issues);
       if(!live(n))return;
       if(list(ebridge?.enrollments).some(row=>selected[row.course])){
         try{
@@ -560,15 +549,15 @@
       else{
         const latest=await local('/api/exams');
         if(!live(n))return;
-        desk.data.data=latest;render();
+        applyData(latest);
       }
       if(!live(n))return;
       changes.changes=changes.changes.filter(c=>c.kind!=='field'||!['area','entrance'].includes(c.field));
-      preview={...changes,downloads,partial:[...new Set(issues)]};
+      prepareReview({...changes,downloads,partial:issues});
       if(!changes.changes.length&&!issues.length&&!list(changes.uncertain).length){
         const saved=await local('/api/schools/merge',{...state,revision:changes.revision,selected:[]});
         if(!live(n))return;
-        desk.data.data=saved;render();
+        applyData(saved);
         syncView=null;syncResult=null;preview=null;
         desk.updateStatus?.();
         if(dialog().open)dialog().close();
@@ -576,7 +565,7 @@
         if(panel())home(info);else toast(info);
         return;
       }
-      finishSync({short:changes.changes.length?'有更新 · 待核对':'部分同步 · 待核对'});
+      finishSync(syncResult);
     }catch(e){
       if(!live(n))return;
       if(syncView?.staging){
@@ -589,171 +578,162 @@
   async function reloadAfterCheck(n){
     try{
       const latest=await local('/api/exams');
-      if(live(n)){desk.data.data=latest;render();}
+      if(live(n)){applyData(latest);}
     }catch{if(live(n))toast('本机资料暂时无法刷新，请稍后重新检查。');}
+  }
+  const reviewUI=root.SchoolReview.create({dialog,display,coverage,resources:()=>list(desk.data.data.resources)});
+  const pending=()=>selection()===xjtlu&&desk.data.data.school_review;
+  function studying(){
+    const view=(typeof S!=='undefined'?S:root.S)?.view;
+    return root.ExamRoom?.active?.()||['learn','overview','original','note','memo','review'].includes(view)||
+      view==='papers'&&!!document.querySelector?.('.paper-original iframe,#compose-text');
+  }
+  function applyData(data){
+    desk.data.data=data;
+    if(!studying())render();
+    else desk.updateStatus?.();
+  }
+  function prepareReview(data,prior){
+    preview=root.SchoolReview.prepare(data,list(desk.data.data.exams),prior);
+    syncResult={short:root.SchoolReview.summary(preview)};
+  }
+  async function resume(fresh=false){
+    const n=invalidate();
+    display('学校同步','<p class="school-help" role="status">正在读取本次同步结果…</p>');
+    try{
+      if(fresh){
+        const data=await local('/api/exams');
+        if(!live(n)||!dialog().open)return;
+        applyData(data);
+      }
+      const run=pending();
+      if(!run){
+        preview=syncResult=null;
+        dialog().close();desk.updateStatus?.();
+        if(panel())home();
+        return toast('本次核对已结束。');
+      }
+      const result=await local('/api/schools/preview',{stage:run.stage,etag:desk.data.data.etag},30000);
+      if(!live(n)||!dialog().open)return;
+      prepareReview({...result,partial:result.warnings});
+      desk.updateStatus?.();
+      if(panel())home();
+      reviewUI.draw(preview);
+    }catch(e){
+      if(!live(n)||!dialog().open)return;
+      display('学校同步',`<p class="school-help" role="alert">${esc(e.message)}</p>`,
+        '<button class="outline-button" data-school="close">稍后</button><button class="primary" data-school="review-refresh">重新读取</button>');
+    }
   }
   function finishSync(result){
     syncResult={...result,agreeEtd:syncView?.agreeEtd===true};syncView=null;
     if(result.error)bridge.release();
     desk.updateStatus?.();
     if(panel())home();
-    if(result.error)failure(result.error);
-    else if(dialog().open||preview.changes.length||preview.partial.length||list(preview.uncertain).length)drawChanges();
-    else toast('已是最新，没有发现新变化。');
+    if(result.error){
+      if(dialog().open||!studying())failure(result.error);
+    }else if(dialog().open)reviewUI.draw(preview);
   }
-  function changeTitle(change){
-    const field=change.field==='date'&&change.slot_key?'安排日期':root.ExamCalendar.fields[change.field];
-    return [change.course,change.title,field].filter(Boolean).join(' · ');
-  }
-  function scheduleText(slot){
-    const due=slot.time_type==='deadline';
-    return [slot.label,slot.date||slot.timing||'日期待定',
-      due?[slot.due_time,'截止'].filter(Boolean).join(' '):[slot.start,slot.end].filter(Boolean).join(' – '),
-      (slot.release_date||slot.release_time)&&[slot.release_date,slot.release_time,'发布'].filter(Boolean).join(' '),slot.release_note,slot.period_days&&'期限 '+slot.period_days+' 天',
-      slot.location,slot.seat&&slot.seat!=='-'&&'座位 '+slot.seat,slot.submission,slot.online_url,
-      slot.duration,slot.admission&&'入场 '+slot.admission].filter(Boolean).join(' · ');
-  }
-  function excerpt(change,value){
-    if(!value)return '未填写';
-    if(change.kind==='field')return value;
-    if(change.kind==='handbook')return value.entries.map(e=>e.evidence).join('\n\n');
-    if(change.kind==='arrangements')return value.map(scheduleText).join('\n');
-    if(change.kind==='exam')return [
-      [value.assessment_type,value.component,value.component_weight&&'项目合计 '+value.component_weight,
-        value.component_rule,value.weight&&'本次 '+value.weight].filter(Boolean).join(' · '),
-      ...(value.arrangements||[value]).map(scheduleText),
-      value.question_types,value.scope,value.requirements,value.scoring].filter(Boolean).join('\n');
-    if(change.kind==='notice'&&value.status==='unrelated')return '更新后与本场考核无关，移出老师提醒，保留原文。';
-    if(change.kind==='notice')return [list(change.targets).join('、'),value.zh||value.body].filter(Boolean).join('\n');
-    return [value.module,value.year,value.updated,value.activity==='folder'?'文件夹':'',value.access==='personal'?'仅供个人学习':''].filter(Boolean).join(' · ');
-  }
-  function changeItem(change){
-    return `<label class="school-change ${change.locked?'locked':''}"><input type="checkbox" name="change" value="${change.id}" ${change.review_only?'data-review-only':''} ${preview.selected.has(change.id)?'checked':''}>
-      <span class="change-description"><strong><span>${labels[change.kind]}</span>${esc(changeTitle(change))}</strong>
-        ${change.before&&(change.kind!=='arrangements'||change.before.length)?`<del>${esc(excerpt(change,change.before))}</del>`:''}
-        <span>${esc(excerpt(change,change.after))}</span>
-        ${change.alternative?`<strong class="guide-conflict">来源有差异 · ${esc(change.alternative.source)} 显示 ${esc(change.alternative.value)}</strong>`:''}
-        ${change.evidence?`<details class="guide-quote"><summary>核对原文</summary><p>${esc(change.evidence)}</p></details>`:''}
-        <small>${esc(change.source)}${change.review_only?' · 场次待确认':''}${change.locked?(change.kind==='arrangements'?' · 勾选后将用以上安排替换原时间和地点':' · 默认保留手动修改，勾选可改用学校值'):''}</small></span></label>`;
-  }
-  function conflict(change){
-    return change.kind==='schedule'||!!change.alternative_id||change.kind==='field'&&change.before&&
-      ['date','due_time','start','admission','end','release_date','release_time','period_days',
-       'location','submission','online_url','duration','seat'].includes(change.field);
-  }
-  function conflictChoice(c){
-    if(c.options){
-      const option=o=>`<label><input type="radio" name="time-${c.id}" value="${o.id}" ${preview.selected.has(o.id)?'checked':''}>
-        <span><small>${esc(o.source)}</small><strong>${esc(o.value)}</strong><q>${esc(o.evidence)}</q></span></label>`;
-      return `<fieldset class="school-dates" data-exam="${esc(c.exam_id)}">
-        <legend class="guide-conflict">${esc(c.course+' · '+c.title)}${c.locked?' · 已手动修改':''}</legend>
-        <div>${c.options.length===1&&c.before?`<label><input type="radio" name="time-${c.id}" value=""><span><small>保留已保存的时间</small><strong>${esc(c.before)}</strong></span></label>`:''}${c.options.map(option).join('')}</div>
-        <div class="date-hint"><span>${c.before?'当前 '+esc(c.before):'暂缓则日期待定'}</span>
-        <label><input type="radio" name="time-${c.id}" value="">暂缓</label></div></fieldset>`;
-    }
-    const item=(id,name,value)=>`<label><input type="radio" name="date-${c.id}" value="${id}" ${preview.selected.has(id)?'checked':''}>
-      <span><small>${esc(name)}</small><strong>${esc(value)}</strong></span></label>`;
-    const earlier=c.alternative;
-    return `<fieldset class="school-dates" data-exam="${esc(c.exam_id)}">
-      <legend class="guide-conflict">${esc(changeTitle(c))}</legend>
-      <div>${earlier?item(c.alternative_id,earlier.source,earlier.value):item('', '保留已保存值',c.before)}
-      ${item(c.id,c.source,c.after)}</div>
-      ${earlier?`<div class="date-hint"><span>${c.before?'当前 '+esc(c.before):'跳过则日期待定'}</span>
-        ${item('','跳过','')}</div>`:''}
-      ${c.evidence?`<details class="guide-quote"><summary>核对原文</summary><p>${esc(c.evidence)}</p></details>`:''}
-    </fieldset>`;
-  }
-  function previewGroups(entries){
-    const exams=new Map(),courses=new Map();
-    for(const change of entries){
-      if(conflict(change))continue;
-      const map=change.exam_id?exams:courses;
-      const key=change.exam_id||change.course||'图书馆';
-      if(!map.has(key))map.set(key,[]);
-      map.get(key).push(change);
-    }
-    return [
-      ...[...exams].map(([key,items])=>{
-        const parent=items.find(c=>c.kind==='exam');
-        const saved=desk.data.data.exams.find(e=>e.id===key);
-        const changes=Object.fromEntries(items.filter(c=>c.kind==='field'&&!c.slot_key&&!c.review_only&&!c.locked).map(c=>[c.field,c.after]));
-        const exam={...saved,...parent?.after,...changes};
-        const title=[items[0].course,exam.title||items[0].title].filter(Boolean).join(' · ');
-        const added=items.find(c=>c.kind==='arrangements');
-        const count=list(exam.arrangements).length+list(added?.after).length;
-        const note=count?count+' 次安排'+(added?.locked?' · 待确认':''):scheduleText(exam);
-        return {title,note,items,exam:true};
-      }),
-      ...[...courses].map(([title,items])=>{
-        const counts=Object.entries({material:'份课件',notice:'条通知',handbook:'份手册',quiz:'个在线练习',paper:'份真题',catalog:'个真题库入口'})
-          .map(([kind,label])=>{const count=items.filter(c=>c.kind===kind).length;return count?count+' '+label:'';});
-        return {title,note:counts.filter(Boolean).join(' · '),items};
-      })
-    ];
-  }
-  function groupRow(group,index){
-    const selected=group.items.some(c=>preview.selected.has(c.id));
-    return `<div class="school-group ${group.exam?'school-group-exam':''}">
-      <details data-school-details="${index}">
-        <summary><strong>${esc(group.title)}</strong><span>${esc(group.note)}</span></summary>
-        <div class="school-group-items"></div>
-      </details>
-      <input type="checkbox" data-school-group="${index}" aria-label="${esc('选择 '+group.title)}"
-        ${selected?'checked':''}>
-    </div>`;
-  }
-  function refreshGroupChecks(){
-    for(const box of $$('[data-school-group]',dialog())){
-      const allItems=preview.groups[box.dataset.schoolGroup].items;
-      const nonReview=allItems.filter(c=>!c.review_only);
-      const items=nonReview.length?nonReview:allItems;
-      const count=items.filter(c=>preview.selected.has(c.id)).length;
-      box.checked=count>0;
-      box.indeterminate=count>0&&count<items.length;
-    }
-    for(const input of $$('input[name=change],.school-dates input',dialog())){
-      if(input.value)input.checked=preview.selected.has(input.value);
+  async function analyzeCourses(courses,state,n,issues,retryOnly=false){
+    for(const [i,course] of courses.entries()){
+      if(!live(n))return;
+      updateSync(`${course} · AI 核对考核 ${i+1} / ${courses.length}`,'先看手册，再查两张表，最后逐条核对公告。',`AI 核对 ${i+1}/${courses.length}`);
+      for(let attempt=0;attempt<2;attempt++){
+        try{
+          const result=await local('/api/schools/ai-analyze',{course,...state,...(retryOnly?{retry:true}:{})},300000);
+          state.etag=result.etag;
+          issues.push(...list(result.warnings).map(w=>course+' · '+w));
+          break;
+        }catch(e){
+          if(!live(n))return;
+          if(e.status===409)throw e;
+          if(!attempt&&e.status===502)continue;
+          issues.push(course+' · AI 未完成，'+e.message);break;
+        }
+      }
     }
   }
-  function drawChanges(){
-    const entries=preview.changes;
-    const conflicts=entries.filter(conflict);
-    preview.groups=previewGroups(entries);
-    preview.selected??=new Set(entries.filter(c=>!c.locked&&!c.review_only&&!conflict(c)).map(c=>c.id));
-    const rows=preview.groups.map(groupRow);
-    const split=preview.groups.filter(group=>group.exam).length;
-    const report=preview.school_report;
-    const downloads=preview.downloads||{};
-    const totals=`课件 ${downloads.materials||0} 份 · 真题 ${downloads.papers||0} 份${downloads.failed?' · '+downloads.failed+' 项待补下载':''}`;
-    const pending=list(preview.uncertain);
-    const uncertain=pending.length?`<section class="school-review school-uncertain"><h3>公告待核对 · ${pending.length} 条</h3>
-      <p class="school-help">暂时无法确定涉及哪场考核，未添加到老师提醒。</p>
-      ${pending.map(r=>`<details><summary>${esc(r.course)} · ${esc(r.title)} <small>${esc(r.updated)}</small></summary>
-        <p>${esc(r.body)}</p></details>`).join('')}</section>`:'';
-    const partial=preview.partial;
-    const areas=[...new Set(partial.map(issue=>issue.includes('课程手册')?'课程手册':
-      ['e-Bridge','Learning Mall','ETD'].find(site=>issue.startsWith(site))||'课程资料'))];
-    const incomplete=partial.length?`<details class="school-check-report"><summary>部分内容未完整读取（${esc(areas.join(' / '))}）</summary>
-      <ul>${partial.map(issue=>`<li>${esc(issue)}</li>`).join('')}</ul>
-      ${report?.unmatched?`<p>${report.unmatched} 门课程暂缓，其他课程正常同步。</p>`:''}${coverage(report)}</details>`:
-      report?`<details class="school-check-report"><summary>本次读取情况</summary>${coverage(report)}</details>`:'';
-    display('核对学校资料',`${conflicts.length?`<section class="school-review school-conflicts"><h3>时间与地点冲突</h3>${conflicts.map(conflictChoice).join('')}</section>`:''}
-      ${split?`<section class="school-review"><h3>考试安排</h3>${rows.slice(0,split).join('')}</section>`:''}
-      ${rows.length>split?`<section class="school-review"><h3>课程资料与通知</h3>${rows.slice(split).join('')}</section>`:''}
-      ${!entries.length?`<div class="no-change">${icon('circle-check')}本次读到的资料没有新变化。</div>`:''}
-      ${uncertain}${incomplete}
-      <p class="school-help">本次已存到本机 · ${esc(totals)}</p>`,
-      `<button class="outline-button" data-school="discard-preview">取消</button>
-       <button class="primary" data-school="merge">${entries.length?'确认导入':'确认已核对'}</button>`);
-    for(const details of $$('[data-school-details]',dialog())){
-      const current=preview;
-      details.addEventListener('toggle',()=>{
-        const body=details.querySelector('.school-group-items');
-        if(preview!==current||!details.open||body.childElementCount)return;
-        body.innerHTML=preview.groups[details.dataset.schoolDetails].items.map(changeItem).join('');
-      });
+  async function retryReview(kind){
+    const prior=preview;
+    if(!prior||prior.saving||prior.stale||syncView)return;
+    const ai=kind==='review-ai',etd=kind==='review-etd',waiting=list(prior.school_report.awaiting_ai);
+    if(ai&&!aiReady()){
+      dialog().close();
+      return setupAI();
     }
-    refreshGroupChecks();
+    if(!ai&&!bridge.available())throw Error('请在 AI 学桌面客户端重试学校资料。');
+    const n=invalidate(),state={stage:prior.stage,etag:prior.etag},issues=[];
+    syncView={title:'重试未完成的同步',stage:'正在准备…',short:'重试中…',run:state.stage,staging:true,retry:true};
+    syncResult=null;
+    showWorking();desk.updateStatus?.();
+    if(panel())syncPanel();
+    try{
+      if(ai)await analyzeCourses(waiting,state,n,issues,true);
+      else{
+        const snapshot={};
+        if(etd)await lookupPapers(snapshot,Object.keys(prior.etd_retry),issues,n);
+        if(!live(n))return;
+        const plan=await local('/api/schools/etd',{action:etd?'retry':'retry-downloads',...state,...snapshot},30000);
+        if(!live(n))return;
+        state.etag=plan.etag;
+        await saveOriginals(plan.downloads,n,state);
+      }
+      if(!live(n))return;
+      const result=await local('/api/schools/preview',state,30000);
+      if(!live(n))return;
+      if(['papers','materials'].includes((typeof S!=='undefined'?S:root.S)?.view))await refreshMaterials(n);
+      else await reloadAfterCheck(n);
+      if(!live(n))return;
+      const other=prior.partial.filter(s=>!(ai&&waiting.some(c=>s.startsWith(c+' · AI'))) &&
+        !(etd&&s.startsWith('ETD'))&&!list(prior.downloads.errors).some(e=>s===e.course+' · '+e.title+' · '+e.reason));
+      prepareReview({...result,partial:[...other,...issues,...list(result.warnings)]},prior);
+      finishSync(syncResult);
+      if(!pending()&&!preview.changes.length)syncResult=null;
+      desk.updateStatus?.();
+    }catch(e){
+      if(!live(n))return;
+      await reloadAfterCheck(n);
+      if(!live(n))return;
+      syncView=null;bridge.release();
+      prior.stale=desk.data.data.etag!==prior.etag||e.status===409;
+      syncResult={short:'重试未完成'};
+      desk.updateStatus?.();
+      if(panel())home();
+      if(dialog().open){
+        reviewUI.draw(prior,prior.stale?'main':'issues');
+        $('#school-error').textContent=e.message;
+      }else toast(e.message);
+    }
+  }
+  async function merge(ignore=false){
+    if(!preview||preview.saving||preview.stale)return;
+    const n=revision,current=preview;
+    const selected=ignore?[]:[...current.selected];
+    if(!ignore&&current.changes.length&&!selected.length&&!current.kept.size)return;
+    const lockedIds=new Set(current.changes.filter(c=>c.locked).flatMap(c=>c.options?c.options.map(o=>o.id):[c.id]));
+    const override_locked=selected.filter(id=>lockedIds.has(id));
+    const {stage,etag,revision:version}=current;
+    const postponed=ignore?[]:root.SchoolReview.postponed(current);
+    current.saving=true;
+    const action=dialog().querySelector?.('[data-school=merge]');
+    if(action)action.textContent='正在保存…';
+    try{
+      const saved=await local('/api/schools/merge',{stage,etag,revision:version,selected,override_locked,postponed},30000);
+      if(!live(n)||current!==preview)return;
+      syncResult=null;preview=null;applyData(saved);desk.updateStatus?.();
+      if(dialog().open)dialog().close();
+      const info=(saved.applied?'已更新 '+saved.applied+' 项':current.changes.length?'已保留原记录':'本次核对已完成')+
+        (postponed.length?'，另有 '+postponed.length+' 项待核对。':'。');
+      if(panel())home(info);else toast(info);
+    }catch(e){
+      if(!live(n)||current!==preview)return;
+      current.saving=false;
+      if(e.status===409)current.stale=true;
+      if(dialog().open){
+        reviewUI.draw(current);
+        if(!current.stale)$('#school-error').textContent=e.message;
+      }else toast(e.message);
+    }
   }
   async function fetchOriginal(row,n,background=false,etag=desk.data.data.etag){
     const paper=row.kind==='paper',items=[];
@@ -820,10 +800,16 @@
     const [data,exams]=await Promise.all([local('/api/study'),local('/api/exams')]);
     if(!live(n))return;
     desk.data.data=exams;
+    // Rebuilding the practice page also tears down its open PDF in WebKit.
+    // The paper directory fetches fresh originals on entry. A dedicated ETD
+    // search or a manual import still refreshes its own list immediately.
+    if(studying()&&(S.view!=='papers'||syncView&&!syncView.targeted)){desk.updateStatus?.();return;}
     await desk.studyData(data);
     if(S.view==='papers'&&root.ExamRoom){
-      await root.ExamRoom.load();
-      if(!live(n))return;
+      const exam=desk.data.examId;
+      try{await root.ExamRoom.load();}
+      catch(e){if(exam===desk.data.examId)throw e;}
+      if(!live(n)||S.view!=='papers'||exam!==desk.data.examId)return;
     }
     render();
   }
@@ -871,23 +857,7 @@
   const paperTools=root.SchoolPapers?.create({desk,dialog,display,local,siteIssue,agreement,searchCourse,refreshMaterials,
     readProgramme,canReadProgramme:()=>selection()===xjtlu&&bridge.available()&&!sample(),
     revision:()=>revision,live,available:()=>bridge.available()&&!sample(),
-    busy:()=>!!(syncView||bridge.busy()||syncResult&&!syncResult.error)});
-  async function merge(){
-    if(!preview)return;
-    const n=revision,current=preview;
-    const selected=[...preview.selected];
-    const lockedIds=new Set(preview.changes.filter(c=>c.locked).flatMap(c=>c.options?c.options.map(o=>o.id):[c.id]));
-    const override_locked=selected.filter(id=>lockedIds.has(id));
-    const {stage,etag,revision:version,downloads}=preview;
-    const action=$('[data-school=merge]');
-    if(action)action.textContent='正在合入…';
-    const saved=await local('/api/schools/merge',{stage,etag,revision:version,selected,override_locked},30000);
-    if(!live(n)||current!==preview)return;
-    desk.data.data=saved;syncResult=null;preview=null;render();desk.updateStatus?.();
-    dialog().close();
-    const info=`已确认 ${saved.applied} 项考核变更${downloads?.saved?'，保存 '+downloads.saved+' 份原件':''}${downloads?.failed?'，'+downloads.failed+' 项待补下载':''}。`;
-    if(panel())home(info);else toast(info);
-  }
+    busy:()=>!!(syncView||bridge.busy()||pending()?.pending||syncResult&&!syncResult.error&&preview&&!preview.confirmed)});
   async function resource(id,download=false){
     if(sample()){toast('示例题录不连接学校，试试题库里的本地练习。');return;}
     const row=desk.data.data.resources.find(r=>r.id===id);
@@ -943,19 +913,18 @@
   }
   async function handle(btn){
     const action=btn.dataset.school;
-    if(action==='close'){dialog().close();return;}
-    if(action==='discard-preview'){
-      syncResult=null;
-      desk.updateStatus?.();
-      if(panel())home();
-      dialog().close();
-      return;
+    if(action==='close'){if(!preview?.saving)dialog().close();return;}
+    if(action==='review-refresh')return resume(true);
+    if(action?.startsWith('review-')&&preview){
+      if(action==='review-ignore')return merge(true);
+      if(['review-ai','review-etd','review-files'].includes(action))return retryReview(action);
+      return reviewUI.handle(preview,btn);
     }
     if(action==='progress')return open();
     if(action==='confirm-courses')return confirmCourses();
     if(action==='cancel-sync'&&syncView){
       if(syncView.cancelling)return;
-      const {run,staging}=syncView;
+      const {run,staging,retry}=syncView;
       syncView.match?.resolve(null);syncResult=null;
       const n=invalidate();
       bridge.release();
@@ -964,12 +933,20 @@
       if(staging){
         updateSync('正在取消同步','保留已保存的原件。','正在取消…');
         if(run){
-          try{await local('/api/schools/cancel',{stage:run});}
+          try{await local('/api/schools/cancel',{stage:run,...(retry?{retry:true}:{})});}
           catch{toast('已停止后续读取，本次分析可能仍在结束。');}
         }
         if(live(n))await reloadAfterCheck(n);
       }
-      if(live(n)){syncView=null;desk.updateStatus?.();if(panel())home();}
+      if(live(n)){
+        if(retry&&preview&&pending()){
+          try{
+            const result=await local('/api/schools/preview',{stage:pending().stage,etag:desk.data.data.etag},30000);
+            if(live(n))prepareReview({...result,partial:result.warnings},preview);
+          }catch{if(live(n))preview=null;}
+        }
+        syncView=null;desk.updateStatus?.();if(panel())home();
+      }
       return;
     }
     if(syncView&&action!=='connect')return;
@@ -1028,64 +1005,13 @@
   }
   document.addEventListener('change',event=>{
     if(event.target.id==='remember-school')preference(event.target.checked);
-    if(!preview?.selected)return;
-    const input=event.target, groups=preview.groups, selected=preview.selected;
-    function choose(change,checked){
-      if(checked)selected.add(change.id);else selected.delete(change.id);
+    if(preview?.selected)reviewUI.change(preview,event.target);
+  });
+  dialog().addEventListener('cancel',event=>{
+    if(preview?.saving){event.preventDefault();return;}
+    if(preview&&preview.page!=='main'&&!syncView&&dialog().querySelector?.('.sync-review')){
+      event.preventDefault();reviewUI.draw(preview);
     }
-    const dateGroup=input.closest('.school-dates');
-    if(dateGroup&&input.checked){
-      for(const radio of $$('input',dateGroup))selected.delete(radio.value);
-      if(input.value){
-        selected.add(input.value);
-        const related=preview.changes.filter(c=>c.exam_id===dateGroup.dataset.exam);
-        const child=related.find(c=>c.options?.some(o=>o.id===input.value));
-        const parent=related.find(c=>c.kind==='exam'||(c.kind==='arrangements'&&
-          c.after.some(s=>s.key===child?.slot_key)));
-        if(parent?.locked&&!selected.has(parent.id)){
-          selected.delete(input.value);
-          toast('请先核对并勾选该任务的新安排。');
-        }else if(parent)choose(parent,true);
-      }
-    }else if(input.dataset.schoolGroup!==undefined){
-      const group=groups[input.dataset.schoolGroup];
-      const unlocked=group.items.filter(c=>!c.locked&&!c.review_only);
-      if(input.checked&&!unlocked.length&&group.items.some(c=>c.kind==='arrangements'&&c.locked)){
-        const details=input.parentElement.querySelector('details');
-        details.open=true;
-        refreshGroupChecks();
-        toast('原安排已有时间或地点，请先核对替换内容。');
-        return;
-      }
-      const pool=input.checked&&unlocked.length?unlocked:group.items.filter(c=>!c.review_only);
-      for(const change of (pool.length?pool:group.items))choose(change,input.checked);
-      if(group.exam&&!input.checked){
-        const id=group.items[0].exam_id;
-        for(const change of preview.changes.filter(c=>c.exam_id===id&&conflict(c))){
-          selected.delete(change.id);
-          selected.delete(change.alternative_id);
-          for(const option of list(change.options))selected.delete(option.id);
-        }
-      }
-    }else if(input.name==='change'){
-      const change=preview.changes.find(c=>c.id===input.value);
-      if(!change)return;
-      choose(change,input.checked);
-      if(change.exam_id){
-        const related=preview.changes.filter(c=>c.exam_id===change.exam_id);
-        if(change.kind==='exam'||change.kind==='arrangements'){
-          const affected=c=>change.kind==='exam'||change.after.some(s=>s.key===c.slot_key);
-          for(const row of related.filter(c=>affected(c)&&(c.kind==='field'||c.kind==='schedule'))){
-            if(!input.checked){choose(row,false);selected.delete(row.alternative_id);for(const option of list(row.options))selected.delete(option.id);}
-            else if(!row.locked&&!row.review_only&&!conflict(row))choose(row,true);
-          }
-        }else if(input.checked){
-          const parent=related.find(c=>c.kind==='exam');
-          if(parent)choose(parent,true);
-        }
-      }
-    }else return;
-    refreshGroupChecks();
   });
   document.addEventListener('input',event=>{
     if(event.target.id!=='school-query'||syncView)return;
@@ -1102,10 +1028,13 @@
     handle(btn).catch(e=>{
       if(e.cancelled||!live(n))return;
       if(dialog().open){
-        if($('#sync-step')||btn.dataset.school==='merge'||e.status===409)failure(e.message);
+        if($('#sync-step')||e.status===409)failure(e.message);
         else $('#school-error').textContent=e.message;
       }else settingsError(e);
-    }).finally(()=>{btn.disabled=false;});
+    }).finally(()=>{
+      btn.disabled=false;
+      if(btn.dataset.school==='merge'&&preview&&btn.isConnected)reviewUI.sync(preview);
+    });
   });
   dialog().addEventListener('close',()=>{
     if(dialog().open)return;

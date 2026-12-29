@@ -341,13 +341,19 @@ def preview(doc, records):
 
 
 def review(app, data, commit=False):
+    from school_review import organize
+    from school_etd import retry_codes
     store = Exams(vars(app))
     with app.LOCK:
         doc, records, etag, _ = store.read()
         stage = doc.get('school_stage', {})
-        if not stage or stage['id'] != data.get('stage') or data.get('etag') != etag:
+        if (not stage or stage.get('cancelled') or stage['id'] != data.get('stage') or data.get('etag') != etag
+                or (commit and stage.get('confirmed'))):
             raise Problem('本机考试或学校资料已更新，请重新核对。', 409)
         changes, bindings, warnings = preview(doc, records)
+        changes, record, finals = organize(doc, records, changes, bindings)
+        settled = set(stage.get('settled', []))
+        changes = [] if stage.get('confirmed') else [c for c in changes if c['id'] not in settled]
         revision = signature([etag, changes])
         if not commit:
             uncertain = []
@@ -360,7 +366,8 @@ def review(app, data, commit=False):
                         source = doc['resources'][ident]
                         uncertain.append({k: source.get(k, '') for k in ('id', 'course', 'title', 'updated', 'body')})
             return {'changes': changes, 'etag': etag, 'revision': revision, 'stage': stage['id'],
-                    'uncertain': uncertain,
+                    'uncertain': uncertain, 'record': record, 'finals': finals,
+                    'confirmed': bool(stage.get('confirmed')), 'etd_retry': retry_codes(doc, records),
                     'school_report': doc['school_report'], 'warnings': warnings}
         if data.get('revision') != revision:
             raise Problem('请重新打开核对结果。', 409)
@@ -370,9 +377,12 @@ def review(app, data, commit=False):
                 raise Problem('请确认要合入的变更。')
             return set(values)
         selected, overrides = selection('selected'), selection('override_locked')
+        postponed = selection('postponed')
         allowed = {k: c for c in changes for k in ([o['id'] for o in c['options']] if c.get('options') else [c['id']])}
         if selected - allowed.keys() or overrides != {k for k in selected if allowed[k].get('locked')}:
             raise Problem('不可合入未核对的内容或覆盖手动修改。', 409)
+        if postponed - {c['id'] for c in changes} or postponed.intersection(allowed[k]['id'] for k in selected):
+            raise Problem('请重新核对暂缓的安排。', 409)
         index = {r['id']: r for r in records}
         deferred = set()
         for c in changes:
@@ -419,7 +429,12 @@ def review(app, data, commit=False):
                 row['school_resolution'] = c['resolution']
             else:
                 field = c['field']
-                _assign(row, field, c['after'], {k: c[k] for k in ('source', 'source_id', 'url', 'evidence', 'basis') if k in c})
+                # A new component name and its total percentage are one
+                # decision. They never modify the individual task weight.
+                fields = [c['component_change'], c] if 'component_change' in c else [c]
+                for part in fields:
+                    ref = {k: part[k] for k in ('source', 'source_id', 'url', 'evidence', 'basis', 'amendment') if k in part}
+                    _assign(row, part['field'], part['after'], ref)
                 manual.discard(field)
                 if field in SCHEDULE:
                     row.pop('school_resolution', None)
@@ -428,13 +443,21 @@ def review(app, data, commit=False):
         for key in bindings.keys() & doc['exams'].keys():
             row = doc['exams'][key]
             validate(index[key])
-            row.update(bindings[key])
+            # A generic project name from a handbook must not erase the
+            # occurrence number already assigned by the assessment calendar.
+            binding = bindings[key]
+            if (installment(row.get('assessment_key', '')) is not None
+                    and installment(binding['assessment_key']) is None):
+                binding = {'school_term': binding['school_term']}
+            row.update(binding)
             if key not in deferred and not doc['check_partial']:
                 for slot in row.get('arrangements', [row]):
                     for window in reminders(slot, date.today()):
                         slot.setdefault('checked', {})[str(window)] = slot['date']
         doc['last_check'] = now()
-        stage['confirmed'] = True
+        stage['confirmed'] = not postponed
+        # A retry against these originals must not re-select declined items.
+        stage['settled'] = sorted(settled | {c['id'] for c in changes if c['id'] not in postponed})
         stage['id'] = signature([stage['id'], revision, sorted(selected)])[:24]
         store.write(doc, etag)
         return {**store.view(), 'applied': len(selected)}

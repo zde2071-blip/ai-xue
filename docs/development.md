@@ -7,6 +7,7 @@
 | 日历、倒计时和考试 | `exam_store.py`、`exam_arrangements.py`、`exam_progress.py`、`web/exam-calendar.js`、`web/exam-editor.js`、`web/calendar-scroll.js`、`tests/test_exam_arrangements.py`、`tests/test_desktop_exam.cjs`、`tests/test_exam_workspace.py`、`tests/test_exam_store.py` |
 | 底部状态与独立设置 | `web/desktop.js`、`web/desktop-settings.js`、`web/learning-templates.js`、`learning_templates.py`、`tests/test_learning_templates.py` |
 | 学校发现、登录与增量合入 | `web/school.js`、`web/school-bridge.js`、`tests/test_school_bridge.cjs`、`school_directory.py`、`school_discovery.py`、`school_sync.py`、`exam_evidence.py`、`web/exam-evidence.js`、`tests/test_exam_evidence.py`、`desktop/shared/school-reader.js`、`desktop/tests/test_macos.py` |
+| 学校更新预览、暂缓确认与单独重试 | `web/school-review.js`、`web/school-review.css`、`backend/school_review.py`、`backend/school_assessments.py`、`backend/school_intake.py`、`backend/school_etd.py`、`tests/test_school_review.py`、`tests/test_school_bridge.cjs` |
 | 历年培养方案、课号比对与补查真题 | `desktop/shared/school-reader.js`、`programme_tables.py`、`school_programme.py`、`school_etd.py`、`web/school-papers.js`、`tests/test_programme_history.py`、`tests/test_school_reader.cjs` |
 | 本机 Agent、线程、附件和流式回包 | `provider_settings.py`、`ai_services.py`、`local_model.py`、`tests/test_agent_selection.py`、`agent_stream.py`、`chat_input.py`、`web/agent-chat.js`、`tests/test_agent_stream.py` |
 | 目录、原件与逐块学习 | `web/study-desk.js`、`web/exam-files.js`、`web/classified-navigation.js`、`web/unit-workspace.js`、`web/source-viewer.js`、`course_dialogue.py`、`course_notes.py` |

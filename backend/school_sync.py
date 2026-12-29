@@ -492,6 +492,25 @@ def download_queue(app, entries):
     return sorted(queue, key=lambda r: ({'failed': 0, 'pending': 1}.get(r.get('download'), 2), r['kind'] != 'paper'))
 
 
+def queue_retry(app, doc, entries):
+    """Keep failed originals visible until a matching verified receipt arrives."""
+    queue = download_queue(app, entries)
+    stage = doc['school_stage']
+    if queue:
+        stage['retry_downloads'] = [r['id'] for r in queue]
+        totals = doc['school_report'].setdefault('downloads', {})
+        errors = totals.setdefault('errors', [])
+        for row in queue:
+            prior = next((e for e in errors if e.get('id') == row['id'] or (
+                not e.get('id') and (e['course'], e['title']) == (row['course'], row['title']))), None)
+            if prior:
+                prior['id'] = row['id']
+            else:
+                errors.append({**{k: row[k] for k in ('id', 'course', 'title')}, 'reason': '下载尚未完成'})
+        totals['failed'] = len(errors)
+    return {'stage': stage['id'], 'downloads': queue}
+
+
 def download_report(app, data):
     """Record individual receipts only after verifying their source, disk size and checksum."""
     import hashlib
@@ -506,6 +525,10 @@ def download_report(app, data):
         receipts = data.get('receipts')
         if not isinstance(receipts, list) or len(receipts) > 5000:
             raise Problem('请检查原件下载记录。')
+        retry = None if targeted else doc['school_stage'].pop('retry_downloads', None)
+        if retry and (len(receipts) != len(retry) or
+                      {r.get('id') for r in receipts if isinstance(r, dict) and isinstance(r.get('id'), str)} != set(retry)):
+            raise Problem('待下载的资料已更新，请重新核对。', 409)
         local = {item['id']: item for item in app.library_items() if item.get('available')}
         counts = {'saved': 0, 'failed': 0, 'catalog': 0, 'unsupported': 0, 'materials': 0, 'papers': 0}
         failed = []
@@ -557,7 +580,7 @@ def download_report(app, data):
             if state == 'unsupported' and expected:
                 state, reason = 'failed', '未能下载目录中的文档'
             if state == 'failed':
-                failed.append({'course': entry['course'], 'title': entry['title'], 'reason': reason or '下载未完成'})
+                failed.append({'id': entry['id'], 'course': entry['course'], 'title': entry['title'], 'reason': reason or '下载未完成'})
             if accepted:
                 if expected:
                     entry['file_versions'] = {actual[name]: version for name, version in expected.items() if name in actual}
@@ -573,7 +596,15 @@ def download_report(app, data):
             doc['etd_settings'][run['course']]['downloads'] = {**counts, 'errors': failed}
             doc.pop('etd_run')
         else:
+            if retry:
+                previous = doc['school_report']['downloads']
+                failed.extend(r for r in previous.get('errors', []) if r.get('id') not in retry)
+                counts = {k: previous.get(k, 0) + v for k, v in counts.items()}
+                counts['failed'] = len(failed)
             doc['school_report']['downloads'] = {**counts, 'errors': failed}
+            if retry:
+                from school_intake import _analysis_status
+                _analysis_status(doc)
         if failed and not targeted:
             doc['check_partial'] = True
         store.write(doc, etag)

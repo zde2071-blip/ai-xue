@@ -130,6 +130,8 @@ function schoolUI({school='',host='browser',online=true,connected=true,api=()=>{
   const channel={postMessage:raw=>messages.push(JSON.parse(raw)),addEventListener(name,fn){listeners[name]=fn;}};
   const window={S:{settings:{connected}},StudyDesktop:{data:{data:{exams:[],preferred_school:school,etag:'t0'}}},DesktopSettings:{open:(...args)=>opened.push(args)},
     addEventListener:(type,fn)=>{listeners[type]=fn;}};
+  window.ExamRoom={active:()=>['mock','retry'].includes(window.S.view)};
+  document.querySelector=q=>window.S.paperOpen&&q.includes('.paper-original iframe')?{}:null;
   if(host==='mac')window.webkit={messageHandlers:{studySchool:channel}};
   if(host==='windows')window.chrome={webview:channel};
   const ctx=vm.createContext({window,document,navigator:{onLine:online},crypto,AbortController,
@@ -140,12 +142,12 @@ function schoolUI({school='',host='browser',online=true,connected=true,api=()=>{
       if(path==='/api/schools/stage')return {stage:'s1',etag:'t1',courses:[],downloads:[],school_report:{}};
       if(path==='/api/exams')return window.StudyDesktop.data.data;
       return api(path,data,signal);
-    },toast:msg=>toasts.push(msg),render(){}});
-  for(const name of ['school-bridge','school']){
+    },toast:msg=>toasts.push(msg),render(){window.S.renders=(window.S.renders||0)+1;}});
+  for(const name of ['school-bridge','school-review','school']){
     vm.runInContext(fs.readFileSync(require.resolve('../web/'+name+'.js'),'utf8'),ctx);
   }
   window.ExamCalendar={postedAt:date=>date.slice(0,10),fields:{}};
-  return {ui:window.StudySchool,dialog,opened,messages,listeners,timers,nodes,toasts,data:window.StudyDesktop.data.data};
+  return {ui:window.StudySchool,state:window.S,dialog,opened,messages,listeners,timers,nodes,toasts,data:window.StudyDesktop.data.data};
 }
 test('legacy school IDs without a report are pending synchronization',()=>{
   const {data,ui}=schoolUI({school:'xjtlu',host:'mac'});
@@ -221,7 +223,7 @@ function click(listeners,action){
   listeners.click({target:{closest:()=>button},preventDefault(){}});
 }
 
-test('closing progress keeps the native request alive and changes open the completed preview',async()=>{
+test('closing progress keeps the native request alive and results wait in the bottom bar',async()=>{
   const snapshot={lm:{courses:[{shortname:'MAT101',id:1}]}};
   const calls=[];
   const {ui,dialog,messages,listeners,timers}=schoolUI({
@@ -249,14 +251,17 @@ test('closing progress keeps the native request alive and changes open the compl
   assert.ok(!messages.some(message=>message.type==='cancel'));
   assert.ok(!messages.some(message=>message.type==='release'));
   assert.equal(timers.size,0);
-  assert.equal(dialog.open,true);
-  assert.equal(ui.status(true),'西浦 · 有更新 · 待核对');
-  assert.match(dialog.innerHTML,/核对学校资料/);
+  assert.equal(dialog.open,false);
+  assert.equal(ui.status(true),'西浦 · 1 项待更新');
+  await ui.open();
+  assert.match(dialog.innerHTML,/学校同步/);
+  assert.doesNotMatch(dialog.innerHTML,/e-Bridge 未找到考试表|ETD 读取超时/);
+  click(listeners,'review-issues');
   assert.match(dialog.innerHTML,/e-Bridge 未找到考试表/);
   assert.match(dialog.innerHTML,/ETD 读取超时/);
   click(listeners,'close');
   await ui.open(true);
-  assert.match(dialog.innerHTML,/核对学校资料/);
+  assert.match(dialog.innerHTML,/学校同步/);
   assert.equal(messages.filter(m=>m.type==='connect').length,1,'checking again must not overwrite a pending review');
 });
 
@@ -304,12 +309,14 @@ test('381 updates render as four exams and eight collapsed course groups',async(
   ui.receive({request:messages[0].request,type:'result',
     snapshot:{lm:{courses:[{shortname:'MAT101',id:1}]}},errors:{ebridge:'no-exam',etd:'no-search'}});
   await check;
+  assert.equal(dialog.open,false);
+  await ui.open();
   assert.equal([...dialog.innerHTML.matchAll(/data-school-group=/g)].length,12);
   assert.equal([...dialog.innerHTML.matchAll(/data-school-details=/g)].length,12);
   assert.doesNotMatch(dialog.innerHTML,/name="change"|Detail 282|<details[^>]*\bopen\b/);
   assert.match(dialog.innerHTML,/MAT101.*2027-01-12 · 09:00 · Hall A · 120 min/s);
-  assert.match(dialog.innerHTML,/部分内容未完整读取/);
-  assert.match(dialog.innerHTML,/确认导入/);
+  assert.match(dialog.innerHTML,/部分资料未完整读取/);
+  assert.match(dialog.innerHTML,/更新 381 项/);
 });
 
 test('locked changes remain clickable and merge passes override_locked',async()=>{
@@ -328,6 +335,7 @@ test('locked changes remain clickable and merge passes override_locked',async()=
   ui.receive({request:messages[0].request,type:'result',
     snapshot:{ebridge:{modules:['MAT101'],rows:[]},lm:{courses:[]},etd:{papers:[]}}});
   await check;
+  await ui.open();
   // Group checkbox is NOT disabled even though all items are locked
   const groupMatch=dialog.innerHTML.match(/<input[^>]*data-school-group="0"[^>]*>/);
   assert.ok(groupMatch,'group checkbox rendered');
@@ -419,5 +427,155 @@ test('optional programme lookup is silent, does not feed ETD and carries a new r
     assert.equal(calls.find(([path])=>path.endsWith('/preview'))[1].etag,success?'t2':'t1');
     assert.equal(calls.some(([path])=>path.endsWith('/programme')),success);
     assert.equal(messages.filter(m=>m.type==='etd').length,1);
+  }
+});
+
+const settle=()=>new Promise(resolve=>setImmediate(resolve));
+function pendingReview(host,api,connected=true){
+  const scene=schoolUI({school:'03zmrmn05',host,connected,api});
+  scene.data.school_review={pending:true,retry:true,stage:'before'};
+  return scene;
+}
+const update=(id,more={})=>({id,exam_id:id,course:'MAT101',title:'测验',kind:'field',field:'scope',before:'',after:'代数',...more});
+
+test('on restart the pending item opens offline without a new native or AI request',async()=>{
+  const requests=[];
+  const {ui,messages,dialog,listeners}=pendingReview('mac',async(path,payload)=>{
+    requests.push([path,payload]);
+    return {changes:[update('a')],stage:'before',revision:'r1',etag:'t0'};
+  },false);
+  assert.match(ui.status(),/待核对/);
+  await ui.open(true);
+  assert.equal(dialog.open,true);
+  assert.match(dialog.innerHTML,/补充 1 项/);
+  assert.equal(requests.length,1);
+  assert.equal(requests[0][0],'/api/schools/preview');
+  assert.deepEqual({...requests[0][1]},{stage:'before',etag:'t0'});
+  click(listeners,'close');
+  await ui.open();
+  assert.equal(requests.length,1);
+  assert.equal(messages.length,0);
+});
+
+test('a conflicting date starts unselected and stays pending when another item is saved',async()=>{
+  const calls=[];
+  const date=update('time',{kind:'schedule',field:'date',options:[
+    {id:'late',source:'公告',value:'2027-01-02'},{id:'early',source:'手册',value:'2027-01-01'}
+  ]});
+  const {ui,dialog,listeners}=pendingReview('windows',async(path,payload)=>{
+    if(path==='/api/schools/preview')return {changes:[date,update('ok')],stage:'before',revision:'r1',etag:'t0'};
+    calls.push(payload);
+    return {exams:[],etag:'t1',applied:1};
+  });
+  await ui.open();
+  assert.equal([...dialog.innerHTML.matchAll(/type="radio"/g)].length,2);
+  assert.doesNotMatch(dialog.innerHTML,/<input type="radio"[^>]*checked/);
+  click(listeners,'merge');
+  await settle();
+  assert.deepEqual([...calls[0].selected],['ok']);
+  assert.deepEqual([...calls[0].postponed],['time']);
+});
+
+test('a time choice selects its exam and is reset when the parent is deselected',async()=>{
+  const calls=[];
+  const date=update('time',{kind:'schedule',exam_id:'parent',field:'date',options:[
+    {id:'late',source:'公告',value:'2027-01-02'},{id:'early',source:'手册',value:'2027-01-01'}
+  ]});
+  const {ui,listeners}=pendingReview('mac',async(path,payload)=>{
+    if(path==='/api/schools/preview')return {changes:[
+      update('exam',{kind:'exam',exam_id:'parent',after:{title:'测验'}}),date,update('ok')],stage:'before',revision:'r1',etag:'t0'};
+    calls.push(payload);
+    return {exams:[],etag:'t1',applied:1};
+  });
+  await ui.open();
+  listeners.change({target:{value:'late',checked:true,closest:()=>({dataset:{decision:'time'}})}});
+  listeners.change({target:{dataset:{schoolGroup:'0'},checked:false,closest:()=>null}});
+  click(listeners,'merge');await settle();
+  assert.deepEqual([...calls[0].selected],['ok']);
+  assert.deepEqual([...calls[0].postponed],[]);
+});
+
+test('a retry reconciles new proposals with earlier checkbox choices and sends only failed courses',async()=>{
+  const actions=[];
+  let round=0,saved;
+  const {ui,dialog,listeners,messages}=pendingReview('mac',async(path,data)=>{
+    actions.push([path,data]);
+    if(path.endsWith('/preview')){
+      const first=!round++;
+      return {stage:'before',revision:first?'r0':'r1',etag:first?'t0':'t2',
+        changes:first?[update('a'),update('b')]:[update('a'),update('b'),update('c')],
+        school_report:{awaiting_ai:first?['ABC101','XYZ102']:[]}};
+    }
+    if(path.endsWith('/merge')){saved=data;return {applied:2,exams:[],etag:'t3'};}
+    return {etag:data.course==='ABC101'?'t1':'t2'};
+  });
+  await ui.open();
+  listeners.change({target:{dataset:{schoolGroup:'0'},checked:false,closest:()=>null}});
+  click(listeners,'review-issues');
+  click(listeners,'review-ai');
+  await settle();
+  assert.match(dialog.innerHTML,/补充 2 项/);
+  const tasks=actions.filter(([path])=>path.endsWith('/ai-analyze')).map(([,data])=>[data.course,data.etag,data.retry]);
+  assert.deepEqual(tasks,[['ABC101','t0',true],['XYZ102','t1',true]]);
+  assert.equal(messages.length,0);
+  click(listeners,'merge');await settle();
+  assert.deepEqual([...saved.selected],['b','c']);
+  assert.equal(saved.etag,'t2');
+});
+
+test('stale save stays on the old review with an explicit reload and never reruns school sync',async()=>{
+  let writes=0,reads=0;
+  const {ui,dialog,messages,listeners}=pendingReview('mac',async path=>{
+    if(path.endsWith('/preview')){
+      reads++;return {stage:'before',etag:'t0',revision:'r'+reads,changes:[update('a')]};
+    }
+    writes++;throw Object.assign(Error('stale'),{status:409});
+  });
+  await ui.open();
+  click(listeners,'merge');await settle();
+  assert.match(dialog.innerHTML,/本机资料已更新/);
+  assert.doesNotMatch(dialog.innerHTML,/data-school="merge"/);
+  click(listeners,'review-refresh');await settle();
+  assert.equal(reads,2);
+  assert.equal(writes,1);
+  assert.equal(messages.length,0);
+  assert.match(dialog.innerHTML,/补充 1 项/);
+});
+
+test('retry ETD searches only remaining authorized codes without including agreement',async()=>{
+  let result,round=0;
+  const {ui,dialog,listeners,messages}=pendingReview('windows',async(path,data)=>{
+    if(path.endsWith('/preview'))return {stage:'before',etag:'t0',revision:'r',changes:[update('a')],
+      etd_retry:round++?{}:{XYZ101:'session',XYZ102:'timeout'}};
+    result=data;
+    return {etag:'t1',downloads:[]};
+  });
+  await ui.open();click(listeners,'review-issues');
+  assert.match(dialog.innerHTML,/重新登录 ETD/);
+  click(listeners,'review-etd');
+  const job=messages.at(-1);
+  assert.equal(job.type,'etd');
+  assert.equal(job.agreeEtd,undefined);
+  assert.deepEqual(job.courses,['XYZ101','XYZ102']);
+  ui.receive({request:job.request,type:'result',snapshot:{etd:{catalog:'/SearchDetail/exams',papers:[],lookups:{XYZ101:'done',XYZ102:'done'}}}});
+  await settle();
+  assert.equal(result.action,'retry');
+  assert.equal(result.stage,'before');
+  assert.deepEqual({...result.etd.lookups},{XYZ101:'done',XYZ102:'done'});
+  assert.doesNotMatch(dialog.innerHTML,/重新登录|未完成/);
+});
+
+test('learning and answering keep the current view, including on complete sync failure',async()=>{
+  for(const view of ['learn','original','note','memo','mock','retry','review','papers']){
+    const {ui,dialog,messages,state}=schoolUI({school:'03zmrmn05',host:'mac'});
+    state.view=view;state.paperOpen=view==='papers';
+    const check=ui.open(true);
+    ui.receive({request:messages[0].request,type:'result',snapshot:{},errors:{ebridge:'timeout',lm:'timeout',etd:'timeout'}});
+    await check;
+    assert.equal(dialog.open,false,view);
+    assert.equal(state.renders||0,0);
+    assert.match(ui.status(true),/超时/);
+    await ui.open();
+    assert.match(dialog.innerHTML,/未完成学校同步/);
   }
 });

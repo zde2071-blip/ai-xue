@@ -1,0 +1,90 @@
+/* Results and their drill-downs share one scrollable dialog. */
+#school-dialog:has(.sync-review){
+  --edge:26px;--quiet:#67676d;--faint:#f6f6f7;
+  width:min(586px,calc(100vw - 24px));max-height:calc(100dvh - 40px);overflow:hidden
+}
+#school-dialog:has(.sync-review) .modal-head{gap:9px;padding:20px var(--edge) 8px}
+#school-dialog:has(.sync-review) h2{font-size:19px;letter-spacing:-.38px;line-height:1.4;margin-right:auto;overflow-wrap:anywhere;outline:none}
+#school-dialog:has(.sync-review) .modal-body{padding:0 var(--edge) 18px;overscroll-behavior:contain}
+#school-dialog [data-school=review-back].icon-button{margin-left:-8px}
+#school-dialog:has(.sync-review) [data-school=close].icon-button{margin-right:-7px}
+#school-dialog:has(.sync-review) .school-footer{flex:none;gap:10px;padding:14px var(--edge);flex-wrap:wrap}
+#school-dialog:has(.sync-review) .school-footer button{min-height:36px;font-size:13px;padding:7px 15px;line-height:20px;border-radius:9px}
+#school-dialog:has(.sync-review) .school-footer .primary{min-width:97px}
+#school-dialog:has(.sync-review) .school-footer .text-button{display:flex;gap:6px;align-items:center;padding-inline:7px;margin-left:-7px;color:#59595e}
+#school-dialog .review-log svg{width:15px;height:15px}
+.sync-review{overflow-wrap:anywhere;line-height:1.55}
+.sync-review p{white-space:pre-wrap}
+.sync-review small{display:block;color:var(--quiet);font-size:13px;line-height:1.65}
+.sync-intro{margin:1px 0 16px;font-size:15px;line-height:1.6;color:#313134}
+.sync-review .sync-intro:last-child{margin-bottom:6px}
+.sync-warning,.sync-line,.sync-stale,.sync-disclosure>summary,.sync-hint,.review-choice label,.sync-field{display:flex;align-items:center}
+.sync-review button:not(.outline-button){text-align:left}
+.sync-warning{width:100%;gap:10px;padding:12px 14px;border-radius:10px;background:#f8f6f1}
+.sync-warning:hover{background:#f4f1ea}
+.sync-warning>svg:first-child{color:#936229;align-self:flex-start;margin-top:2px}
+.sync-warning>span,.sync-line>span,.review-choice label>span{min-width:0;flex:1}
+.sync-warning small{margin-top:3px;color:#726451;line-height:1.55}
+.sync-warning b{font-weight:550;color:#503b20}
+.sync-warning>svg:last-child,.sync-line>svg,.sync-disclosure>summary>svg{width:16px;height:16px;color:#79797d;flex:none}
+.sync-review h3{font-size:13px;font-weight:500;color:var(--quiet);margin:23px 0 6px}
+.sync-review>section:first-child h3{margin-top:10px}
+.sync-item{display:flex;align-items:flex-start;gap:1px;margin:0 -8px 0 -6px}
+.sync-tick{display:flex;padding:12px 6px;cursor:pointer;flex:none}
+.sync-tick input[type=checkbox]{appearance:none;-webkit-appearance:none;width:17px;height:17px;display:grid;place-content:center;background:white;border:1.2px solid #aaa;border-radius:5px;cursor:pointer;margin:0}
+.sync-tick input:checked,.sync-tick input:indeterminate{background:#252527;border-color:#252527}
+.sync-tick input:checked:before{content:"";width:8px;height:4px;border:solid white;border-width:0 0 1.65px 1.65px;transform:translateY(-1px) rotate(-45deg)}
+.sync-tick input:indeterminate:before{content:"";width:9px;height:2px;background:white}
+.sync-review input:focus-visible{outline:2px solid #777;outline-offset:2px}
+.sync-line{flex:1;min-width:0;gap:10px;padding:9px 8px 10px 5px;border-radius:9px}
+.sync-line b,.sync-block b,.review-choice b{font-weight:550;color:#202022}
+.sync-line .sync-description{display:block;margin-top:3px;line-height:1.65;font-size:14px;color:#515155}
+.sync-line small{color:#885821}
+.sync-line:hover,.sync-disclosure>summary:hover,.review-choice label:hover{background:var(--faint)}
+.sync-empty{color:var(--sub);margin:14px 0 6px}
+.sync-stale,.sync-hint{justify-content:space-between;gap:8px;margin-top:10px;color:var(--sub);font-size:13px}
+.sync-stale{color:#80501c}
+.sync-detail{padding:7px 0 4px}
+.sync-detail+.sync-detail{padding-top:16px;margin-top:10px;border-top:1px solid var(--line)}
+.sync-detail>p{font-size:14px;line-height:1.7;margin:3px 0 8px}
+.sync-detail>.sync-lead{font-weight:550;font-size:18px;line-height:1.6;margin:0 0 10px}
+.sync-quote{background:var(--faint);padding:15px 17px;margin:16px 0 5px;border-radius:11px;line-height:1.65;color:#3e3e43}
+.sync-quote>small{font-size:12px;margin:0 0 6px}
+.sync-field{gap:10px;cursor:pointer;margin-bottom:6px}
+.sync-detail:has(.sync-field)>:not(.sync-field){margin-left:25px}
+.sync-disclosure{margin:8px 0 0}
+.sync-disclosure>summary{gap:7px;list-style:none;padding:8px 5px;margin:0 -5px;border-radius:7px;font-size:13px;color:#616166}
+.sync-disclosure>summary::-webkit-details-marker{display:none}
+.sync-disclosure[open]>summary>svg{transform:rotate(90deg)}
+.sync-disclosure>:not(summary){margin-left:23px}
+.sync-disclosure>p,.sync-block>p{font-size:13px;line-height:1.7;color:#57575d;padding:3px 0 6px}
+.sync-review .school-report{border:none;gap:9px;padding:6px 0 4px}
+.sync-review .text-button{color:var(--sub);font-size:13px;text-decoration:underline;text-underline-offset:3px;padding:6px 0}
+.review-choice{border:0;margin:12px 0 2px;min-width:0;padding:0}
+.review-choice+.review-choice{margin-top:22px}
+.review-choice legend{padding:0;margin:0 0 4px;font-size:16px;font-weight:550;max-width:100%}
+.review-choice label{width:100%;padding:12px 10px;margin:5px 0;gap:12px;border:1px solid #e4e4e7;border-radius:10px;cursor:pointer}
+.review-choice label:has(input:checked){background:#f7f7f8;border-color:#444}
+.review-choice input[type=radio]{margin:0 0 0 3px;width:17px;height:17px}
+.review-choice label>span{display:flex;flex-wrap:wrap;gap:5px 12px;align-items:center}
+.review-choice b{font-size:15px;font-variant-numeric:tabular-nums}
+.review-choice small{margin-left:auto}
+.sync-hint{margin:2px 0 0;font-size:12px;min-height:28px}
+@media(max-width:520px){
+  #school-dialog:has(.sync-review){--edge:18px;max-height:calc(100dvh - 24px)}
+  #school-dialog:has(.sync-review) .modal-head{padding-top:14px}
+  #school-dialog:has(.sync-review) .school-footer{gap:7px;padding-block:12px}
+  #school-dialog:has(.sync-review) .school-footer button{padding-inline:10px}
+  .sync-intro{font-size:14px;margin-bottom:13px}
+  .sync-warning{gap:8px;padding:11px 12px}
+  .sync-review h3{margin-top:18px}
+  .sync-detail>.sync-lead{font-size:16px}
+}
+@media(max-width:390px){
+  #school-dialog:has(.sync-review){--edge:14px}
+  #school-dialog .review-log svg{display:none}
+  #school-dialog:has(.sync-review) .school-footer button{font-size:12px;padding-inline:8px}
+  #school-dialog:has(.sync-review) .school-footer .primary{min-width:80px}
+  .sync-intro{font-size:13px}
+}
+@media(forced-colors:active){.sync-tick input[type=checkbox]{appearance:auto}}

@@ -44,7 +44,7 @@ def codes(values, current, previous):
     return checked
 
 
-def collect(doc, records, selected, guides, payload, coverage, only=None):
+def collect(doc, records, selected, guides, payload, coverage, only=None, retry=None):
     # A handbook alias must be unambiguous. An explicit search is scoped to
     # the course chosen by the student, even when two modules share a paper.
     rows = [r for r in records if course_identity(r['course']).upper() in selected]
@@ -72,7 +72,7 @@ def collect(doc, records, selected, guides, payload, coverage, only=None):
             entries[row['id']] = row
             continue
         matched = row['course']
-        if only and matched != only:
+        if (only and matched != only) or (retry is not None and matched not in retry):
             coverage.reject()
             continue
         hits[matched].add(row['id'])
@@ -83,9 +83,9 @@ def collect(doc, records, selected, guides, payload, coverage, only=None):
                 entries[paper['id']] = paper
     if statuses:
         for course in selected:
-            results = dict(manuals.get(course, {}).get('results', {})) if only else {}
+            results = dict(manuals.get(course, {}).get('results', {})) if only or retry else {}
             for code, owners in destinations.items():
-                if course not in owners or only and code != only:
+                if course not in owners or only and code != only or retry is not None and code not in retry:
                     continue
                 status = statuses.get(code, 'not-run')
                 if (not isinstance(status, str) or status not in FAILURES | {'done'} or coverage.rejected
@@ -98,6 +98,63 @@ def collect(doc, records, selected, guides, payload, coverage, only=None):
     return list(entries.values())
 
 
+def retry_codes(doc, records):
+    """Only codes already authorized for this course and still incomplete."""
+    if not doc.get('school_report', {}).get('etd', {}).get('partial'):
+        return {}
+    result = {}
+    for course in doc.get('school_stage', {}).get('courses', {}):
+        config = settings(doc, records, course)
+        for code in [course, *config['previous'], *config['extra']]:
+            state = config['results'].get(code, {}).get('state', 'not-run')
+            if state in FAILURES:
+                result[code] = state
+    return result
+
+
+def _retry(app, store, doc, records, etag, data):
+    from school_intake import _analysis_status, _keep_history
+    from school_sync import queue_retry
+    stage = doc.get('school_stage', {})
+    if not stage or stage.get('cancelled') or stage['id'] != data.get('stage'):
+        raise Problem('本次同步已更新，请重新核对。', 409)
+    report = doc['school_report']
+    if data['action'] == 'retry-downloads':
+        errors = report.get('downloads', {}).get('errors', [])
+        ids = {r['id'] for r in errors if r.get('id')}
+        # Older receipts contain only a title and course. Restrict these to
+        # the same failed course activity, not every file in the library.
+        missing = {(r['course'], r['title']) for r in errors if not r.get('id')}
+        entries = {k: r for k, r in doc['resources'].items()
+                   if r.get('course') in stage['courses'] and r.get('download') in ('failed', 'pending')
+                   and (k in ids or (r['course'], r['title']) in missing)}
+        if not entries:
+            raise Problem('没有可直接重试的原件，请重新检查学校更新。')
+    else:
+        planned = retry_codes(doc, records)
+        payload = data.get('etd')
+        if (not planned or not isinstance(payload, dict) or not isinstance(payload.get('lookups'), dict)
+                or set(payload['lookups']) != planned.keys()):
+            raise Problem('真题检索范围已变化，请重新核对。', 409)
+        courses = stage['courses']
+        guides = [r for r in doc['resources'].values() if r['kind'] == 'handbook' and r['course'] in courses]
+        coverage = ReadCoverage()
+        fresh = collect(doc, records, courses, guides, payload, coverage, retry=planned)
+        entries = {r['id']: r for r in fresh}
+        for key, entry in entries.items():
+            _keep_history(entry, doc['resources'].get(key))
+        doc['resources'].update(entries)
+        seen = set(stage.get('paper_ids', []))
+        seen.update(k for k, r in entries.items() if r['kind'] == 'paper')
+        stage['paper_ids'] = sorted(seen)
+        report['etd'] = {'partial': coverage.partial or bool(retry_codes(doc, records)),
+                         'papers': len(seen), **coverage.report()}
+    result = queue_retry(app, doc, entries)
+    _analysis_status(doc)
+    store.write(doc, etag)
+    return {**result, 'etag': store.read()[2]}
+
+
 def search(app, data):
     from school_intake import _keep_history
     store = Exams(vars(app))
@@ -105,6 +162,8 @@ def search(app, data):
         doc, records, etag, _ = store.read()
         if data.get('etag') != etag:
             raise Problem('考试资料已更新，请重新打开检索设置。', 409)
+        if data.get('action') in ('retry', 'retry-downloads'):
+            return _retry(app, store, doc, records, etag, data)
         exam = next((r for r in records if r['id'] == data.get('exam_id')), None)
         course = course_identity((exam or {}).get('course')).upper()
         if not COURSE.fullmatch(course):
