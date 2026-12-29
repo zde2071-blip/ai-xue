@@ -29,7 +29,8 @@
   function navigation(){
     const label=esc(pathLabel(current()));
     return `<div class="exam-switch">${control('calendar','返回考试日历','calendar-days')}
-      <button data-desk="info" title="考试信息 · ${label}" aria-label="${label} 考试信息"><strong>${label}</strong>${icon('info')}</button></div>
+      <button data-desk="info" title="考试信息 · ${label}" aria-label="${label} 考试信息"><strong>${label}</strong>${icon('info')}</button>
+      ${reading()?`<button class="quiet-action restore-note-tree" data-desk="restore-tree" aria-label="展开笔记目录" aria-expanded="false">${icon('panel-left')}目录</button>`:''}</div>
       ${control('directory',({materials:'课件目录',papers:'试卷目录',notebook:'笔记目录'})[area()]||'目录','panel-left','aria-expanded="false"')}
       <nav class="desk-tabs" aria-label="考试导航">${sections.map(([key,name])=>
         `<button data-desk="${key}" ${area()===key?'aria-current="page"':''}>${name}</button>`).join('')}</nav>`;
@@ -297,12 +298,15 @@
     if(e.key==='Escape'&&$('.desk-body.drawer-open')){
       drawer(false);$('[data-desk=directory]')?.focus();return true;
     }
-    if(e.key==='Escape'&&reading()&&root.StudyDesk.isOpen()&&!S.editing){
+    if(e.key==='Escape'&&reading()&&root.StudyDesk.isOpen()&&!$('.note-tree-folded')&&!S.editing){
       root.StudyDesk.collapse();render();return true;
     }
     if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){
       e.preventDefault();
-      if(reading()&&!S.editing){root.StudyDesk.expand();render();}
+      if(reading()&&!S.editing){
+        root.StudyReview?.keepDirectory?.();
+        if(!root.StudyDesk.isOpen()){root.StudyDesk.expand();render();}
+      }
       if(compact())drawer(true);
       $('#directory-search,#notebook-search,#find-paper')?.focus();
       return true;
@@ -325,7 +329,10 @@
     if(key==='agenda')return root.ExamCalendar.agenda(D);
     if(key==='resits')return root.ExamCalendar.toggleResits(D,button);
     if(key==='notebook'&&(reading()||S.view==='memo'||S.view==='notebook')){
-      if(reading()&&!S.editing&&!root.StudyDesk.isOpen()){root.StudyDesk.expand();render();}
+      if(reading()&&!S.editing){
+        root.StudyReview?.keepDirectory?.();
+        if(!root.StudyDesk.isOpen()){root.StudyDesk.expand();render();}
+      }
       if(compact())drawer(true);
       return;
     }
@@ -367,7 +374,15 @@
       drawer(!$('.desk-body.drawer-open'));
       return;
     }
-    if(key==='tree'&&reading()){root.StudyDesk.toggle();render();return;}
+    if(key==='restore-tree'&&reading()){
+      root.StudyReview.keepDirectory();
+      $('.desk-directory [data-desk=tree]')?.focus({preventScroll:true});
+      return;
+    }
+    if(key==='tree'&&reading()){
+      if(!root.StudyDesk.isOpen())root.StudyReview?.keepDirectory?.();
+      root.StudyDesk.toggle();render();return;
+    }
     if(key==='source-pane'){D.showSource=!D.showSource;if(compact()&&D.showSource)D.hideProgress=true;render();return;}
     if(key==='progress'){D.hideProgress=!D.hideProgress;if(compact()&&!D.hideProgress)D.showSource=false;render();return;}
     if(key==='import')return root.StudyDesk.choose();

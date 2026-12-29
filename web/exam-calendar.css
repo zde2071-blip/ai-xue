@@ -102,6 +102,25 @@
 @container (min-height:130px){
   .day-exams .day-exam strong{white-space:normal;word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 }
+/* Keep a full action line per arrangement, with progress still exposed to assistive technology. */
+[data-calendar-mode=four] .month-cell{padding-inline:6px}
+[data-calendar-mode=four] .day-exams .day-exam{gap:2px;padding:3px 2px}
+[data-calendar-mode=four] .day-exams .exam-meter b{display:none}
+[data-calendar-mode=four] .day-exams .exam-meter [role=progressbar]{height:3px}
+.day-exam-time{font-size:12px;line-height:16px;color:var(--sub);font-variant-numeric:tabular-nums}
+[data-calendar-mode=four] .day-more{
+  position:relative;inset:auto;flex:none;margin:3px 0 0;padding:3px 1px;
+  background:#edf3fc;color:#315686;font-size:12px;font-weight:550;line-height:16px;white-space:nowrap
+}
+[data-calendar-mode=four] .day-more:hover,[data-calendar-mode=four] .day-more:focus-visible{background:#dfeafa}
+@container (max-height:155px){
+  [data-calendar-mode=four] .day-exams:has(>.day-exam:nth-child(2)) .day-exam{padding-block:1px;gap:1px}
+  [data-calendar-mode=four] .day-exams:has(>.day-exam:nth-child(2)) strong{display:block;white-space:nowrap;line-height:17px}
+}
+@container (max-width:110px){
+  [data-calendar-mode=four] .day-exams .day-exam strong{font-size:12px}
+  [data-calendar-mode=four] .day-more{font-size:11px}
+}
 .countdown-entry{width:100%;display:flex;gap:13px;align-items:center;padding:21px 3px;border-bottom:1px solid var(--hair);text-align:left;position:relative;isolation:isolate}
 .countdown-entry:first-child{padding-top:14px}
 .countdown-entry:before{content:"";inset:4px -10px;position:absolute;border-radius:10px;z-index:-1}

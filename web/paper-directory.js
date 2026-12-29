@@ -210,13 +210,29 @@
       ${q.options?.length?`<div class="answer-options">${q.options.map((option,j)=>`<div class="answer-option"><span class="answer-letter">${letter(j)}</span><span class="markdown">${md(option)}</span></div>`).join('')}</div>`:''}
       </section>`).join('')}</div>`;
   }
+  function nextReviewQuestion(record){
+    // The history includes older grades and retries. Only this answer sheet
+    // can tell us which question still needs attention.
+    return record.questions.find(q=>{
+      const row=R.data.review.find(item=>item.id===q.id);
+      const grade=row?.attempts.find(entry=>entry.id===record.id);
+      if(!grade)return false;
+      // A note (even a finished one) doesn't grade an unanswered self-check.
+      if(grade.correct==null)return true;
+      if(grade.correct || record.reviewed_at)return false;
+      return !row.events?.some(event=>event.attempt_id===record.id &&
+        (event.kind==='understood' || event.kind==='cause' && !event.missing));
+    });
+  }
   function history(p,records,memo){
     const latest=records[0],key=attr(p.id);
+    const next=nextReviewQuestion(latest);
     return `<div class="paper-completed">
       <p>${summary(latest)}</p><div class="paper-actions">
-      ${memo?button('memo','复盘笔记','notebook-pen','quiet-action',attr(memo.id)):button('attempt','复盘答卷','file-check-2','quiet-action',attr(latest.id))}
+      ${next?button('attempt','继续复盘','file-check-2','primary',`${attr(latest.id)} data-question="${esc(next.id)}"`):''}
+      ${memo?button('memo','复盘笔记','notebook-pen','quiet-action',attr(memo.id)):next?'':button('attempt','复盘答卷','file-check-2','quiet-action',attr(latest.id))}
       ${mistakeIds(p).length?button('redoMistakes','重做错题','','outline-button',key):''}
-      ${button('quick','重做整卷','','primary',key)}</div>
+      ${button('quick','重做整卷','',next?'outline-button':'primary',key)}</div>
       <details class="paper-rounds"><summary>历次答卷 <span>${records.length} 次</span>${icon('chevron-down')}</summary>
         ${records.map((a,i)=>`<button data-room="attempt" ${attr(a.id)}><strong>第 ${records.length-i} 次</strong>
           <span>${a.mode==='retry'?'单题重做':a.mode==='subset'?'选题':'整卷'}</span><time>${formatDate(a.submitted_at)}</time>${icon('chevron-right')}</button>`).join('')}

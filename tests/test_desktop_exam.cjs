@@ -210,8 +210,26 @@ test('same-day exams are sorted by time, ranges span each day, overflow opens th
   assert.doesNotMatch(two,/class="day-more"/);
   records.push({...entry,id:'late',start:'17:00'});
   const home=render('calendar',false).split('<aside class="exam-sidebar"')[0];
-  assert.match(home,/class="day-more".*aria-label="查看 [^"]+ 全部考试">\+1/);
+  assert.match(home,/class="day-more".*aria-label="查看 [^"]+ 全部考试，另 1 项">另 1 项/);
   assert.equal((home.match(/data-exam="range"/g)||[]).length,1);
+});
+
+test('four-week cells keep time, action and the kind of overflow tied to each arrangement',()=>{
+  const {entry,desk,render}=fixture();
+  const slot=(key,label,fields)=>({key,label,date:entry.date,...fields});
+  const steps=[slot('quiz','随堂测验',{time_type:'fixed',start:'13:30'}),
+    slot('report','提交报告',{time_type:'deadline',due_time:'23:59'})];
+  desk.data.data.exams=[entry,{...entry,id:'other',title:'项目',arrangements:steps}];
+  const grid=()=>render('calendar',false).split('<aside class="exam-sidebar"')[0];
+  const html=grid();
+  assert.match(html,/09:00 开考/);
+  assert.match(html,/data-slot="quiz"[^]*随堂测验[^]*13:30 开始/);
+  assert.match(html,/>另 1 项截止</);
+  assert.equal((html.match(/role="progressbar"/g)||[]).length,2);
+  desk.data.data.exams.shift();
+  assert.match(grid(),/23:59 截止/);
+  steps[1].due_time='';
+  assert.match(grid(),/截止时间待定/);
 });
 
 test('exam workspace has three short tabs, calendar back and one contextual info action',()=>{
@@ -474,6 +492,25 @@ test('SSE error conditions preserve the status and never accept truncated answer
                        e=>e.message==='conflict'&&e.status===409);
   await assert.rejects(readEvents(chunks('event: delta\ndata: {"text":"first"}\n\n'),()=>{}),/连接中断/);
 });
+test('two open note tools temporarily make room without changing stored widths',()=>{
+  const {fitNote}=require('../web/pane-resize.js');
+  const prefs=Object.freeze({left:340,right:340});
+  const small=fitNote(1160,234,prefs);
+  assert.equal(small.hide,true);
+  assert.ok(1160-small.left-small.right>=560);
+  assert.equal(fitNote(1160,234,prefs,true).hide,false);
+  assert.equal(fitNote(1440,284,prefs).hide,false);
+  assert.equal(fitNote(1440,284,{left:300,right:340}).hide,true);
+  assert.equal(fitNote(1339,234,prefs).hide,false);
+  assert.equal(fitNote(1338,234,prefs).hide,true);
+  assert.equal(fitNote(1160,0,prefs).hide,false);
+  const sized={left:340,right:340,customLeft:true};
+  assert.equal(fitNote(1440,284,sized).left,340);
+  assert.equal(fitNote(1440,284,sized).hide,true);
+  assert.equal(fitNote(1440,284,sized,false,false).hide,false,'freeze the directory until the pointer is released');
+  assert.equal(fitNote(1440,284,prefs,false,true).hide,true);
+});
+
 test('user pane preferences never push the progress panel off the desktop',()=>{
   const {fit}=require('../web/pane-resize.js');
   const saved={directory:500,source:800,progress:440};
@@ -647,6 +684,32 @@ test('paper directory stays unified while direct record links still render',()=>
     assert.equal(html.includes('class="mistake-row"'),view==='mistakes');
     assert.doesNotMatch(html,/total-count|review-index|paper-drop"|0 次重做/);
   }
+});
+
+test('paper actions resume the first unresolved question of the newest answer sheet only',()=>{
+  const {room,render}=fixture();
+  const questions=['right','wrong','self'].map(id=>({id,type:'written',prompt:id,options:[]}));
+  const paper={id:'p',title:'Test',questions};
+  const latest={id:'new',paper_title:'Test',paper_id:'p',questions,mode:'full',submitted_at:12345};
+  const review=questions.map((q,i)=>({id:q.id,wrong_count:1,events:[],
+    attempts:[{id:'old',correct:false},{id:'new',correct:[true,false,null][i]}]}));
+  room.R.data={drafts:[],shelf:['p'],attempts:[],papers:[paper],materials:[],review};
+  const actions=()=>render('papers').split('class="paper-stage"')[1];
+  assert.match(actions(),/class="primary" data-room="quick"[^>]+>开始作答/);
+  room.R.data.attempts.push({...latest,id:'old'},latest);
+  assert.match(actions(),/class="primary" data-room="attempt" data-id="new" data-question="wrong".*继续复盘/);
+  review[1].events.push({kind:'understood',attempt_id:'new'});
+  assert.match(actions(),/data-question="self"/);
+  latest.reviewed_at=12400;
+  room.R.data.review_notes={p:{id:'memo'}};
+  const html=actions();
+  assert.match(html,/data-question="self".*继续复盘/);
+  for(const text of ['重做整卷','重做错题','复盘笔记','历次答卷'])assert.ok(html.includes(text));
+  assert.equal(room.R.data.attempts.length,2);
+  assert.equal(room.R.data.drafts.length,0);
+  review[2].attempts[1].correct=true;
+  assert.doesNotMatch(actions(),/继续复盘/);
+  assert.match(actions(),/class="primary" data-room="quick"[^>]+>重做整卷/);
 });
 
 test('agenda has a single combined meter per exam, including repeat assessments for one course',()=>{

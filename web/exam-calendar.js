@@ -187,6 +187,17 @@
         <div class="calendar-track">${Array.from({length:rows},(_,i)=>weekMarkup(D,today,moveDate(first,7*i),first,exams)).join('')}</div>
         <div class="period-empty">这段时间没有考试</div></div>`;
   }
+  function cellTime(exam){
+    if(exam.date_end)return '至 '+label(exam.date_end);
+    const action=exam.time_type==='deadline'?'截止':category(exam)==='考试'?'开考':'开始';
+    return moment(exam)?moment(exam)+' '+action:action+'时间待定';
+  }
+  function remainingItems(hidden){
+    const deadlines=hidden.filter(e=>e.time_type==='deadline').length;
+    if(deadlines===hidden.length)return `另 ${deadlines} 项截止`;
+    if(deadlines)return `另 ${hidden.length} 项 · ${deadlines} 截止`;
+    return `另 ${hidden.length} 项`;
+  }
   function weekMarkup(D,today,monday,first,rows=visibleExams(D)){
     return `<div class="calendar-week" data-monday="${monday}">${Array.from({length:7},(_,i)=>{
         const date=moveDate(monday,i);
@@ -197,15 +208,18 @@
         const dayButton=`data-desk="${scheduled.length?'day':'add'}" data-date="${date}"`;
         const outside=D.mode==='month'&&date.slice(0,7)!==D.month;
         const countdown=dateBadge(exams,date,today);
+        const four=D.mode==='four';
+        const more=exams.length>2 && (four?remainingItems(exams.slice(2)):'+'+(exams.length-2));
         return `<div class="month-cell ${now?'is-today':''} ${outside?'is-outside':''} ${daysLeft<0?'is-past':''}" ${now?'aria-current="date"':''}>
           <button class="cell-date" ${dayButton} data-short="${Number(date.slice(5,7))}月${Number(date.slice(8))}日" aria-label="${date} ${countdown?'距考试还有 '+daysLeft+' 天，':''}${scheduled.length?'查看考试':'添加考试'}">
             ${date.endsWith('-01')?`<small>${Number(date.slice(5,7))}月</small>`:''}<span>${Number(date.slice(8))}</span>
             ${countdown}</button>
-          ${exams.length>2?`<button class="day-more" ${dayButton} aria-label="查看 ${date} 全部考试">+${exams.length-2}</button>`:''}
           <div class="day-exams">${exams.slice(0,2).map(e=>`<button ${examAttrs(e)} class="day-exam">
-            <strong>${esc(cellName(e))}${e.date_end?' · 至 '+esc(label(e.date_end)):''}</strong>
+            <strong>${esc(cellName(e))}${!four&&e.date_end?' · 至 '+esc(label(e.date_end)):''}</strong>
+            ${four?`<span class="day-exam-time">${esc(cellTime(e))}</span>`:''}
             ${meter(e.progress?.percent??0,'复习完成度')}</button>`).join('')}
           </div>
+          ${exams.length>2?`<button class="day-more" ${dayButton} aria-label="查看 ${date} 全部考试${four?'，'+more:''}">${more}</button>`:''}
         </div>`;
       }).join('')}</div>`;
   }

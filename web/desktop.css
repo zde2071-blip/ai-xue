@@ -207,4 +207,10 @@ button > svg[aria-hidden="true"],summary > svg[aria-hidden="true"]{pointer-event
 }
 
 .desk-body.view-note{position:relative}
+.exam-switch .restore-note-tree,.desk-body.note-tree-folded>.desk-directory{display:none}
+.exam-shell:has(.note-tree-folded) .restore-note-tree{
+  display:flex;order:3;align-items:center;gap:5px;flex:none;
+  padding:6px 9px;background:var(--hover);color:var(--ink);border-radius:7px;font-size:13px
+}
+.restore-note-tree svg{width:16px;height:16px}
 .desk-body.view-note>.tree-expand{position:absolute;top:10px;left:10px;z-index:20}

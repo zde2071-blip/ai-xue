@@ -28,7 +28,22 @@
     }
     return result;
   }
-  if(typeof module!=='undefined'&&module.exports){module.exports={fit};return;}
+  // Compute from the requested directory width even when it is temporarily
+  // hidden. Measuring the expanded document instead would toggle every frame.
+  function fitNote(width,directory,prefs,keepDirectory=false,held){
+    // Match the compact annotation column until the student chooses a width.
+    const left=directory && prefs.left===340 && !prefs.customLeft ? 205 : prefs.left;
+    const right=prefs.right;
+    // Moving the directory also moves the grip. Defer that decision while dragging.
+    const hide=!!directory && !keepDirectory && (held ?? (width-directory-left-right<560));
+    const available=width-(hide?0:directory);
+    const center=hide?560:340;
+    let excess=Math.max(0,left+right+center-available);
+    const cut=Math.min(excess,right-240);
+    return {hide,left:Math.max(200,left-excess+cut),right:right-cut};
+  }
+  if(typeof module!=='undefined'&&module.exports){module.exports={fit,fitNote};return;}
+  root.StudyPanes={fitNote,queue};
   let widths={},drag=null,queued=false,priority='';
   const handles=new Map();
   try{
@@ -55,6 +70,7 @@
     grip.addEventListener('pointerdown',event=>{
       if(event.button!==0)return;
       event.preventDefault();
+      if(key==='directory')root.StudyReview?.keepDirectory?.();
       drag={key,sign,x:event.clientX,width:grip.pane.offsetWidth};
       priority=key;
       grip.setPointerCapture(event.pointerId);
@@ -63,6 +79,7 @@
     grip.addEventListener('keydown',event=>{
       if(!['ArrowLeft','ArrowRight','Home'].includes(event.key))return;
       event.preventDefault();
+      if(key==='directory')root.StudyReview?.keepDirectory?.();
       if(event.key==='Home'){delete widths[key];priority='';}
       else{
         priority=key;

@@ -162,7 +162,7 @@ button.status-step:hover,.status-step.current{background:#f4f4f4;color:var(--ink
 .agent-files input.agent-pages:not([type]){width:88px;font-size:12px;padding:3px 5px;border-radius:5px}
 .discussion-drawer .stream-output{font-size:14px}
 .discussion-drawer .thread-message.user{font-size:14px;border-radius:16px;background:#f4f4f4;padding:10px 13px}
-.review-active .desk-body:has(.desk-directory) .review-document-body>.review-annotations{flex-basis:min(var(--review-left),205px)}
+.review-active:not(.discussion-open) .desk-body:has(.desk-directory) .review-document-body>.review-annotations{flex-basis:min(var(--review-left),205px)}
 .review-active .note-metadata{display:none}
 
 /* One lesson and its confirmed progress, within the current exam. */

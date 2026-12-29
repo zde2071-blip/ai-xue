@@ -333,7 +333,7 @@
     original:btn=>modalContent(material(btn.dataset.id)?.title||material(btn.dataset.id)?.filename||'原卷',`<div class="paper-original">${original(btn.dataset.id)}</div>`),
     removeQuestion:btn=>{btn.closest('fieldset').remove();renumber();},
     resume:btn=>desk.go('mock',desk.data.examId,[btn.dataset.id]),
-    attempt:btn=>root.ExamRoom.openReview(btn.dataset.id),
+    attempt:btn=>root.ExamRoom.openReview(btn.dataset.id,btn.dataset.question),
     mistake:btn=>{
       const row=R.data.review.find(r=>r.id===btn.dataset.id);
       if(row)return root.ExamRoom.openReview(row.last,row.id);
