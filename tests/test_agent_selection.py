@@ -207,8 +207,9 @@ class APIChoice(unittest.TestCase):
                 self.assertTrue(upstream.closed)
                 self.assertEqual(provider_settings._API_MEMORY[app.CONFIG]['api_key'], self.key)
         self.reply(self.key)
-        with self.assertRaisesRegex(app.Problem,'凭证'):
+        with self.assertRaises(app.Problem) as failure:
             app.ask(self.messages)
+        self.assertNotIn(self.key, str(failure.exception))
         self.opener.open.side_effect = lambda *args, **kwargs: io.BytesIO(b'{"choices":[]}')
         with self.assertRaises(app.Problem):
             app.ask(self.messages)

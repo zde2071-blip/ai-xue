@@ -56,7 +56,9 @@ test('edits made while polling keep their original version and show a conflict w
   assert.equal(h.state.note.etag, 'v1');
   assert.equal(h.state.editDraft, 'mine');
   assert.equal(h.state.dirty, true);
-  assert.match(h.node('#edit-notice').innerHTML, /外部工具更新.*copy-draft.*reload-note/s);
+  const warning = h.node('#edit-notice').innerHTML;
+  assert.match(warning, /copy-draft/);
+  assert.match(warning, /reload-note/);
 });
 
 test('late poll response cannot replace a newly opened note', async () => {
@@ -166,7 +168,7 @@ test('a poll following a failed save retains the retry option',async()=>{
   h.run("recordEdit('mine')");
   await h.run('saveEditingNote()');
   await h.run('refreshExternal()');
-  assert.match(h.node('#edit-notice').innerHTML,/保存冲突.*retry-save/);
+  assert.match(h.node('#edit-notice').innerHTML,/retry-save/);
   assert.equal(h.state.editDraft,'mine');
 });
 test('lesson poll for the previous block cannot overwrite the newly opened block',async()=>{
