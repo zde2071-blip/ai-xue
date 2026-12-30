@@ -70,6 +70,13 @@
     function draftInput(){
       return $('.etd-more').open?$('#etd-code').value.trim():'';
     }
+    function syncConsent(){
+      const consent=$('#etd-consent');
+      if(!consent)return;
+      for(const button of dialog().querySelectorAll('[data-etd=search],[data-etd=retry]')){
+        button.disabled=!consent.checked;
+      }
+    }
     function updateActions(){
       const {extra,config}=editing;
       const dirty=!!draftInput()||extra.length!==config.extra.length||extra.some(c=>!config.extra.includes(c));
@@ -83,6 +90,7 @@
       $('.etd-list').innerHTML=codeRows();
       $('.programme-history').innerHTML=historyRows();
       updateActions();
+      syncConsent();
       icons();
     }
     async function discover(button){
@@ -90,7 +98,7 @@
       const choice=$('#programme-choice')?.value||'';
       if(editing.options&&!choice)throw Error('请先选择专业。');
       const label=button.textContent;
-      const controls=[...dialog().querySelectorAll('[data-etd]:not(:disabled),#programme-choice')];
+      const controls=[...dialog().querySelectorAll('[data-etd]:not(:disabled),#programme-choice,#etd-consent')];
       for(const control of controls)control.disabled=true;
       try{
         const result=await readProgramme({exam_id,etag},n,choice,msg=>{button.textContent=msg;});
@@ -112,6 +120,17 @@
       const curr=context();
       if(!curr.config)throw Error('请先核对这门课的课程代码。');
       editing={...curr,extra:[...curr.config.extra]};
+      const desktop=available();
+      const footer=desktop?`<div class="etd-consent">
+          <label><input type="checkbox" id="etd-consent" checked aria-label="同意 ETD 真题使用协议">同意</label>
+          <button type="button" aria-expanded="false" aria-controls="etd-policy">《ETD 真题使用协议》</button>
+        </div>
+        <div class="etd-submit">
+          <button hidden class="outline-button" data-etd="save">仅保存</button>
+          <button class="primary" data-etd="search">检索真题</button>
+        </div>
+        <div id="etd-policy" hidden>${agreement('开始检索')}</div>`:
+        '<button hidden class="primary" data-etd="save">保存</button>';
       display('查找历年真题',`<section class="etd-settings">
         ${note?`<p class="school-help" role="status">${esc(note)}</p>`:''}
         <div class="etd-list">${codeRows()}</div>
@@ -123,9 +142,14 @@
           <div class="programme-info">${programmeInfo()}</div>
         </details>
         <p class="school-caption etd-scope">保存后，下次同步也会用这些课号查找本课真题。</p>
-        ${available()?agreement('检索'):'<p class="school-caption">可先保存课号，再从桌面客户端检索。</p>'}
-        </section>`,
-        `<button hidden class="${available()?'outline-button':'primary'}" data-etd="save">${available()?'仅保存':'保存'}</button>${available()?'<button class="primary" data-etd="search">检索真题</button>':''}`);
+        ${desktop?'':'<p class="school-caption">可先保存课号，再从桌面客户端检索。</p>'}
+        </section>`,footer);
+      $('#etd-consent')?.addEventListener('change',syncConsent);
+      $('[aria-controls=etd-policy]')?.addEventListener('click',event=>{
+        const policy=$('#etd-policy');
+        policy.hidden=!policy.hidden;
+        event.currentTarget.setAttribute('aria-expanded',String(!policy.hidden));
+      });
       $('#etd-code').addEventListener('input',updateActions);
       $('.etd-more').addEventListener('toggle',event=>{
         if(event.currentTarget.isConnected)updateActions();
@@ -154,12 +178,18 @@
         return;
       }
       const n=revision(),{exam_id,etag,course}=editing;
+      const consent=$('#etd-consent');
+      if(action!=='save'&&!consent?.checked)return;
       const extra=draftInput()?withCodes():editing.extra;
       input.disabled=true;
+      if(consent)consent.disabled=true;
       let saved;
       try{
         saved=await local('/api/schools/etd',{action:'save',exam_id,etag,extra});
-      }finally{input.disabled=false;}
+      }finally{
+        input.disabled=false;
+        if(consent)consent.disabled=false;
+      }
       if(!live(n)||!dialog().open||context().exam_id!==exam_id)return;
       editing.etag=desk.data.data.etag=saved.etag;
       editing.config=desk.data.data.etd_settings[course]=saved.settings;

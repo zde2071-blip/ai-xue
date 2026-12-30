@@ -146,7 +146,14 @@
 #school-dialog:has(.etd-settings) :is(button,input,select,summary,a):focus-visible{outline:2px solid var(--hint);outline-offset:2px}
 .etd-settings{font-size:13px;overflow-wrap:anywhere}
 .etd-settings .school-caption{color:var(--hint);line-height:1.65;margin:10px 0 0}
-.etd-settings .etd-terms{text-wrap:balance}
+.etd-consent,.etd-consent label,.etd-submit{display:flex;align-items:center}
+.etd-consent{margin-right:auto;color:var(--sub);font-size:12px}
+.etd-consent label{gap:7px;cursor:pointer;min-height:32px}
+.etd-consent button{min-height:32px;text-decoration:underline;text-underline-offset:3px}
+.etd-consent button:hover,.etd-consent button[aria-expanded=true]{color:var(--ink)}
+.etd-submit{gap:9px;flex-wrap:wrap;justify-content:flex-end}
+#etd-policy{flex-basis:100%;max-height:25dvh;overflow:auto}
+#etd-policy .etd-terms{margin:0;color:var(--hint);line-height:1.65}
 .etd-settings .school-help{margin:6px 0 10px;line-height:1.6}
 .etd-code{border-bottom:1px solid var(--hair)}
 .etd-heading{display:grid;grid-template-columns:minmax(76px,max-content) auto 1fr 16px;align-items:center;gap:10px;min-height:50px;padding-block:8px;color:var(--hint)}
