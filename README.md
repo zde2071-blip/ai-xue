@@ -14,6 +14,7 @@
 
 ```sh
 python3 server.py
-python3 -m unittest discover -s tests -q
-for f in tests/test_*.cjs; do node "$f"; done
+python3 tools/verify.py
 ```
+
+专项检查见[开发与验收](docs/development.md)。

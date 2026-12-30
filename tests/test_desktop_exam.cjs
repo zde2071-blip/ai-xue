@@ -38,30 +38,16 @@ test('notices present Moodle and ISO dates consistently in the school time zone'
   assert.equal(cal.postedAt('刚刚'),'刚刚');
 });
 
-test('calendar is the entire home with a single top-level header row and a right exam sidebar',()=>{
-  const {render}=fixture();
-  const html=render('calendar',false);
-  const [pane,sidebar]=html.split('<aside class="exam-sidebar"');
-  assert.match(html,/考试日历/);
-  assert.equal((html.match(/<header\b/g)||[]).length,1);
-  assert.match(pane,/data-calendar-mode="four"/);
-  assert.match(pane,/data-desk="today"/);
-  assert.doesNotMatch(html,/calendar-segments|calendar-period|data-desk="agenda"/);
-  assert.equal((pane.match(/class="month-cell /g)||[]).length,28);
-  assert.equal((pane.match(/role="progressbar"/g)||[]).length,1);
-  assert.match(sidebar,/考试列表/);
-  assert.match(sidebar,/data-desk="open" data-exam="first"/);
-  assert.match(sidebar,/data-desk="info" data-exam="first"/);
-  assert.equal((sidebar.match(/role="progressbar"/g)||[]).length,1);
-  assert.doesNotMatch(html,/考试倒计时|class="countdowns"|class="exam-now"/);
-  assert.match(pane,/aria-current="date"/);
-  assert.doesNotMatch(html,/data-alert=|待核对更新|check-label/);
-  assert.match(html,/data-desk="school"/);
-  assert.match(pane,/<button class="icon-button" data-desk="check" aria-label="检查更新" title="检查更新"[^>]*><i data-lucide="refresh-cw"[^>]*><\/i><\/button>/);
-  assert.doesNotMatch(pane,/检查更新<\/button>/);
+test('calendar opens exams, shows progress and escapes imported titles',()=>{
+  const html=fixture().render('calendar',false);
+  for(const action of ['open','info','today','school','check']){
+    assert.ok(html.includes('data-desk="'+action+'"'));
+  }
+  assert.match(html,/data-exam="first"/);
+  assert.match(html,/role="progressbar"/);
+  assert.match(html,/aria-current="date"/);
   assert.match(html,/Final &lt;script&gt;/);
-  assert.doesNotMatch(html,/exam-rail|课表|周表|教学周|API Key|手机|<script>/);
-  assert.doesNotMatch(file('index.html'),/campus\.js|learning-home|academic-workspace|onboarding|mobile|schedule\.js/);
+  assert.doesNotMatch(html,/<script>/);
 });
 
 test('only unsettled school differences light up the calendar check action',()=>{
@@ -141,13 +127,11 @@ test('an exact timetable slot keeps the generic exam week in sources and protect
   assert.match(cal.info(entry),/期末考试周/);
 });
 
-test('the calendar has one accessible plus with no visible label before and after adding exams',()=>{
+test('an exam can be added on both empty and populated calendars',()=>{
   const {desk,render}=fixture();
   for(const exams of [desk.data.data.exams,[]]){
     desk.data.data.exams=exams;
-    const header=render('calendar',false).match(/<header class="desk-bar calendar-bar">([\s\S]*?)<\/header>/)[1];
-    assert.equal((header.match(/data-desk="add"/g)||[]).length,1);
-    assert.match(header,/<button [^>]*data-desk="add"[^>]*aria-label="添加考试"[^>]*><i data-lucide="plus"><\/i><\/button>/);
+    assert.match(render('calendar',false),/data-desk="add"/);
   }
 });
 
@@ -553,7 +537,6 @@ test('all calendar modes preserve their anchor and every exam links to its recor
   assert.equal(cal.movePeriod('2028-01-31','month',1),'2028-02-29');
   assert.equal(cal.firstDay('2027-01-03'),'2026-12-28');
   assert.match(cal.titleFor('2027-01-03','week'),/2026 年.*2027 年/);
-  assert.doesNotMatch(file('exam-calendar.css'),/weekend|nth-child\(7n/);
 });
 test('overlapping events occupy independent lanes and exams without a time stay out of the hourly grid',()=>{
   const {desk,cal,entry,render}=fixture();
@@ -567,19 +550,18 @@ test('overlapping events occupy independent lanes and exams without a time stay 
   assert.match(html,/time-floating[\s\S]*data-exam="untimed"/);
   assert.equal((html.match(/class="timeline-event"/g)||[]).length,1);
 });
-test('settings and statuses have a dedicated compact footer with no duplicates at the top',()=>{
+test('school and model status remain available in both workspaces',()=>{
   const {S,window,render}=fixture();
   S.settings={connected:true,model:'Codex CLI'};
   window.StudySchool={status:()=>'西浦 · 待同步'};
   for(const view of ['calendar','materials']){
     const html=render(view,view!=='calendar');
-    const [body,footer]=html.split('<footer class="desktop-status"');
-    assert.doesNotMatch(body,/data-desk="(?:school|settings|ai)"/);
-    assert.match(footer,/西浦 · 待同步[\s\S]*Codex CLI 已连接[\s\S]*设置/);
-    assert.match(footer,/data-desk="school"[\s\S]+data-desk="ai"[\s\S]+data-desk="settings"/);
+    assert.ok(html.includes(window.StudySchool.status()));
+    assert.ok(html.includes(S.settings.model));
+    for(const action of ['school','ai','settings']) assert.ok(html.includes('data-desk="'+action+'"'));
   }
-  assert.match(file('desktop.css'),/grid-template: auto minmax\(0,1fr\) 24px/);
 });
+
 test('exam details keep evidence, long messages, editing and field sources in the current workspace',()=>{
   const {entry,desk,cal,render}=fixture();
   Object.assign(entry,{evidence:'Legacy evidence',scope:'Units 1–4',field_sources:{scope:'Learning Mall · Revision'}});

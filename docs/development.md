@@ -17,7 +17,13 @@
 | 旧版备考数据和外部助手 | `preparation.py`、`tools/preparation_mcp.py`、`tests/test_preparation_mcp.py` |
 | 桌面布局、跨模块交互和打包 | `web/compact.css`、`tests/test_desktop_exam.cjs`、[桌面构建与测试](../desktop/README.md) |
 
-## 运行全部检查
+## 默认检查
+
+装好 requirements.txt 与 Node.js 22 后，在项目根目录运行 `python3 tools/verify.py`。脚本自动隔离资料和配置，验证隐私与访问边界、手动修改和草稿保护、导入和恢复，以及笔记保存和交卷重开。推送前和云端使用同一入口。
+
+按改动另选上表的场景。界面检查真实交互，避免固定颜色、布局和图标。读取学校资料时用脱敏样例核对用户看到的老师、邮箱、考核及依据。只有相关改动才需要 Office 转换、完整浏览器流程或桌面打包。
+
+## 按需运行全部检查
 
 使用 Python 3.11–3.14 的独立虚拟环境、Node.js 22 或更高版本。真实 Office 测试需安装 LibreOffice。以下命令在项目根目录的同一个终端运行。先设置全新的临时资料和配置，服务与测试不接触个人文件。
 
