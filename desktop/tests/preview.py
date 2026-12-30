@@ -7,6 +7,8 @@ import json
 import os
 from pathlib import Path
 import shlex
+import signal
+from contextlib import chdir
 import struct
 import subprocess
 import sys
@@ -222,7 +224,7 @@ def make_sample(target):
                 raise RuntimeError('Unportable sample file: '+str(item.relative_to(root)))
 
 
-def serve_demo():
+def serve_demo(*, live=False):
     """This child processes only throwaway data and an offline protocol peer."""
     root = Path.cwd().resolve()
     assert root.name.startswith('aixue-preview-') and root != ROOT
@@ -244,6 +246,14 @@ def serve_demo():
     thread = threading.Thread(target=service.serve_forever,daemon=True)
     thread.start()
     try:
+        if live:
+            stopped = threading.Event()
+            signal.signal(signal.SIGTERM, lambda *_: stopped.set())
+            seed(app)
+            print(f'http://127.0.0.1:{service.server_port}/', flush=True)
+            print('AI 学 · 模拟资料，刷新即可查看网页改动。按 Ctrl+C 结束。', file=sys.stderr)
+            stopped.wait()
+            return
         print(service.server_port,flush=True)
         if sys.stdin.readline().strip()=='seed':
             print(json.dumps(seed(app)),flush=True)
@@ -1124,12 +1134,20 @@ def capture(launcher, output, size):
 
 def main():
     parser=argparse.ArgumentParser()
+    parser.add_argument('--live', action='store_true', help='preview current UI with isolated example data')
     parser.add_argument('--serve-demo',action='store_true',help=argparse.SUPPRESS)
     parser.add_argument('--make-sample',type=Path,help='write only synthetic, portable records to a new folder')
     parser.add_argument('--output',type=Path,default=HERE.parent/'build'/'qa')
     parser.add_argument('--launcher',default=os.environ.get('BROWSER_BIN'))
     parser.add_argument('--width',type=int,choices=[390,768,1060,1280,1440])
     args=parser.parse_args()
+    if args.live:
+        with tempfile.TemporaryDirectory(prefix='aixue-preview-') as temp, chdir(temp):
+            try:
+                serve_demo(live=True)
+            except KeyboardInterrupt:
+                pass
+        return
     if args.make_sample:
         make_sample(args.make_sample)
         return
