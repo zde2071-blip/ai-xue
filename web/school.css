@@ -128,50 +128,67 @@
 
 
 /* Course-level ETD settings, directory corrections and answer originals. */
-.etd-list{margin-bottom:18px}
-.etd-code{display:flex;align-items:center;gap:8px;font-size:13px;min-height:46px;border-bottom:1px solid var(--line)}
-.etd-code>span{font-size:12px;color:var(--muted);min-width:32px}
-.etd-code strong{font-variant-numeric:tabular-nums;font-size:14px;font-weight:550;overflow-wrap:anywhere}
-.etd-code small{min-width:0;text-align:right;flex:1;color:var(--sub);font-size:12px;line-height:1.5}
-.etd-code .icon-button{width:28px;height:28px;min-height:28px;flex:none}
-.etd-code svg,.school-categories svg{width:15px;height:15px}
-.etd-add{display:flex;align-items:center;gap:8px;margin:6px 0 8px}
-.etd-add input{flex:1;min-width:0;font-size:14px}
-.etd-add button{flex:none}
 .school-categories{display:grid;gap:4px}
 .school-categories button{font-size:14px;display:flex;align-items:center;justify-content:space-between;padding:10px;border-radius:7px}
 .school-categories button:hover,.paper-reference [aria-pressed=true]{background:var(--hover)}
 #school-dialog:has(.paper-reference){width:min(960px,94vw)}
 .paper-reference nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
 .paper-reference iframe{display:block;width:100%;height:min(72vh,1000px);border:0}
-@media(max-width:520px){
-  .etd-code{gap:4px}
-  .etd-code small{font-size:11px}
-  .etd-code strong{max-width:38%}
-  .etd-add input{font-size:13px}
-}
 
-/* Alternate ETD codes stay in the course's search settings. */
-.programme-history:not(:empty){margin:14px 0 18px}
-.programme-head,.programme-option,.paper-tree-list .programme-link{display:flex;align-items:center;gap:8px;font-size:13px}
-.programme-head{justify-content:space-between;flex-wrap:wrap}
-.programme-head strong,.programme-option strong,.programme-proof b{font-weight:550}
-.programme-head .text-button,.paper-tree-list .programme-link{min-height:28px;font-size:12px;padding:3px 5px}
-.paper-tree-list .programme-link svg{width:15px;height:15px}
-.programme-history .school-caption{margin:1px 0 6px;overflow-wrap:anywhere}
-.programme-history select{width:100%;max-width:100%}
-.programme-option{position:relative;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--line)}
-.programme-option details{min-width:0;flex:1;line-height:1.6;overflow-wrap:anywhere}
-.programme-option summary{cursor:pointer;padding:5px 0;color:var(--sub);list-style:none}
-.programme-option summary::-webkit-details-marker{display:none}
-.programme-option summary::before{content:"▸";color:var(--muted);margin-right:6px}
-.programme-option details[open]>summary::before{content:"▾"}
-.programme-option>details>summary{padding-right:82px}
-.programme-option>button,.programme-option>small{position:absolute;right:0;top:7px}
+/* ETD — each code has one summary, with evidence and actions on disclosure. */
+#school-dialog:has(.etd-settings){width:min(492px,calc(100vw - 24px));--edge:24px;--hint:#656565}
+#school-dialog:has(.etd-settings) .modal-head{padding:16px calc(var(--edge) - 7px) 7px var(--edge)}
+#school-dialog:has(.etd-settings) h2{outline:none;font-size:18px}
+#school-dialog:has(.etd-settings) .modal-body{padding:0 var(--edge) 15px;overscroll-behavior:contain}
+#school-dialog:has(.etd-settings) .school-footer{flex:none;gap:9px;padding:13px var(--edge);flex-wrap:wrap}
+#school-dialog:has(.etd-settings) .school-footer:has(>button:only-child[hidden]){display:none}
+#school-dialog:has(.etd-settings) .primary{padding-inline:17px}
+#school-dialog:has(.etd-settings) :is(button,input,select,summary,a):focus-visible{outline:2px solid var(--hint);outline-offset:2px}
+.etd-settings{font-size:13px;overflow-wrap:anywhere}
+.etd-settings .school-caption{color:var(--hint);line-height:1.65;margin:10px 0 0}
+.etd-settings .etd-terms{text-wrap:balance}
+.etd-settings .school-help{margin:6px 0 10px;line-height:1.6}
+.etd-code{border-bottom:1px solid var(--hair)}
+.etd-heading{display:grid;grid-template-columns:minmax(76px,max-content) auto 1fr 16px;align-items:center;gap:10px;min-height:50px;padding-block:8px;color:var(--hint)}
+.etd-heading strong{color:var(--ink);font-size:15px;font-variant-numeric:tabular-nums}
+.etd-heading small{text-align:right;font-size:13px}
+.etd-heading .etd-hit{font-weight:550;color:var(--ink)}
+.etd-heading svg,.etd-more summary svg,.programme-option svg,.school-categories svg{width:15px;height:15px}
+.etd-code[open]>.etd-heading svg{transform:rotate(180deg)}
+.etd-actions,.etd-add{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.etd-actions{justify-content:flex-end;margin:4px -7px 7px 0}
+.etd-actions:empty,.etd-settings:not(.etd-changed) .etd-scope{display:none}
+.etd-more>summary,.programme-info .text-button,.etd-actions .text-button{display:inline-flex;align-items:center;gap:5px;font-size:13px;padding:5px 7px;border-radius:7px;min-height:32px}
+.etd-more>summary,.programme-info .text-button{margin:6px 0 0 -7px;font-weight:500;color:var(--ink)}
+.etd-more[open]>summary svg{transform:rotate(45deg)}
+.etd-more>summary:hover{background:var(--hover)}
+.etd-add{margin:5px 0}
+.etd-add input{flex:1;min-width:0;font-size:13px}
+.etd-add input::placeholder{color:var(--hint)}
+.programme-info:not(:empty){margin:12px 0 18px}
+.programme-info select{width:100%;margin-top:6px}
+.programme-info .text-button{white-space:normal;text-align:left}
+.programme-history:not(:empty){padding-block:16px 8px;border-bottom:1px solid var(--hair)}
+.programme-history h3{font-size:13px;margin-bottom:4px}
+.programme-option{position:relative;line-height:1.65}
+.programme-option>details>summary{padding:9px 84px 9px 0;color:var(--sub)}
+.programme-option>details>summary svg{margin-right:5px}
+.programme-option>details[open]>summary svg{transform:rotate(90deg)}
 .programme-option strong{color:var(--ink);margin-right:4px}
-.programme-option .outline-button{font-size:12px;padding:5px 10px;min-height:32px;flex:none}
-.programme-option small{color:var(--muted);font-size:12px}
-.programme-option>small{line-height:32px}
-.programme-proof{font-size:12px;padding:1px 12px;background:var(--soft,#f6f6f6);border-radius:8px}
-.programme-proof p{margin:9px 0}
-.programme-proof .programme-sources{margin:-7px 0 6px}
+.programme-option .outline-button{position:absolute;right:0;top:4px;font-size:12px;padding:5px 10px;min-height:32px}
+.programme-proof{padding:2px 12px;background:var(--surface);border-radius:8px;line-height:1.65}
+.programme-proof p{margin:8px 0}
+.programme-proof small,.programme-sources summary{color:var(--sub);font-size:12px}
+.programme-sources{margin:-5px 0 6px}
+.programme-sources summary{text-decoration:underline;text-underline-offset:3px}
+.paper-tree-list .programme-link{display:flex;align-items:center;gap:8px;min-height:28px;font-size:12px;padding:3px 5px}
+.paper-tree-list .programme-link svg{width:15px;height:15px}
+@media(max-width:480px){
+  #school-dialog:has(.etd-settings){--edge:16px}
+  .etd-heading{grid-template-columns:1fr auto 16px;gap:2px 7px}
+  .etd-heading span{font-size:12px;grid-column:1;grid-row:2}
+  .etd-heading small,.etd-heading svg{grid-row:1/3}
+  .etd-heading small{grid-column:2;max-width:36vw}
+  .etd-heading svg{grid-column:3}
+  .etd-add input{flex-basis:150px}
+}
