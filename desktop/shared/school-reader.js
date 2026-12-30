@@ -281,11 +281,18 @@ function readSchool(job){
       const selected=matches[0],page=await open(selected);
       const versions=links(page).filter(l=>l.el.matches('.version-link')).flatMap(link=>{
         const year=link.title.match(/\b(20\d\d)\s*[-–/]\s*((?:20)?\d\d)\b/);
-        if(!year||(+year[1]+1)%100!==+year[2]%100)return [];
+        if(!year||String(+year[1]+1).slice(-year[2].length)!==year[2])return [];
         return [{...link,label:year[1]+'/'+year[2].slice(-2),current:/current version/i.test(link.title)}];
       });
       const plan={programme:selected.name,versions:[],missing:[]};
-      if(!versions.length)return {...plan,status:'no-versions'};
+      // Bound downloads by academic year, not link order. Never backfill a gap.
+      const current=versions.find(v=>v.current);
+      if(!current||versions.some(v=>v.current&&v.label!==current.label))return {...plan,status:'no-versions'};
+      const todo=[current],start=Number(current.label.slice(0,4));
+      for(let offset=1;offset<=3;offset++){
+        const prior=versions.find(v=>Number(v.label.slice(0,4))===start-offset);
+        if(prior)todo.push(prior);
+      }
       let total=0;
       const download=async item=>{
         const res=await get(item.url,{redirect:'follow'},10500);
@@ -304,8 +311,6 @@ function readSchool(job){
         if(!rows.length)throw Error('NO_FILES');
         return {...source,rows};
       };
-      const todo=versions.slice(0,20);
-      plan.missing=versions.slice(20).map(v=>v.label);
       const deadline=Date.now()+40000;
       async function worker(){
         while(todo.length){

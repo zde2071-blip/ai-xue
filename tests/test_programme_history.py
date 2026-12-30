@@ -76,6 +76,73 @@ class Programme(unittest.TestCase):
         self.assertEqual(rows, [{**row('CPT107','Discrete Mathematics and Statistics'), 'page':2},
                                 {**row('CPT111','Introduction to Programming in Java'), 'term':'2','page':2}])
 
+    def test_only_three_prior_years_reach_matching_ai_and_cache(self):
+        data = plan()
+        data['versions'].pop(2)  # no 2024/25
+        data['versions'] += [
+            {'label':'2023/24','current':False,'rows':[row('CPT107','Discrete Mathematics and Statistics')]},
+            {'label':'2019/20','current':False,'rows':[row('CSE107','Discrete Mathematics and Statistics')]},
+            {'label':'2022/23','current':False,'file':'ignored'}]
+        data['versions'].reverse()
+        data['missing'] = ['2018/19']
+        with patch('school_programme.pdf_rows', wraps=pdf_rows) as parse:
+            result = self.read(data)
+            parse.assert_called_once()
+        self.assertEqual(result['report']['versions'], ['2026/27','2025/26','2023/24'])
+        self.assertEqual(result['report']['missing'], [])
+        item, = result['settings']['ADS102']['history']['candidates']
+        self.assertEqual(item['code'], 'CPT107')
+        sent = self.ask.call_args.args[0][1]['content']
+        self.assertIn('2023/24', sent)
+        self.assertNotIn('CSE107', sent)
+        self.assertNotIn('2019/20', sent)
+        data['versions'] = data['versions'][2:]
+        data['missing'] = []
+        self.assertTrue(self.read(data)['cached'])
+        self.ask.assert_called_once()
+
+    def test_old_cache_is_trimmed_without_editing_confirmed_codes_or_the_file(self):
+        self.read(plan())
+        doc, _, etag, _ = self.store.read()
+        item = doc['etd_settings']['ADS102']
+        item['extra'] = ['CSE107']
+        history = item['history']
+        history['versions'].append('2019/20')
+        history['missing'] = ['2018/19']
+        older = {'label':'2019/20','page':18}
+        first, = history['candidates']
+        first['sources'].append(older)
+        history['candidates'].append({**first, 'code':'CSE107', 'sources':[older]})
+        self.store.write(doc, etag)
+        before = self.tag()
+        config = self.store.view()['etd_settings']['ADS102']
+        self.assertEqual(config['extra'], ['CSE107'])
+        self.assertNotIn('2019/20', json.dumps(config['history']))
+        self.assertNotIn('2018/19', json.dumps(config['history']))
+        self.assertNotIn('CSE107', json.dumps(config['history']))
+        self.assertEqual(config['history']['candidates'][0]['code'], 'CPT107')
+        self.assertEqual(before,self.tag())
+        data = plan()
+        data['missing'] = ['2019/20','2023/24']
+        self.ask.side_effect = app.Problem('offline',502)
+        checked = self.read(data)['settings']['ADS102']
+        self.assertEqual(checked['extra'], ['CSE107'])
+        self.assertNotIn('CSE107', json.dumps(checked['history']))
+
+    def test_window_moves_with_the_programme_even_if_current_download_failed(self):
+        data = plan()
+        data['versions'][0]['current'] = False
+        data['versions'].append({'label':'2023/24','current':False,
+                                 'rows':[row('CSE107','Discrete Mathematics and Statistics')]})
+        data['missing'] = ['2027/28']
+        result = self.read(data)
+        self.assertEqual(result['report']['versions'], ['2026/27','2025/26','2024/25'])
+        self.assertEqual(result['report']['missing'], ['2027/28'])
+        self.assertNotIn('CSE107', json.dumps(result))
+        data['missing'] = []
+        with self.assertRaises(app.Problem):
+            self.read(data)
+
     def test_real_routes_candidates_require_explicit_save_and_stay_local_to_course(self):
         self.add('SOE104')
         data = plan()

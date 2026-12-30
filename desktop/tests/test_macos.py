@@ -73,6 +73,7 @@ SITES = [
         '<a class="course-link" href="/urd/sits.urd/run/SIW_YGSL.start_url"><span class="course-code">UMAT</span>BSc Mathematics</a>'
         '<a class="course-link" href="/urd/sits.urd/run/SIW_YGSL.start_url?view=wrong">BSc Unrelated</a>',
      '/urd/sits.urd/run/SIW_YGSL.start_url':
+        '<a class="version-link" href="/urd/sits.urd/run/SIW_FILE_LOAD.start_url?view=expired">2022/23</a>'
         '<a class="version-link" href="/urd/sits.urd/run/SIW_FILE_LOAD.start_url?view=current">Current Version (2026/27)</a>'
         '<a class="version-link" href="/urd/sits.urd/run/SIW_FILE_LOAD.start_url?view=past">2025/26</a>',
      '/urd/sits.urd/run/SIW_FILE_LOAD.start_url': '',
@@ -205,6 +206,9 @@ class Handler(BaseHTTPRequestHandler):
         if query.get('view') == ['registration']:
             html = ('<table><tr><th>Registration ID</th><td>Private student detail</td></tr>'
                     '<tr><th>XJTLU Programme Title(EN)</th><td>BSc Mathematics</td></tr></table>')
+        if query.get('view') == ['expired']:
+            self.server.routes.append('/outside-programme-window')
+            return self.reply(b'', 'text/plain', 404)
         if query.get('view') == ['wrong']:
             return self.reply(b'', 'text/plain', 400)
         if path.endswith('SIW_FILE_LOAD.start_url'):

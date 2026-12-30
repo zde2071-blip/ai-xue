@@ -630,7 +630,7 @@ test('ETD distinguishes an explicit zero, a stale response, and two papers with 
   assert.ok(result.data.papers.every(r=>r.title==='Discrete Mathematics'&&r.year==='2024-2025'&&r.course==='CPT107'));
 });
 
-function programmeFixture({registration='BSc Example',choice='',missing=false,ambiguous=false}={}){
+function programmeFixture({registration='BSc Example',choice='',missing=false,ambiguous=false,years}={}){
   const origin='https://ebridge.xjtlu.edu.cn';
   const portal='/urd/sits.urd/run/siw_portal.url?';
   function link(title,route,kind='',prefix=''){
@@ -646,7 +646,7 @@ function programmeFixture({registration='BSc Example',choice='',missing=false,am
   const directory=page([link('BSc Example','versions','course-link','UEXM'),
     link('BSc Other','never','course-link'),link('Wrong','https://wrong.example/never','course-link'),
     ...(ambiguous?[link('BSc Example','never2','course-link')]:[])]);
-  const versions=page([link('Current Version (2026/27)','current','version-link'),
+  const versions=page(years?years.map(([title,key])=>link(title,key,'version-link')):[link('Current Version (2026/27)','current','version-link'),
     link('2025/26','earlier','version-link'),link('2024/25','https://wrong.example/never','version-link'),
     link('Logout','never','version-link'),link('2022/23','never')]);
   function tr(...cells){return {cells:cells.map(s=>node(s))};}
@@ -654,12 +654,40 @@ function programmeFixture({registration='BSc Example',choice='',missing=false,am
     tr('MAT101','Introductory Calculus','1','BIO111','5'),tr('MAT200 / MAT201','Alternatives','2','','5')]};
   const current=node('',{}, {'h1,h2,h3,h4,table':[node('Level 1 – Stage 2 (FHEQ Level 4)'),table]});
   const responses=new Map([[portal+'earlier',missing?{status:404}:{body:'%PDF-1.4'}]]);
+  for(const [,key] of years||[])if(key!=='earlier')responses.set(portal+key,{body:'%PDF-1.4'});
   for(const [key,document] of Object.entries({register:registered,programme:page([link('Undergraduate Programme','catalog')]),catalog:directory,versions,current})){
     responses.set(portal+key,{body:key}); responses.set(key,{document});
   }
   const f=fixture(origin,doc,responses);
   return {read:()=>untilRead(step=>f.run(step,{programme:true,programmeChoice:choice}),'ebridge'),routes:f.routes};
 }
+
+test('programme downloads use the marked year and previous three academic years, never backfill a gap',async()=>{
+  for(const gap of [false,true]){
+    const f=programmeFixture({missing:gap,years:[
+      ['2019/20','never-old'],['2022/23','never-fourth'],['2023–2024','third'],
+      ['Current Version (2026/27)','current'],['2025/26','earlier'],['2027/28','never-future'],
+      ...(!gap?[['2024/25','second']]:[]),['2023/24','third']
+    ]});
+    const {data}=await f.read();
+    assert.deepEqual(data.versions.map(v=>v.label),gap?['2026/27','2023/24']:['2026/27','2025/26','2024/25','2023/24']);
+    assert.deepEqual(data.missing,gap?['2025/26']:[]);
+    assert.equal(f.routes.filter(path=>path.endsWith('?third')).length,1);
+    assert.ok(f.routes.every(path=>!path.includes('never')));
+  }
+});
+
+test('programme boundary follows the school year and requires an unambiguous current year',async()=>{
+  const years=[['2026/27','recent'],['2023/24','never-fourth'],['2024/25','third']];
+  const current=['Current Version (2027/28)','current'];
+  const {data}=await programmeFixture({years:[...years,current]}).read();
+  assert.deepEqual(data.versions.map(v=>v.label),['2027/28','2026/27','2024/25']);
+  for(const links of [years,[...years,current,['Current Version (2028/29)','other']]]){
+    const f=programmeFixture({years:links});
+    assert.equal((await f.read()).data.status,'no-versions');
+    assert.ok(f.routes.every(path=>!/(?:recent|third|fourth|current|other)$/.test(path)));
+  }
+});
 
 test('Registration selects the exact programme, only school version links and module columns leave e-Bridge',async()=>{
   const f=programmeFixture(),result=await f.read();

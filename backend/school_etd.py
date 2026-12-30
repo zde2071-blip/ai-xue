@@ -4,11 +4,28 @@ from collections import defaultdict
 
 from calendar_store import course_identity
 from exam_store import Exams, previous_codes
+from programme_tables import SCHOOL_YEAR, programme_years
 from school_sync import COURSE, ReadCoverage, alias_index, download_queue, etd_paper, parse_etd, text
 from storage_core import Problem, now, uid
 
 FAILURES = {'timeout', 'cancelled', 'network', 'policy', 'session', 'no-catalog', 'no-search',
             'blocked', 'loop', 'reader', 'window', 'unavailable', 'incomplete', 'not-run'}
+
+
+def _recent_history(history):
+    """Limit pre-upgrade suggestions on read, without editing saved ETD codes."""
+    versions, missing = history.get('versions', []), history.get('missing', [])
+    current = max((y for y in versions + missing if isinstance(y, str) and SCHOOL_YEAR.fullmatch(y)), default='')
+    if not current:
+        return None
+    window = programme_years(current)
+    candidates = []
+    for row in history.get('candidates', []):
+        sources = [s for s in row['sources'] if s['label'] in window[1:]]
+        if sources:
+            candidates.append({**row, 'sources': sources})
+    return {**history, 'versions': [y for y in versions if y in window],
+            'missing': [y for y in missing if y in window], 'candidates': candidates}
 
 
 def settings(doc, records, course):
@@ -21,8 +38,9 @@ def settings(doc, records, course):
     previous = list(dict.fromkeys(c for c in previous if c != course))
     item = doc.get('etd_settings', {}).get(course, {})
     extra = [c for c in item.get('extra', []) if c != course and c not in previous]
+    history = _recent_history(item['history']) if item.get('history') else None
     return {'course': course, 'previous': previous, 'extra': extra,
-            **({'history': item['history']} if item.get('history') else {}),
+            **({'history': history} if history else {}),
             'results': item.get('results', {}), 'checked': item.get('checked', '')}
 
 

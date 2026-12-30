@@ -6,12 +6,12 @@ import unicodedata
 
 from calendar_store import course_identity
 from exam_store import Exams
-from programme_tables import SCHOOL_YEAR, html_rows, pdf_rows
+from programme_tables import SCHOOL_YEAR, html_rows, pdf_rows, programme_years
 import school_etd
 from school_sync import COURSE, shape, signature, text
 from storage_core import Problem
 
-VERSION = 2
+VERSION = 3
 PROMPT = """你在帮助学生寻找值得参考的往年试卷。只返回 JSON 对象 {"matches":[{"course":"当前课号","ref":历史行编号,"reason":"中文简述依据和疑点"}]}。
 current 是所选课程，history 是同一个本科专业历年培养方案中的课程。每行按 code、title、year（就读年级）、term（学期）、credits、versions 排列，history 额外在最前面列出 ref。
 按课程内容、名称含义、开设年级、学期、学分和版本变化综合比较。注意改名、拆分或合并，允许多个旧代码。没有依据就返回空数组。
@@ -50,9 +50,15 @@ def _versions(plan):
             current = label
         years.add(label)
         ordered[label] = version
-    if current and current != max(ordered):
-        raise Problem('请核对培养方案的当前版本。')
-    return name, current, dict(sorted(ordered.items(), reverse=True)), sorted(missing, reverse=True)
+    # If the current download failed, the reader still reports its year in
+    # missing. Do not shift the window to the latest successful download.
+    if not current:
+        current = max(years)
+        if current not in missing:
+            raise Problem('请核对培养方案的当前版本。')
+    window = programme_years(current)
+    return (name, current, {year: ordered[year] for year in window if year in ordered},
+            [year for year in window if year in missing])
 
 
 def _scope(store, data):

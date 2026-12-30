@@ -13,6 +13,13 @@ from storage_core import Problem
 
 YEAR = re.compile(r'Level\s*\d+\s*[-–—:]?\s*(?:Year|Stage)\s*([1-9])\b', re.I)
 SCHOOL_YEAR = re.compile(r'(20\d\d)/(\d\d)')
+PRIOR_YEARS = 3
+
+
+def programme_years(current):
+    """The current specification followed by the three preceding academic years."""
+    start = int(current[:4])
+    return [f'{start - i}/{(start - i + 1) % 100:02d}' for i in range(PRIOR_YEARS + 1)]
 
 
 def _lines(page, content):
