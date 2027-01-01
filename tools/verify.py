@@ -15,9 +15,11 @@ CHECKS = [
     'import_boundaries.ImportBoundaries.test_failed_course_publish_leaves_no_source_or_record',
     'agent_selection.APIChoice.test_errors_do_not_echo_credentials_or_replace_active_connection',
     'agent_selection.APIChoice.test_invalid_urls_and_private_dns_are_rejected_before_connection',
+    'study_chat.StudyChat.test_closed_paper_also_hides_derived_chats_notes_and_questions',
     'workflow.LearningWorkflow.test_http_origin_and_path_guard',
     'workflow.LearningWorkflow.test_credentials_are_rejected',
     # Preserve drafts, manual edits and progress across failures or concurrent changes.
+    'study_chat.StudyChat.test_external_changes_do_not_publish_stale_turns',
     'file_operations_recovery.FileRecovery.test_conflict_preserves_both_files',
     'file_operations_recovery.FileRecovery.test_restore_rejects_tampered_payload',
     'file_operations_recovery.FileRecovery.test_restore_finishes_after_payload_move',

@@ -107,6 +107,8 @@
   }
   async function request(action,data,drawer=false){
     const idx=Number(drawer),item=groups[idx],lesson=action==='lesson',payload={...data};
+    const exam=root.StudyDesktop?.current?.();
+    if(exam)payload.exam_id=exam.id;
     if(!lesson){
       if(item.pages.trim())payload.pages=item.pages.trim();
       if(item.files.length)payload.attachments=await Promise.all(item.files.map(async file=>({filename:file.name,file:await readUpload(file)})));

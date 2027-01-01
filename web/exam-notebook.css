@@ -49,3 +49,18 @@
 .organize-preview .markdown{max-height:220px;overflow:auto;padding:14px;background:#f9f9f9;border-radius:8px;margin-top:9px;font-size:14px}
 .organize-preview summary{font-weight:550}
 .organize-preview small{color:var(--muted);font-size:12px}
+
+/* Margin cues are siblings of the selectable document, including in course notes. */
+:is(.memo-body,.note-page):has(>.note-questions){position:relative}
+.note-questions{position:absolute;inset:0;pointer-events:none}
+.note-question{display:grid;place-items:center;position:absolute;width:24px;height:24px;padding:0;border-radius:50%;background:transparent;color:#757575;pointer-events:auto}
+.note-question::before{content:"?";display:grid;place-items:center;width:15px;height:15px;font:550 11px/1 system-ui;border:1px solid #b9b9b9;border-radius:50%;background:#fff}
+.note-question:is(:hover,:focus-visible,[aria-expanded=true])::before{background:var(--ink);border-color:var(--ink);color:white}
+.note-question-card{position:fixed;z-index:45;pointer-events:auto;outline:none;max-height:min(55vh,400px);overflow:auto;overscroll-behavior:contain;width:min(310px,calc(100vw - 16px));padding:0 15px;box-shadow:0 6px 25px #00000012,0 1px 4px #0000000a;border:1px solid var(--line);border-radius:13px;background:#fff}
+.note-question-item{padding:14px 0 10px}
+.note-question-item+.note-question-item{border-top:1px solid var(--line)}
+.note-question-item p{margin:0;line-height:1.7;color:var(--ink);font-size:14px;overflow-wrap:anywhere;user-select:text}
+.question-actions{display:flex;gap:12px;justify-content:flex-end;margin-top:8px}
+.question-actions button{font-size:12px;color:var(--sub);white-space:nowrap;padding:5px 0}
+.question-actions button[data-open]{min-width:0;overflow:hidden;text-overflow:ellipsis;margin-right:auto}
+.question-actions button:hover{color:var(--ink);text-decoration:underline}

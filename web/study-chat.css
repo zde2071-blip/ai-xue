@@ -1,0 +1,86 @@
+/* The chat and course browser share the desktop directory and its mobile drawer. */
+.chat-directory button{display:flex;align-items:center;gap:10px;min-height:38px;padding:8px 11px;line-height:1.45;border-radius:8px;flex:none;width:100%;text-align:left}
+.chat-directory>button{font-weight:500;margin:1px 0}
+.chat-directory>button[aria-current]{background:#eee}
+.chat-directory button:hover:not(:disabled),.chat-sessions button[aria-current]{background:#eaeaea}
+.chat-directory h2{font-size:12px;font-weight:500;color:var(--muted);margin:27px 11px 6px}
+.chat-sessions{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.chat-sessions button{min-height:35px;font-size:13px}
+.chat-sessions button span,.chat-attachments span,.chat-note span,.chat-plan summary span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0}
+.chat-sessions small{flex:none;margin-left:auto;color:var(--muted);font-size:11px}
+.chat-sessions p{color:var(--muted);font-size:13px;padding:8px 11px}
+.study-chat{display:flex;flex-direction:column;min-width:0;min-height:0;flex:1;--chat-width:740px;--chat-gutter:clamp(16px,3.5vw,50px)}
+.chat-welcome{justify-content:safe center;padding-block:24px 11vh;overflow:auto}
+.chat-compose,.chat-thread,.chat-plan{width:min(var(--chat-width),100% - 2 * var(--chat-gutter));margin-inline:auto;flex:none}
+.chat-compose{padding-block:10px 24px}
+.chat-welcome .chat-compose{max-width:680px;padding:0}
+.chat-compose h1{font-size:clamp(24px,2.2vw,31px);font-weight:550;letter-spacing:-.4px;text-align:center;margin-bottom:26px}
+.study-chat-input{display:flex;flex-direction:column;gap:7px;padding:12px 11px 10px 13px;border:1px solid #dedede;box-shadow:0 3px 14px #1717170a,0 1px 3px #17171705;border-radius:19px}
+.study-chat-input:focus-within{border-color:#b9b9b9;box-shadow:0 3px 15px #1717170c}
+.study-chat-input textarea{display:block;width:100%;min-height:34px;max-height:min(22vh,178px);padding:5px 6px;border:0;box-shadow:none;resize:none;line-height:24px;font-size:15px}
+.study-chat-input textarea::placeholder{color:#808080}
+.chat-welcome textarea{min-height:64px}
+.study-chat-input>div:last-child,.chat-prompts,.chat-prompts button,.chat-attachments,.chat-attachments button,.chat-plan,.chat-plan summary,.chat-note,.chat-error,.chat-picker footer,.chat-picker .tree-scroll label{display:flex;align-items:center;gap:8px}
+.study-chat-input>div:last-child{justify-content:space-between}
+.study-chat-input .quiet-action{color:#606060}
+.study-chat-input .send-button{height:35px;width:35px;min-height:35px;padding:0;border-radius:50%}
+.study-chat-input .send-button svg{stroke-width:2.1}
+.study-chat-input .send-button:disabled{background:#e8e8e8;color:#888;opacity:1}
+.chat-prompts{justify-content:center;margin-top:17px;gap:11px}
+.chat-prompts button{border:1px solid var(--line);color:var(--sub);font-size:13px;border-radius:10px;min-height:36px;padding:6px 13px}
+.chat-prompts button:hover,.chat-note:hover,.chat-picker .tree-scroll label:hover,.chat-plan summary:hover{background:var(--hover);color:var(--ink)}
+.chat-attachments{flex-wrap:wrap;max-height:13vh;overflow:auto;gap:6px}
+.chat-attachments button{max-width:100%;background:#f5f5f5;padding:6px 9px;border-radius:8px;font-size:13px;color:var(--sub)}
+.chat-attachments button:hover{color:var(--ink);background:#eee}
+.chat-attachments svg,.chat-sources svg,.chat-prompts svg,.chat-note svg,.chat-plan svg{width:15px;height:15px}
+.chat-plan{align-items:flex-start;padding-block:11px;border-bottom:1px solid var(--hair)}
+.chat-plan details{min-width:0;flex:1}
+.chat-plan summary{color:var(--sub);font-size:13px;white-space:nowrap;min-height:34px;width:fit-content;max-width:100%;padding:6px 8px;border-radius:7px}
+.chat-plan summary span{color:var(--muted);margin-left:5px}
+.chat-plan details[open] summary svg{transform:rotate(90deg)}
+.chat-plan ol{margin:3px 0 0;padding:0 6px 0 44px;max-height:22vh;overflow:auto;color:var(--sub);font-size:13px;line-height:1.9;overflow-wrap:anywhere}
+.chat-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.chat-thread{padding:26px 0}
+.chat-turn{overflow-wrap:anywhere;font-size:15px}
+.chat-turn+.chat-turn{margin-top:38px}
+.chat-turn .study-user{margin-bottom:22px;padding:10px 17px}
+.chat-turn .study-assistant{padding-inline:3px}
+.chat-turn .study-waiting svg{animation:spin 1.4s linear infinite}
+.chat-sources{display:flex;align-items:flex-start;gap:8px;margin:13px 3px 0;color:var(--muted);font-size:12px;line-height:1.7}
+.chat-sources svg{margin-top:2px}
+.chat-note{margin-top:15px;padding:11px 14px;max-width:100%;font-size:13px;color:var(--sub);border:1px solid var(--line);border-radius:10px;white-space:nowrap}
+.chat-note span{font-size:14px;font-weight:500;color:var(--ink);margin-right:12px}
+.chat-error{max-height:15vh;overflow:auto;overflow-wrap:anywhere;font-size:13px;color:var(--red);padding:4px 6px}
+.study-chat>.chat-error,.study-chat>.study-waiting{margin:10px auto;max-width:90%}
+.chat-picker .directory-search{background:#f6f6f6;border-radius:8px;margin-inline:0;height:38px}
+.chat-picker .directory-search input[type=search]{background:none;border:none;box-shadow:none;flex:1;padding-inline:3px}
+.chat-picker .tree-scroll{height:min(48vh,390px);padding-block:8px 14px;overscroll-behavior:contain}
+.chat-picker .tree-scroll label{padding:7px 9px;cursor:pointer;overflow-wrap:anywhere;font-size:14px;border-radius:7px;gap:11px}
+.chat-picker footer{padding-top:13px;border-top:1px solid var(--hair)}
+.chat-picker footer small{color:var(--muted);margin-right:auto;font-size:13px}
+@media(max-width:950px){
+  .lesson-focus>header .chat-attach span{display:none}
+  .chat-back{padding-inline:4px}
+}
+@media(max-width:650px){
+  .chat-compose{padding-bottom:14px}
+  .chat-welcome{padding-bottom:8vh}
+  .chat-welcome textarea{min-height:76px}
+  .study-chat-input textarea{font-size:16px}
+  .chat-plan{padding-block:6px}
+  .chat-plan .quiet-action,.chat-plan summary{padding-inline:3px;gap:5px}
+  .chat-plan ol{padding-left:22px}
+  .chat-back{font-size:12px;gap:4px}
+  .lesson-focus>header .chat-attach{padding-inline:6px}
+}
+@media(max-height:500px){
+  .chat-welcome{padding-block:10px}
+  .chat-compose h1,.chat-prompts{margin-block:8px}
+  .chat-compose{padding-block:5px}
+  .chat-plan ol{max-height:12vh}
+}
+@media(max-width:640px){
+  .lesson-focus>header .lesson-title{order:-2;flex-basis:calc(100% - 100px)}
+  .lesson-focus>header .primary{order:-1;margin-left:auto}
+  .lesson-focus>header .chat-attach span{display:inline}
+}

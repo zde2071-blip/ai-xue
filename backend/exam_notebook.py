@@ -1,7 +1,8 @@
 """Course-wide note placement with a single exam-scoped view and durable links."""
 import json
 import re
-from pathlib import Path
+
+import study_marks
 
 from academic_attachments import publish_original
 from calendar_store import course_identity
@@ -9,6 +10,7 @@ from exam_progress import scope_weeks
 from exam_store import Exams, field
 from paper_store import Rounds
 from practice_tools import read_review, revision
+from practice_availability import closed_drafts, course_exam_ids
 from storage_core import Problem, digest, now, uid, valid_id
 
 PRESETS = {'course': '课程笔记', 'review': '复盘笔记'}
@@ -16,6 +18,8 @@ ORGANIZE = """你整理一个人的考试复习笔记。只按 request 操作，
 只返回 JSON {"moves":[{"id":"原笔记 ID","folder":"文件夹名称","title":"笔记标题"}],
 "create":[{"title":"新笔记标题","folder":"文件夹名称","content":"Markdown 正文","sources":["笔记 ID"]}]}。
 移动整篇或改名用 moves。用户若要把跨笔记的词汇、知识点或易错点分别合并成一个文件，用 create 生成独立的汇编，注明简短来源和题号，每篇汇编的 sources 必须至少包含一个真实的来源笔记 ID。
+考试要求和老师提醒仅用来判断复习重点。汇编只依据学生选中的 notes 及所附标记，不能把其他资料、未选择的标记或背景内容写入汇编。
+marks 是学生自己的疑问、错因或特意标出的重点，用 anchor 回到对应章节，用 reason 理解具体卡点。整理易错点时优先采用这些记录，不把每个知识点都算成错题。
 保留上下文，不捏造内容，不擅自移动或重命名原笔记。不要重复输出原样不变的条目。不删除笔记或复制全篇。
 目录尽可能简单，确有需要才用 / 创建子目录，最多 4 层。一次最多 12 篇新汇编。"""
 
@@ -72,39 +76,75 @@ class Notebook:
                     not all(isinstance(r, dict) and all(isinstance(r.get(k), dict) for k in
                         ('folders', 'entries', 'memos')) for r in value['courses'].values())):
                 raise ValueError
+            for book in value['courses'].values():
+                chats = book.get('chats', {})
+                if not isinstance(chats, dict):
+                    raise ValueError
+                for sid, chat in chats.items():
+                    if (not isinstance(chat, dict) or chat.get('id') != sid
+                            or not all(isinstance(chat.get(k), str) for k in
+                                       ('exam_id','title','stage','updated_at','version'))
+                            or not all(isinstance(chat.get(k),list) for k in ('turns','pending','outline'))):
+                        raise ValueError
             return value, digest(raw or '')
         except (KeyError, TypeError, ValueError, UnicodeError, OSError):
             raise Problem('笔记目录无法读取，已保留原件。', 409) from None
 
-    def collect(self, key):
+    def blocked_source(self, record):
+        return bool(self.blocked.intersection(record.get('materials', [])) or
+                    self.busy.intersection(record.get('papers', [])))
+
+    def accessible(self, record):
+        return not self.blocked_source(record) and not self.held.intersection(record.get('sources', []))
+
+    def access(self, key, rows=None):
+        """Resolve closed-book restrictions without indexing every lesson on a history poll."""
         data, before = self.index()
         exams = Exams(self.h)
-        library = exams.view()
-        exam = exams.find(key, library['exams'])
+        if rows is None:
+            rows = exams.read()[1]
+        exam = exams.find(key, rows)
+        self.exam_ids = course_exam_ids(rows, exam)
         cid = course_identity(exam['course'])
         book = data['courses'].setdefault(cid, {'folders': {}, 'entries': {}, 'memos': {}})
+        doc = self.rounds.prep.document()
+        active_drafts, self.blocked = closed_drafts(doc, self.exam_ids, key)
+        self.busy = set(active_drafts)
+        # A compilation of a review (or of another compilation) is also a
+        # potential answer key. Follow dependencies before exposing any marks.
+        held = {r['id'] for eid in self.exam_ids
+                for pid, r in doc.get('workspaces', {}).get(eid, {}).get('review_notes', {}).items()
+                if pid in active_drafts}
+        held.update(mid for mid, r in book['memos'].items() if self.blocked_source(r))
+        self.held = held
+        while held:
+            dependents = {mid for mid, r in book['memos'].items() if held.intersection(r.get('sources', []))}
+            if dependents <= held:
+                break
+            held.update(dependents)
+        return book, data, doc, exam, before, active_drafts
+
+    def collect(self, key):
+        library = Exams(self.h).view()
+        self.resources = library['resources']
+        book, data, doc, exam, before, active_drafts = self.access(key, library['exams'])
         notes, paused = {}, []
         for lesson in (exam.get('progress') or {}).get('lessons', []):
+            metadata = {}
+            if lesson['unit_id'] and lesson['notes']:
+                course = self.h['get_course'](lesson['unit_id'])
+                metadata = {m['id']: m.get('marks', []) for m in course['notes']}
             for n in lesson['notes']:
                 notes[n['id']] = {'id': n['id'], 'kind': 'course', 'course_id': lesson['unit_id'],
                                   'note_id': n['note_id'], 'title': n['title'], 'weeks': lesson['weeks'],
                                   'updated_at': n['created'], 'reviewed': n['id'] == lesson['note'] and lesson['reviewed'],
-                                  'source': lesson['source'], 'partial': n.get('partial',False), 'folder': 'course'}
-        doc = self.rounds.prep.document()
-        active_drafts = {}
-        for original in library['exams']:
-            eid = original['id']
-            if course_identity(original['course']) != cid:
-                continue
-            for d in doc.get('workspaces', {}).get(eid, {}).get('drafts', []):
-                pid = d['paper_id']
-                if pid not in active_drafts or eid == key:
-                    active_drafts[pid] = (d['id'], eid)
+                                  'source': lesson['source'], 'partial': n.get('partial',False), 'folder': 'course',
+                                  'marks': metadata.get(n['note_id'], [])}
         paused_seen = set()
         for original in library['exams']:
             eid = original['id']
             weeks = scope_weeks(original.get('scope'))
-            if course_identity(original['course']) != cid or not relevant(exam, eid, weeks):
+            if eid not in self.exam_ids or not relevant(exam, eid, weeks):
                 continue
             item = doc.get('workspaces', {}).get(eid, {})
             attempts = {a['id']: a for a in item.get('attempts', [])}
@@ -129,10 +169,16 @@ class Notebook:
                                           for i, q in enumerate(a['questions'], 1)]})
                 notes[r['id']] = {'id': r['id'], 'kind': 'review', 'folder': 'review', 'title': r['title'],
                                   'exam_id': eid, 'paper_id': pid, 'attempts': links, 'weeks': weeks,
-                                  'updated_at': r['updated_at'], 'revision': r['revision']}
+                                  'updated_at': r['updated_at'], 'revision': r['revision'], 'marks': r.get('marks', [])}
         for mid, record in book['memos'].items():
-            if relevant(exam, record['exam_id'], record.get('weeks')):
-                notes[mid] = {k: v for k, v in record.items() if k != 'history'}
+            if mid not in self.held and relevant(exam, record['exam_id'], record.get('weeks')):
+                notes[mid] = {k: v for k, v in record.items() if k not in ('history', 'materials', 'papers')}
+        def visible(mark):
+            origin = mark.get('exam_id')
+            return (self.accessible(mark) and
+                    mark.get('paper_id') not in active_drafts and mark.get('source_id') not in self.held and
+                    (not origin or origin in self.exam_ids and relevant(exam, origin, mark.get('weeks'))))
+        study_marks.project(notes, book, visible)
         folders = {k: {'name': v} for k, v in PRESETS.items()}
         folders.update(book['folders'])
         for nid, row in notes.items():
@@ -170,8 +216,10 @@ class Notebook:
             return view
 
     def prompt(self, key, payload):
+        from study_context import brief
         with self.h['LOCK']:
-            view, notes, book, _, doc, *_ = self.collect(key)
+            snapshot = self.collect(key)
+            view, notes, book, _, doc, *_ = snapshot
             if payload.get('etag') != view['etag']:
                 raise Problem('笔记目录已变化，请刷新后再整理。', 409)
             ids = payload.get('notes')
@@ -186,8 +234,12 @@ class Notebook:
                 row = notes[nid]
                 body, versions[nid] = self.contents(row, book, doc)
                 text = re.sub(r'^---\n[\s\S]*?\n---\n', '', body)
-                entries.append({'id':nid, 'title':row['title'], 'folder':view['folders'][row['folder']], 'content':text})
-            context = {'request': request, 'folders':list(view['folders'].values()), 'notes':entries}
+                entries.append({'id':nid, 'title':row['title'], 'folder':view['folders'][row['folder']],
+                                'content':text, 'marks':[m for m in row['marks'] if m['source_id'] in ids]})
+            # Do not send pending questions or marks from unchecked notes.
+            background = brief(self.h, key, notebook=self, snapshot=snapshot)
+            context = {'request':request, 'folders':list(view['folders'].values()), 'notes':entries,
+                       'exam':background['exam'], 'notices':background['notices']}
             if len(json.dumps(context, ensure_ascii=False)) > 180000:
                 raise Problem('内容较长，请先选少量笔记分批整理。')
         value = self.h['ask']([{'role':'system','content':ORGANIZE},
@@ -263,7 +315,7 @@ class Notebook:
                 plan = self.clean_plan(payload.get('plan'), {k:notes[k] for k in versions} if versions else notes,
                                        require_refs=bool(versions))
                 for m in plan['moves']:
-                    book['entries'][m['id']] = {'folder':resolve(m['folder']), 'title':m['title']}
+                    book['entries'].setdefault(m['id'], {}).update(folder=resolve(m['folder']), title=m['title'])
                 for n in plan['create']:
                     mid, rev = 'memo-'+uid(), uid()
                     book['memos'][mid] = {'id':mid, 'kind':'memo','title':n['title'], 'folder':resolve(n['folder']),
@@ -272,6 +324,20 @@ class Notebook:
                     pending.append((memo_path(self.h,rev), n['content'].encode()))
                     if len(plan['create']) == 1:
                         opened = mid
+            elif action == 'mark':
+                nid = field(payload.get('id'), 160)
+                row = notes.get(nid)
+                if not row or self.contents(row, book, doc)[1] != payload.get('version'):
+                    raise Problem('笔记已更新，请重新打开后调整标记。', 409)
+                mark = next((m for m in row['marks'] if m['id'] == payload.get('mark_id')), None)
+                if not mark:
+                    raise Problem('标记已更新，请重新打开笔记。', 409)
+                reason = None if payload.get('dismiss') is True else field(payload.get('reason'), 320)
+                if reason == '':
+                    raise Problem('请写下需要记住的地方。')
+                entry = book['entries'].setdefault(mark['source_id'], {})
+                entry.setdefault('mark_changes', {})[mark['id']] = reason
+                opened = nid
             elif action == 'save':
                 nid = field(payload.get('id'), 160)
                 if nid not in notes or notes[nid]['kind'] not in ('memo','review'):

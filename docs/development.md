@@ -10,6 +10,7 @@
 | 学校更新预览、暂缓确认与单独重试 | `web/school-review.js`、`web/school-review.css`、`backend/school_review.py`、`backend/school_assessments.py`、`backend/school_intake.py`、`backend/school_etd.py`、`tests/test_school_review.py`、`tests/test_school_bridge.cjs` |
 | 历年培养方案、课号比对与补查真题 | `desktop/shared/school-reader.js`、`programme_tables.py`、`school_programme.py`、`school_etd.py`、`web/school-papers.js`、`tests/test_programme_history.py`、`tests/test_school_reader.cjs` |
 | 本机 Agent、线程、附件和流式回包 | `provider_settings.py`、`ai_services.py`、`local_model.py`、`tests/test_agent_selection.py`、`agent_stream.py`、`chat_input.py`、`web/agent-chat.js`、`tests/test_agent_stream.py` |
+| 学习对话、共同资料与页边标记 | `study_context.py`、`study_chat.py`、`study_marks.py`、`practice_availability.py`、`web/study-chat.js`、`web/note-questions.js`、`tests/test_study_chat.py`、`tests/test_study_marks.py` |
 | 目录、原件与逐块学习 | `web/study-desk.js`、`web/exam-files.js`、`web/classified-navigation.js`、`web/unit-workspace.js`、`web/source-viewer.js`、`course_dialogue.py`、`course_notes.py` |
 | 阅读、标记和外部修改 | `web/review-focus.js`、`web/reading-marks.js`、`web/pane-resize.js`、`markdown_files.py`、`tests/test_app_version_conflict.cjs` |
 | 真题、重做和复盘 | `exam_practice.py`、`paper_store.py`、`web/exam-room.js`、`web/exam-library.js`、`web/paper-directory.js`、`web/exam-attempt.js`、`web/exam-review.js`、`tests/test_paper_store.py` |

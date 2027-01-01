@@ -80,6 +80,30 @@ def once():
         answer=json.dumps({'moves':[],'create':[{
             'title':'离散数学 · 常用词汇','folder':'词汇','sources':[n['id'] for n in data['notes']],
             'content':'# 离散数学 · 常用词汇\n\n- **reflexive**　自反的。检查每个元素是否都与自己有关。\n- **relation**　关系。有序对构成的集合。\n- **function**　函数。同一输入对应唯一输出。'}]})
+    elif '挑选需要读的资料' in history[0]['content']:
+        data = json.loads(final)
+        assert all('excerpt' not in row and 'key' not in row for row in data['catalogue'])
+        rows = [r for r in data['catalogue'] if r['kind']=='lesson']
+        chosen = data['selected'] or [r['ref'] for r in rows if 'Probability' in r['title']][:1]
+        if data['question']=='请讲解 2025 年期末卷':
+            paper, = [r for r in data['catalogue'] if r['kind']=='paper' and r['title']=='2025 年期末卷']
+            chosen = [paper['ref']]
+        answer = json.dumps({'refs':chosen,'terms':['probability'],
+                             'write_note':data['question']=='帮我生成笔记'})
+    elif '陪学生学习一门课' in history[0]['content']:
+        data = json.loads(final)
+        previous = data['history']['recent']
+        reply = ('先看条件概率，再用一道题检查理解。\n\n'
+                 '**已知 B 发生**，只看属于 B 的情况。在这些情况里，同时发生 A 的比例就是条件概率。')
+        result = {'title':'条件概率','stage':'理解条件概率','outline':['理解条件概率','代入数值','独立性判断'],'answer':reply}
+        if previous:
+            result.update(stage='代入数值',answer='假设共有 100 人，其中 30 人符合 B，12 人同时符合 A 和 B。已知 B 发生，分母就变为 30，结果是 $12/30=0.4$。')
+        if '另返回 note' in history[0]['content']:
+            result.update(answer='笔记已生成，标出了分母变化的原因。',note={
+                'title':'条件概率 · 学习笔记',
+                'content':'# 条件概率\n\n## 1. 分母的选择\n\n已知 B 发生，样本范围缩小为 B。30 人符合 B，12 人同时符合 A 和 B，条件概率为 $12/30=0.4$。',
+                'marks':[{'anchor':'分母的选择','reason':'容易把所有 100 人当作分母，忽略条件 B 已经成立。'}]})
+        answer = json.dumps(result)
     elif '你是组卷规划助手' in history[0]['content']:
         data = json.loads(final)
         assert data['exam']['course'] == 'ADS102'

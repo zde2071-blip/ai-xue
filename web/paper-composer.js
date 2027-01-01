@@ -57,22 +57,25 @@
     const d=draft();
     if(d.pending||R.busy)return;
     const mode=d.plan?.action;
-    root.CoursePicker.open(d.sources,(selection,extract)=>{
+    return run(()=>root.CoursePicker.open(d.sources,(selection,extract)=>{
       d.sources=selection;
       if(extract){
         d.plan={action:'classroom',focus:'按目录顺序提取所选课件的原题，保留原文并去重。',title:'',minutes:0};
         d.split='one';
       }
       d.error='';persist();refresh(!d.plan);
-    },mode);
+    },mode));
   }
   function sourceList(d){
     return `<div class="compose-sources">${d.sources.map((s,i)=>`<div>${icon('file-text')}
-      <span title="${esc(s.name)}">${esc(s.name)}</span>
+      <span title="${esc(root.CoursePicker.label(s))}">${esc(root.CoursePicker.label(s))}</span>
       ${button('removeSource','','x','icon-button',`aria-label="移除 ${esc(s.name)}" data-index="${i}"`)}</div>`).join('')}</div>`;
   }
   function planView(d){
     const p=d.plan,local=p.action==='mistake_paper';
+    const notice=local?'确认后在本机从已交卷记录中提取原题。':p.action==='classroom'?
+      '确认后将考试要求和所选课件发送给 AI 提取原题。':
+      `确认后将本场大纲、老师提醒、易错标注摘要${d.sources.length?'和所选资料正文':''}发送给 AI 出题。`;
     const meta=[...Object.entries(p.requested||{}).map(([k,n])=>counts[k]+' × '+n),
       ...(local?p.kinds.map(k=>kinds[k]):[]),p.minutes?p.minutes+' 分钟':''].filter(Boolean);
     const split=p.action==='classroom'&&d.sources.length>1;
@@ -84,7 +87,7 @@
       ${sourceList(d)}
       ${split?`<label class="plan-split">组卷方式<select id="paper-split"><option value="one">合成一套</option>
         <option value="each" ${d.split==='each'?'selected':''}>每份课件各一套</option></select></label>`:''}
-      <footer><small>${local?'从已交卷记录中提取原题，全程在本机完成。':p.action==='classroom'?'确认后将所选课件发送给 AI 提取原题。':'确认后将考试要求及所选资料发送给 AI 生成新题。'}</small>
+      <footer><small>${notice}</small>
       ${button('makePaper',d.progress||'确认生成','','primary',disabled)}</footer>
       </section>`;
   }
@@ -138,7 +141,7 @@
             <button type="submit" class="compose-send" aria-label="发送组卷需求" title="发送组卷需求" ${d.pending||!d.text.trim()?'disabled':''}>${icon('arrow-up')}</button>
           </div>
         </form>
-        <small>拟方案时仅发送需求、目录和题量。确认生成后才发送所选内容。</small>
+        <small>AI 根据需求、资料目录、本场大纲、老师提醒和易错标注摘要拟方案。确认生成后才发送所选正文。</small>
       </div></main>`;
   }
   async function propose(){

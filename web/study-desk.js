@@ -1,8 +1,14 @@
 (function studyDesk(root){
   'use strict';
   const nav=root.StudyNavigation, desk=root.StudyDesktop,files=root.ExamFiles;
-  const blank=()=>({open:false,selected:'',query:''});
+  const blank=()=>({open:false,files:false,selected:'',query:''});
   let state=blank();
+  const chatting=()=>!!root.StudyChat&&!state.files;
+  function showFiles(show){
+    state.files=show;
+    desk.drawer(false);
+    render();
+  }
   const progress=()=>desk.current()?.progress;
   const receipt=()=>progress()?.lessons?.find(r=>r.unit_id===S.course?.id&&r.note===`note-${S.course.id}-${S.note?.id}`);
   const visible=(row,mode)=>{
@@ -85,6 +91,7 @@
         aria-label="${esc(row.title)} · ${row.reviewed?'已复习，标为未复习':'已学过，标为已复习'}" title="${row.reviewed?'已复习':'已学过，待复习'}">${icon(row.reviewed?'circle-check':'circle')}</button>`:''}</div>`;
   }
   function top(){
+    if(chatting())return '';
     const k=progress()?.knowledge;
     const rows=lessons().filter(readable),allRead=rows.length&&rows.every(r=>r.reviewed);
     const remoteCount=lessons().filter(r=>r.remote).length;
@@ -95,7 +102,8 @@
       ${root.StudyTemplates?'<button data-study="templates">讲法与笔记模板</button>':''}
       <button data-desk="check">同步学校资料</button>`;
     const label=k?.total?`已复习 ${k.done}/${k.total}`:'';
-    return `<details class="desk-menu lesson-options"><summary class="goal-meter" aria-label="${label} 课件设置" title="课件设置">
+    return `${root.StudyChat?'<button class="quiet-action chat-back" data-study-chat="back">'+icon('arrow-left')+'返回对话</button>':''}
+      <details class="desk-menu lesson-options"><summary class="goal-meter" aria-label="${label} 课件设置" title="课件设置">
       ${k?.total?root.ExamCalendar.meter(k.percent,'本次已复习',label):''}${icon('sliders-horizontal')}</summary>
       <div>${menu}</div></details>`;
   }
@@ -123,10 +131,12 @@
         ${note?receiptControl(row):''}
         ${source?`<button class="icon-button" data-study="source" data-id="${esc(row.source)}" title="查看原课件" aria-label="查看原课件">${icon('maximize-2')}</button>`:''}
         ${more}
+        ${source&&root.StudyChat?`<button type="button" class="quiet-action chat-attach" data-study-chat="attach" data-id="${esc(row.source)}" aria-label="将当前课件加入对话" title="将当前课件加入对话">${icon('message-square-plus')}<span>加入对话</span></button>`:''}
         ${source||row.remote||note?`<button class="primary" ${attr}>${text}</button>`:''}
       </header>${viewer}</article>`;
   }
   function library(){
+    if(chatting())return root.StudyChat.markup();
     return `${lessons().length?tree():''}<main class="study-library" data-study-drop>${lessonFocus()}</main>`;
   }
   function receiptControl(row){
@@ -188,6 +198,7 @@
       <div class="tree-scroll">${results()}</div></aside>`;
   }
   function mount(){
+    if(chatting())return root.StudyChat.mount();
     const host=$('.lesson-document');
     if(host)root.StudyUnits.previewText(host,original(focused()?.source),host.innerHTML);
   }
@@ -283,7 +294,7 @@
       try{
         const result=await api('/api/exams/scope',{id,version:data.version,included});
         if(desk.current()?.id!==id)return;
-        desk.data.data=result;state=blank();
+        desk.data.data=result;state={...blank(),files:state.files};
         if(form.isConnected)modal.close();
         await desk.studyData();render();
         if(added&&included.includes(added.id)){state.selected=added.id;render();}
@@ -322,7 +333,7 @@
       item=await api('/api/exams/material',{exam_id,etag,attachment});
     }finally{desk.data.pending=false;}
     if(S.view==='materials'&&exam_id===desk.current()?.id){
-      visit(item.id);state=blank();await desk.go('materials',exam_id);
+      visit(item.id);state={...blank(),files:true};await desk.go('materials',exam_id);
       if(S.view!=='materials'||desk.current()?.id!==exam_id)return;
       const row=lessons().find(r=>r.source===item.id);
       if(!row)return scopeDialog(item.id);
@@ -387,7 +398,7 @@
       else {desk.data.selected=row.id;desk.data.originalFromNote=false;S.view='original';render();}
       return;
     }
-    if(action==='clear')state={...blank(),open:state.open};
+    if(action==='clear'){state.selected='';state.query='';}
     repaint();
   }
   document.addEventListener('click',e=>{
@@ -414,6 +425,6 @@
       ingest(files[0]).catch(e=>toast(e.message));
     }
   });
-  root.StudyDesk={tree,top,mount,library,refreshTree,choose,ingest,scoped,reviewMenuItems,markOpened,readImported,kindPicker,updateKindPicker,belongs,original,visit,reset:()=>{state=blank();},
+  root.StudyDesk={tree,top,mount,library,lessons,chatting,showFiles,refreshTree,choose,ingest,scoped,reviewMenuItems,markOpened,readImported,kindPicker,updateKindPicker,belongs,original,visit,reset:()=>{state=blank();},
     isOpen:()=>state.open,expand:()=>{state.open=true;},collapse:()=>{state.open=false;},toggle:()=>{state.open=!state.open;}};
 })(window);

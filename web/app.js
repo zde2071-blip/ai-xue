@@ -900,7 +900,7 @@ document.addEventListener('submit',async e=>{
 
     }else if(form.getAttribute('id')==='finish-form'){
       submit.textContent='正在整理笔记与旁注…';
-      await showFinishedNote(await api(courseUrl('finish'),data));
+      await showFinishedNote(await api(courseUrl('finish'),{...data,exam_id:window.StudyDesktop?.current?.()?.id}));
     }else if(form.getAttribute('id')==='outline-form'){
       readOutline();updateCourse(await api(courseUrl('outline'),{blocks:outlineDraft}));modal.close();render();
     }else if(form.getAttribute('id')==='method-form'){

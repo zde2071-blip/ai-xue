@@ -79,14 +79,16 @@
     await send('start',{paper_id:p.id,paper_version:p.version,minutes:Number(data.get('minutes'))});
     modal.close();navigate('mock',draftFor(p.id).id);
   }
-  function builder(){
+  async function builder(){
+    const index=await root.CoursePicker.catalogue();
+    if(!index)return;
     const progress=exam().progress;
     const {text,selected}=root.PaperComposer.inputs();
-    const refs=root.CoursePicker.sources();
-    const classroom=papers().filter(p=>source(p)==='classroom'&&!p.sheet&&!draftFor(p.id));
+    const refs=index.rows;
+    const classroom=papers().filter(p=>index.classroom.has(p.id));
     const renderRefs=(kinds)=>refs.filter(r=>kinds.includes(r.kind)).map(r=>{
       const fields={lesson:'material',note:'material',sample:'sample',file:'sample-file',review:'review'};
-      const label={lesson:'课件',note:'笔记',sample:'试卷',file:'原卷',review:'错题与存疑题'}[r.kind];
+      const label={lesson:'课件',note:r.directory[0],sample:'试卷',file:'原卷',review:'错题与存疑题'}[r.kind];
       const path=[...r.directory.slice(1),r.name].join(' / ');
       const checked=selected.has(root.CoursePicker.key(r));
       return `<label><input type="checkbox" value="${esc(r.id)}" name="${fields[r.kind]}" ${checked?'checked':''}>
@@ -115,6 +117,7 @@
           <textarea name="focus" aria-label="补充要求" maxlength="1500" rows="2" placeholder="选填，如保留英文题干、侧重某章节">${esc(text)}</textarea></details>
        <p class="paper-note compose-notice"></p>`,'生成练习'));
     const formNode=$('[data-room-form=compose]',modal);
+    modal.addEventListener('beforetoggle',()=>formNode.remove(),{once:true});
     if(selected.size)for(const group of formNode.querySelectorAll('details[data-options]')){
       group.open=!!group.querySelector('input:checked');
     }
@@ -129,8 +132,8 @@
       $('button[type=submit]',formNode).textContent=`生成 ${count} 套${use?'仿真卷':'练习'}`;
       $('[data-room=lessSets]',formNode).disabled=count<=1;
       $('[data-room=moreSets]',formNode).disabled=count>=10;
-      const content=checked('[name=sample-file]')||checked('[name=material]');
-      $('.compose-notice',formNode).textContent=content?'生成时将考试要求和所选资料全文发送给 AI。':'生成时将考试要求和所选题目发送给 AI。';
+      const selected=formNode.querySelector('[data-options] input:checked');
+      $('.compose-notice',formNode).textContent=`生成时将本场大纲、老师提醒、易错标注摘要${selected?'和所选资料正文':''}发送给 AI。`;
     }
     formNode.addEventListener('input',update);update();
     root.DesktopSettings.requireAI(formNode);
@@ -327,7 +330,7 @@
   register('library',{top,markup,mount:()=>root.PaperComposer?.mount()},{
     start,begin,manual,scan,sheet,plusQuestion,transcribe,createSheet,extract,upload:choose,
     addPart:()=>part(),removePart:btn=>{btn.closest('.sheet-part').remove();updateSheet();},
-    goal,setGoal,generate:builder,compose,
+    goal,setGoal,generate:()=>run(builder),compose,
     memo:btn=>desk.go('memo',exam().id,[btn.dataset.id]),
     lessSets:()=>quantity(-1),moreSets:()=>quantity(1),
     original:btn=>modalContent(material(btn.dataset.id)?.title||material(btn.dataset.id)?.filename||'原卷',`<div class="paper-original">${original(btn.dataset.id)}</div>`),

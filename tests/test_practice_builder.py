@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from exam_notebook import Notebook, memo_path
 from exam_store import Exams
 from paper_store import Rounds
 import server as app
@@ -59,6 +60,154 @@ class BuildPractice(unittest.TestCase):
 
     def prompt(self):
         return json.loads(self.peer.call_args.args[0][-1]['content'])
+
+    def memo(self, title, body, sources=()):
+        book = Notebook(vars(app))
+        return book.action({'action':'apply', 'exam_id':self.exam, 'etag':book.view(self.exam)['etag'],
+                            'plan':{'create':[{'title':title, 'folder':'学习', 'content':body,
+                                                'sources':list(sources)}]}})['open']
+
+    def reviewed(self, paper):
+        draft, = self.run_action('start', paper_id=paper['id'], paper_version=paper['version'], untimed=True)['drafts']
+        attempt, = self.run_action('submit', id=draft['id'], paper_version=draft['paper_version'],
+                                   answers={paper['questions'][0]['id']:[1]})['attempts']
+        with patch.object(app, 'active_ai', return_value={'connected':False}):
+            state = self.run_action('finish_review', attempt_id=attempt['id'])
+        return state['review_notes'][paper['id']]['id']
+
+    def test_shared_outline_notices_marks_and_visible_notebook_sources_require_confirmation(self):
+        doc, _, etag, _ = self.store.read()
+        for tag, course, body in [('one','MAT101','Use exact fractions.'), ('other','MAT111','Private teacher note')]:
+            doc['resources'][tag] = {'id':tag, 'kind':'notice', 'title':'Midterm rules', 'course':course,
+                                     'exam_ids':[self.exam], 'review_status':'related', 'body':body}
+        self.store.write(doc, etag)
+        self.peer.side_effect = [
+            {'refs':[], 'write_note':True},
+            {'title':'Fractions', 'answer':'Saved', 'note':{'title':'Fractions', 'content':'# Numerator\nSTAGE_BODY',
+                'marks':[{'anchor':'Numerator', 'reason':'Confused numerator and denominator.'}]}}]
+        app.route_post('/api/study-chat', {'exam_id':self.exam, 'action':'send', 'question':'整理本阶段笔记'})
+        self.peer.side_effect = None
+        self.peer.reset_mock()
+        review = self.reviewed(self.save())
+        self.memo('Other topics', 'NEVER_SELECTED')
+        with patch.object(Notebook, 'contents', side_effect=AssertionError('no body before confirmation')):
+            catalogue = self.run_action('catalogue')
+            self.peer.assert_not_called()
+            notes = [row for row in catalogue['sources'] if row['kind']=='note']
+            stage, = [row for row in notes if row['name']=='Fractions']
+            self.assertEqual(stage['category'], 'memo')
+            self.assertEqual({r['id'] for r in notes if r['category']=='review'}, {review})
+            def choose(messages, **kwargs):
+                self.assertNotIn('originals', kwargs)
+                payload = json.loads(messages[-1]['content'])
+                self.assertEqual(payload['exam']['scope'], 'Weeks 1–6')
+                self.assertEqual(payload['exam']['targets'], {'choice':15, 'essay':1})
+                self.assertIn('Use exact fractions.', str(payload['notices']))
+                self.assertIn('Confused numerator', str(payload['marks']))
+                self.assertNotIn('Private teacher note', str(payload))
+                for value in ['STAGE_BODY', 'NEVER_SELECTED', stage['id'], review]:
+                    self.assertNotIn(value, str(payload))
+                refs = [r['ref'] for r in payload['catalogue'] if r['kind']=='note' and r['name']!='Other topics']
+                return {'ready':True, 'action':'simulate', 'refs':refs, 'requested':{'choice':1}}
+            self.peer.side_effect = choose
+            plan = self.run_action('propose', messages=[{'role':'user', 'content':'根据本阶段笔记和复盘出一道专项题'}])
+        self.peer.side_effect = None
+        self.peer.return_value = {'questions':[mcq(12,stage['id'])]}
+        ids = [s['id'] for s in plan['sources']]
+        self.assertCountEqual(ids, [stage['id'], review])
+        self.run_action('simulate', requested=plan['requested'], material_ids=ids)
+        payload = self.prompt()
+        self.assertIn('Confused numerator', str(payload['marks']))
+        self.assertIn('Use exact fractions.', str(payload['notices']))
+        self.assertEqual({r['category'] for r in payload['materials']}, {'memo','review'})
+        bodies = {row['id']:file['raw'].decode() for row,file in zip(
+            payload['materials'], self.peer.call_args.kwargs['originals'])}
+        self.assertIn('STAGE_BODY', bodies[stage['id']])
+        self.assertIn('Sample', bodies[review])
+        self.assertNotIn('NEVER_SELECTED', str(self.peer.call_args))
+
+    def test_same_original_in_another_exam_hides_the_paper_notes_and_inherited_marks(self):
+        attachment = {'filename':'past.txt','file':base64.b64encode(b'UNAVAILABLE PAPER').decode()}
+        source, = self.run_action('upload', attachments=[attachment])['materials']
+        paper, = self.run_action('paper', material_id=source['id'],
+                                 paper={'title':'Original title','questions':[mcq(44)]})['papers']
+        review = self.reviewed(paper)
+        memo = self.memo('Compiled', 'HELD MEMO', [review])
+        original = self.exam
+        self.exam = self.store.save({'etag':self.store.read()[2], 'fields':{
+            'course':'MAT101','title':'Final','scope':'Weeks 1–12'}})['saved_id']
+        self.run_action('upload', attachments=[attachment])
+        alias, = self.run_action('paper', material_id=source['id'], paper={'title':'Another title','sheet':1})['papers']
+        self.assertNotEqual(alias['id'], paper['id'])
+        self.run_action('start', paper_id=alias['id'], paper_version=alias['version'], untimed=True)
+        self.exam = original
+        self.assertEqual(self.run_action('catalogue')['sources'], [])
+        for fields in [{'sample_files':[source['id']]}, {'sample_ids':[paper['id']]}, {'review_ids':[paper['id']]},
+                       {'material_ids':[review]}, {'material_ids':[memo['id']]}]:
+            with self.subTest(fields=fields), self.assertRaises(app.Problem):
+                self.run_action('simulate', **fields)
+        self.peer.assert_not_called()
+        self.peer.return_value = {'ready':False, 'reply':'请选择其他资料。'}
+        self.run_action('propose', messages=[{'role':'user', 'content':'按考试题型仿真'}])
+        self.assertEqual((self.prompt()['catalogue'], self.prompt()['marks']), ([], []))
+
+    def test_teacher_directions_can_supply_the_only_basis_without_sending_an_unselected_file(self):
+        self.info(instructions='',question_types='')
+        doc, _, etag, _ = self.store.read()
+        doc['resources']['teacher'] = {'id':'teacher', 'kind':'notice', 'course':'MAT101',
+            'review_status':'related', 'exam_ids':[self.exam], 'title':'Midterm',
+            'body':'Write a comparative essay on the two growth models.'}
+        self.store.write(doc, etag)
+        self.assertEqual(self.run_action('catalogue')['sources'], [])
+        self.peer.return_value = {'ready':True, 'action':'simulate', 'refs':[], 'requested':{'essay':1}}
+        plan = self.run_action('propose', messages=[{'role':'user', 'content':'只按老师公告里的要求出一道作文题'}])
+        self.assertTrue(plan['ready'])
+        self.peer.return_value = {'questions':[essay()]}
+        paper, = self.run_action('simulate', requested=plan['requested'])['papers']
+        self.assertIn('growth models', str(self.prompt()['notices']))
+        self.assertIsNone(self.peer.call_args.kwargs['originals'])
+        self.assertNotIn('课程资料', paper['basis'])
+
+    def test_selected_memo_must_remain_in_scope_and_unchanged_during_generation(self):
+        memo = self.memo('Limits', 'One edition')
+        path = memo_path(vars(app), memo['revision'])
+        def edit(*args, **kwargs):
+            path.write_text('External edition')
+            return {'questions':[mcq(14,memo['id'])]}
+        self.peer.side_effect = edit
+        with self.assertRaises(app.Problem) as stale:
+            self.run_action('simulate', requested={'choice':1}, material_ids=[memo['id']])
+        self.assertEqual(stale.exception.status,409)
+        self.assertEqual(self.state()['papers'], [])
+        self.assertEqual(path.read_text(), 'External edition')
+        self.peer.reset_mock()
+        with self.assertRaises(app.Problem):
+            self.run_action('classroom', material_ids=[memo['id']])
+        self.info(scope='Weeks 1–2', course='BIO100')
+        with self.assertRaises(app.Problem):
+            self.run_action('simulate', material_ids=[memo['id']])
+        self.peer.assert_not_called()
+
+    def test_original_and_transcription_keep_their_year_and_actual_lookup_code(self):
+        source, = self.run_action('upload',attachments=[{
+            'filename':'Exam.txt','file':base64.b64encode(b'ORIGINAL EXAM').decode()}])['materials']
+        _, doc, item = self.rounds.load(self.exam)
+        metadata = {'matched_code':'MAT099', 'year':'2025-2026','semester':'S1','paper_type':'F'}
+        item['materials'][0].update(metadata)
+        self.rounds.write(doc)
+        paper, = self.run_action('paper', material_id=source['id'],
+                                 paper={'title':'Transcription', 'questions':[mcq(46)]})['papers']
+        self.peer.return_value = {'action':'simulate', 'ready':True, 'refs':[1]}
+        self.run_action('propose',messages=[{'role':'user','content':'模拟期中考试'}])
+        self.assertNotIn('ORIGINAL EXAM', str(self.prompt()))
+        self.assertNotIn('What is 2', str(self.prompt()))
+        self.assertEqual({r['kind'] for r in self.prompt()['catalogue']}, {'file','sample'})
+        for row in self.prompt()['catalogue']:
+            self.assertTrue(metadata.items() <= row.items())
+        for key, name, source_id in [('sample_files','sample_files',source['id']), ('sample_ids','samples',paper['id'])]:
+            self.peer.return_value = {'questions':[mcq(15,source_id)]}
+            self.run_action('simulate', requested={'choice':1}, **{key:[source_id]})
+            self.assertTrue(metadata.items() <= self.prompt()[name][0].items())
 
     def test_planning_reads_only_catalogue_and_confirmation_reads_one_original(self):
         source = self.source()

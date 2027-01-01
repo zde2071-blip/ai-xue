@@ -15,8 +15,9 @@
 | 学校试卷 | ETD 仅对本人授权的相同协议自动确认。补充代码限该课检索，查询失败和零结果分开。Learning Mall 按整门课目录识别卷与答案，保留手动纠正，平台 Quiz 仅提供校方入口。分类不上传试卷原件，不推断正式考核 | `tests/test_school_reader.cjs`、`tests/test_school_papers.py`、`tests/test_school_pipeline.py` |
 | 培养方案与旧课号 | 按学校标记的当前学年向前取三个学年，下载和比对前都按学年筛选，缺年不补更早版本。只从专业课程表的课程代码列取证，排除先修课与当前并列开课。AI 只接收结构化课程条目，必须引用真实历史行。候选须由学生确认才可补充本课的 ETD 检索，不改选课、考核或学分归属。专业、方案或 AI 读取失败时保留已有检索代码，其他同步继续 | `tests/test_programme_history.py`、`tests/test_school_reader.cjs`、`desktop/tests/MacTest.swift` |
 | AI 服务设置 | 仅检测云端 AI 服务，首次添加或用户主动重新检测时探测。重开设置沿用已配置的选择。添加服务不改变现有默认和分配，API Key 只在进程内存中使用 | `tests/test_desktop_exam.cjs`、`tests/test_agent_selection.py` |
-| 学习掌控感 | 首次先总览再逐块讲解与追问；打开讲解、追问或查看解析不自动推进进度，进度由学生逐块确认；学完整份再生成一篇 Markdown 笔记，原始问答作为旁注单独保存；讲法与笔记模板入口归属「学习」页就地管理，学习目录不堆多余筛选漏斗 | `tests/test_units.py`、`tests/test_conversation.py`、`tests/test_learning_templates.py` |
-| 课件预览与自建试卷 | 保留学校目录和活动标题。预览不推进学习，也不发原件给 AI。学校试卷随同步出现，只有自建卷需要组卷。拟方案只用需求与目录信息，生成前核对来源与考试范围。原题可追溯，错题和存疑题原样重组可在本机完成 | `tests/test_school_pipeline.py`、`tests/test_practice_builder.py`、`desktop/tests/frontend_regression.py` |
+| 学习掌控感 | 默认进入学习对话，按学生明确要求生成阶段笔记。单份课件先总览再逐块讲解与追问；打开讲解、追问或查看解析不自动推进进度，进度由学生逐块确认；学完整份再生成一篇 Markdown 笔记，原始问答作为旁注单独保存；讲法与笔记模板入口归属「学习」页就地管理，学习目录不堆多余筛选漏斗 | `tests/test_units.py`、`tests/test_conversation.py`、`tests/test_learning_templates.py` |
+| 课件预览与自建试卷 | 保留学校目录和活动标题。预览不推进学习，也不发原件给 AI。学校试卷随同步出现，只有自建卷需要组卷。拟方案可参考本场考试信息、老师提醒、目录和个人标记，不发送原件正文，生成前核对来源与考试范围。原题可追溯，错题和存疑题原样重组可在本机完成 | `tests/test_school_pipeline.py`、`tests/test_practice_builder.py`、`desktop/tests/frontend_regression.py` |
+| 学习资料与个人疑问 | 各入口在本场范围内按语义选材，学校来源转换留在导入层。真题反映考法，不能替代本次明确规定。按学生要求记录重点，区分疑问和普通追问。标记不写入 Markdown，可更正和消除。重做中的试卷、关联复盘、引用它们的汇编与学习记录暂不提供给模型或阅读页 | `tests/test_study_chat.py`、`tests/test_study_marks.py`、`tests/test_practice_builder.py` |
 | 闭卷练习与错题复盘 | 作答时隐藏解析与解题 AI，仅开放本地语境翻译与圈选存疑；计时由服务端持久化、超时自动结算；交卷后逐题核对，区分看懂/提示做对/独立做对；复盘笔记围绕同份练习持续更新且保留人工修改，重做不覆盖已交答卷 | `tests/test_paper_store.py`、`tests/test_original_paper.py`、`tests/test_practice_builder.py` |
 | 完成度记账 | 课程复习与练习复盘各占 50%（可调整为无需练习）；已学过跨考试共享，本场复习与复盘单独记账；空交卷不计入进度，重复做同一题不重复增加分子 | `tests/test_exam_workspace.py` |
 | 外部助手（MCP） | 保留原有本机备考 MCP 工具名和版本约束；桌面模式先核对服务身份，考试信息中省略座位、区域、入口 | `tests/test_preparation_mcp.py`、`desktop/tests/backend_smoke.py` |

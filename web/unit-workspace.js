@@ -56,7 +56,8 @@
    root.StudyDesk?.collapse();S.course={id:'importing',title:data.title||file?.name||'学习材料',source_name:file?.name||'',blocks:[],completed:[],session_blocks:[],status:'planning'};
    S.conversation=[];S.studyDraft='';S.studyError='';S.note=null;S.view='overview';closeDrawer();modal.close();render();resetScroll();
    try{
-    const payload={...data};if(file){payload.filename=file.name;payload.file=await readUpload(file);}
+    const payload={...data,exam_id:root.StudyDesktop?.current?.()?.id};
+    if(file){payload.filename=file.name;payload.file=await readUpload(file);}
     const c=await api(data.material_id?'/api/units/from-material':'/api/import',payload);
     updateCourse(c);S.importPending=false;S.importError='';importRetry=null;
     S.libraryCourse=c.id;try{S.resources=(await api('/api/library')).items;await refreshUnit(c.id);}catch(error){toast('课件已导入，资料列表暂未刷新。');}
