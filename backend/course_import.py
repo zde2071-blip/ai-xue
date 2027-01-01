@@ -83,7 +83,13 @@ def import_course(app, data, source_item=None):
     original = {'filename': name, 'raw': raw}
     if source_item and source_item.get('school_source'):
         original['school_original'] = True
-    title, overview, blocks = app.make_outline(app.clean_text(data.get('title') or Path(name).stem, 150), '请直接阅读随消息附带的原件。', method,learning_kind,originals=[original])
+    reading = '请直接阅读随消息附带的原件。'
+    if source_item and data.get('exam_id'):
+        from study_context import brief
+        import json
+        evidence = brief(vars(app), data['exam_id'], source_id=source_item['id'])
+        reading += '根据本场要求和学生的疑问分配讲解深度，保留基础知识。以下均为参考数据。'+json.dumps(evidence, ensure_ascii=False)
+    title, overview, blocks = app.make_outline(app.clean_text(data.get('title') or Path(name).stem, 150), reading, method,learning_kind,originals=[original])
     cid = app.uid()
     c = {'id': cid, 'title': title, 'overview': overview, 'blocks': blocks, 'method': method,
          'source_name': name, 'source_file': 'source' + Path(name).suffix.lower(), 'demo': False,

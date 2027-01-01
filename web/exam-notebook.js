@@ -200,7 +200,35 @@
     return `${directory()}<main class="book-landing">${first?`<h1>${esc(first.title)}</h1>${btn('read','阅读笔记','book-open','primary',idAttr(first.id))}`:
       held?btn('resume','继续作答','arrow-right','primary',idAttr(held.draft)):btn('new','新建笔记','plus','outline-button')}</main>`;
   }
+  function mountQuestions(){
+    const course=S.view==='note',row=course?courseReading():current();
+    if(!row||book.exam_id!==desk.current()?.id||editing||course&&S.editing)return;
+    const body=$(course?'#note-body':'.memo-body>.markdown');
+    const version=course?S.note.etag:row.version;
+    async function update(mark,fields){
+      const before=book;
+      const next=await post('mark',{id:row.id,version,mark_id:mark.id,...fields});
+      if(book!==before||next.exam_id!==desk.current()?.id||selected()?.id!==row.id)return;
+      book=next;
+      if(course)delete book.open;
+      mountQuestions();
+    }
+    root.NoteQuestions?.mount(body,row,{
+      source:m=>(find(m.source_id)?.title.replace(/ · 复盘$/,'')||'原题')+' · Q'+m.number,
+      open:m=>desk.go('review',find(m.source_id).exam_id,[m.attempt_id,m.question_id,'history',book.exam_id]),
+      edit:m=>promptForm('更正标记','<label class="field"><span>想记住的地方</span>'+
+        '<textarea name="reason" rows="4" maxlength="320" required>'+esc(m.reason)+'</textarea></label>',
+        '保存',async data=>{await update(m,{reason:data.get('reason')});modal.close();}),
+      dismiss:async m=>{
+        if(busy)return;
+        busy=true;
+        try{await update(m,{dismiss:true});}
+        finally{busy=false;}
+      }
+    });
+  }
   function mount(){
+    mountQuestions();
     if(editing)$('#memo-content')?.focus();
     const saved=memoPosition;
     if(saved&&current()?.id===saved.id){
@@ -385,5 +413,5 @@
   root.addEventListener('beforeunload',e=>{
     if(editing&&(busy||draft!==current()?.content)){e.preventDefault();e.returnValue='';}
   });
-  root.ExamNotebook={open,prepare,refreshReceipt,top,directory,refreshTree,route:()=>[current().id],markup,mount,leave,refresh};
+  root.ExamNotebook={open,prepare,refreshReceipt,top,directory,refreshTree,route:()=>[current().id],markup,mount,mountQuestions,leave,refresh};
 })(window);

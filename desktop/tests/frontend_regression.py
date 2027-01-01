@@ -352,6 +352,7 @@ class Frontend(unittest.TestCase):
         click('[data-action=strike]');await pause.wait();
         if(StudyDesktop.data.pending||S.busy){pause.resume();return {ok:true,guarded:true}}
         click('[data-desk=materials]');await until(()=>S.view==='materials'&&ready());
+        click('[data-study-chat=files]');
         click('[data-study=select][title*="Tutorial 03"]');
         await until(()=>q('.lesson-focus [data-study=begin]'));
         click('.lesson-focus [data-study=begin]');
@@ -487,6 +488,100 @@ class Frontend(unittest.TestCase):
         return {ok:!q('.review-problem')&&!q('[data-room=attempt]')};
         """)
 
+    def test_study_chat(self):
+        b = self.browser('materials')
+        check(b, """
+        const input='#study-chat-question',send=()=>submit('.study-chat-input');
+        const tabs=()=>[...document.querySelectorAll('.desk-tabs button')].map(x=>x.innerText).join(',');
+        expect(tabs()==='学习,练习,笔记'&&q(input)&&!q('.lesson-document'),'学习应先打开对话');
+        click('[data-study-chat=week]');expect(q(input).value.includes('本周'),'快捷填入');
+        click('[data-study-chat=exam]');expect(!q(input).value.includes('本周'),'重复填入');
+        fill(input,'讲讲条件概率');
+        click('[data-study-chat=files]');
+        click('.lesson-open[title*="Probability"]');
+        expect(q('.lesson-document')&&q('.lesson-focus [data-study=begin]'),'预览或开始学习不可用');
+        click('[data-study-chat=attach]');await until(()=>q(input));
+        expect(q(input).value==='讲讲条件概率'&&q('.chat-attachments').innerText.includes('Probability'),'课件或草稿丢失');
+        click('[data-study-chat=pick]');fill('#study-chat-search','Counting');
+        click('.chat-picker input[type=checkbox]');click('.chat-picker [data-apply]');
+        expect(document.querySelectorAll('.chat-attachments button').length===2,'跨搜索选取失败');
+        click('.chat-attachments button:last-child');
+        send();await until(()=>q('.chat-turn .markdown'));
+        expect(q('.chat-sources').innerText.includes('Probability')&&!q('.chat-note'),'来源或笔记生成时机有误');
+        click('.chat-plan summary');await frame();
+        expect(q('.chat-plan details').open&&q('.chat-plan ol').innerText.includes('代入数值'),'提纲没有展开');
+        const opened=q('.chat-sessions [aria-current]').dataset.id;
+        fill(input,'为什么分母变了？');send();await until(()=>q('.chat-turn:nth-child(2) .markdown'));
+        expect(q('.chat-turn:last-child').innerText.includes('30 人'),'追问没有延续上一轮');
+        fill(input,'还没发出的问题');click('[data-study-chat=note]');await until(()=>q('.chat-note'));
+        expect(q(input).value==='还没发出的问题','生成笔记覆盖了输入');
+        click('.chat-note');await until(()=>S.view==='memo'&&q('.note-question')&&ready());
+        click('.note-question');expect(q('.note-question-card').innerText.includes('分母'),'笔记缺少易错点');
+        await StudyDesktop.go('materials');
+        expect(q(input).value==='还没发出的问题'&&q('.chat-note'),'笔记返回后记录或草稿丢失');
+        click('[data-study-chat=new]');expect(!q(input).value&&!q('.chat-turn'),'新记录混入旧上下文');
+        fill(input,'帮我生成笔记');send();await until(()=>q('.chat-note'));
+        expect(q('.chat-sessions [aria-current]').dataset.id!==opened,'新建学习覆盖旧记录');
+        click('.chat-sessions [data-id="'+opened+'"]');await until(()=>q('.chat-note'));
+        return {ok:document.querySelectorAll('.chat-turn').length===3&&q(input).value==='还没发出的问题'};
+        """)
+        b.run('reload')
+        b.wait('document.querySelectorAll(".chat-turn").length===3&&!!document.querySelector(".chat-note")')
+        b.run('set','viewport',390,844)
+        b.click('[data-desk=directory]', '!!document.querySelector(".drawer-open .chat-directory")')
+        b.click('[data-study-chat=new]', '!!document.querySelector(".chat-welcome")')
+        b.check('!document.querySelector(".drawer-open") && document.querySelector(".study-chat").scrollWidth<=innerWidth')
+
+    def test_study_chat_recovery(self):
+        b = self.browser('materials')
+        check(b, """
+        const input='#study-chat-question',id=StudyDesktop.data.examId,send=()=>submit('.study-chat-input');
+        const other=StudyDesktop.data.data.exams.find(e=>e.course==='ADS102'&&e.id!==id).id;
+        const normal=window.fetch;
+        window.fetch=async (url,...args)=>url==='/api/study-chat'?
+          new Response(JSON.stringify({error:'模拟暂时失败'}),{status:503}):normal(url,...args);
+        fill(input,'只属于第一场考试');send();await until(()=>q('[data-study-chat=retry]'));
+        expect(q(input).value==='只属于第一场考试','失败后草稿丢失');
+        window.fetch=normal;
+        const pause=hold(url=>url==='/api/study-chat');
+        click('[data-study-chat=retry]');await pause.wait();
+        expect(q('.study-waiting')&&q('.study-chat-input [type=submit]').disabled,'等待时仍可重发');
+        await StudyDesktop.go('materials',other);fill(input,'第二场的草稿');
+        pause.resume();await frame();
+        expect(!q('.chat-turn')&&!q('.chat-sessions button')&&q(input).value==='第二场的草稿','迟到的结果覆盖了另一场考试');
+        await StudyDesktop.go('materials',id);
+        expect(q('.chat-turn').innerText.includes('只属于第一场考试'),'返回后学习记录没有恢复');
+        const session=q('.chat-sessions button').dataset.id;
+        const first=(await api('/api/study-chat',{exam_id:id,action:'open',id:session})).open;
+        await api('/api/study-chat',{exam_id:id,action:'send',id:session,version:first.version,question:'另一窗口的新问题',selected:[]});
+        fill(input,'版本冲突时保留我');send();await until(()=>q('[data-study-chat=reload]'));
+        click('[data-study-chat=reload]');await until(()=>q('.chat-turn:nth-child(2) .markdown'));
+        expect(q(input).value==='版本冲突时保留我'&&q('.chat-turn:last-child').innerText.includes('另一窗口'),'冲突恢复错误');
+        await StudyDesktop.go('materials',other);
+        return {ok:q(input).value==='第二场的草稿'&&!q('.chat-turn')};
+        """)
+
+    def test_redo_hides_study_chat(self):
+        b = self.browser('materials')
+        check(b, """
+        const question='请讲解 2025 年期末卷';
+        fill('#study-chat-question',question);submit('.study-chat-input');
+        await until(()=>q('.chat-sources')?.innerText.includes('2025 年期末卷'));
+        const id=q('.chat-sessions [aria-current]').dataset.id;
+        await StudyDesktop.go('papers');click('[data-shelf=custom]');
+        await until(()=>q('.paper-completed [data-room=quick]')&&ready());
+        click('.paper-completed [data-room=quick]');await until(()=>S.view==='mock'&&ready());
+        await StudyDesktop.go('materials');
+        expect(!q('.chat-turn')&&!q('.chat-sessions button')&&q('#study-chat-question'),'重做时泄露旧学习记录');
+        await StudyDesktop.go('papers');click('[data-shelf=custom]');
+        await until(()=>q('.resume-paper [data-room=resume]')&&ready());
+        click('.resume-paper [data-room=resume]');await until(()=>S.view==='mock'&&ready());
+        click('[data-room=turnin]');await until(()=>q('[data-room=submit]'));click('[data-room=submit]');await until(()=>S.view==='review'&&ready());
+        await StudyDesktop.go('materials');
+        click('.chat-sessions [data-id="'+id+'"]');await until(()=>q('.chat-turn'));
+        return {ok:q('.chat-turn .study-user').innerText===question};
+        """)
+
     def test_study_draft(self):
         b = self.browser('materials')
         check(b, """
@@ -539,7 +634,7 @@ class Frontend(unittest.TestCase):
     def test_followup_and_recap(self):
         b = self.browser('papers')
         b.click('.paper-rounds summary')
-        b.click('[data-room=attempt]', 'S.view==="review" && !ExamRoom.R.busy')
+        b.click('.paper-rounds [data-room=attempt]', 'S.view==="review" && !ExamRoom.R.busy')
         check(b, """
         const ask='[data-room-form=explain] textarea',cause='[data-room-form=cause]';
         const recap=()=>q('[data-room=openRecap]').innerText.trim();

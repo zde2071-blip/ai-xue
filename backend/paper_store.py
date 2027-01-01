@@ -461,6 +461,9 @@ class Rounds:
 
     def action(self, data):
         key, action = data.get('exam_id'), data.get('action')
+        if action == 'catalogue':
+            from practice_planner import catalogue
+            return catalogue(self, data)
         if action == 'propose':
             from practice_planner import propose
             return propose(self, data)
@@ -576,11 +579,20 @@ def read_cause(host, event):
 
 
 def linked_causes(host, cid, nid):
+    from exam_store import Exams
+    from practice_availability import closed_sources, course_exam_ids
     from preparation import Preparation
     try:
-        spaces = Preparation(host).document().get('workspaces', {})
+        doc = Preparation(host).document()
+        spaces = doc.get('workspaces', {})
+        hidden = set()
+        if any(w.get('drafts') for w in spaces.values()):
+            tags = host['unit_store']().tags(host['get_course'](cid))
+            ids = course_exam_ids(Exams(host).read()[1], tags)
+            busy, _ = closed_sources(doc, ids)
+            hidden = {a['id'] for eid in ids for a in spaces.get(eid, {}).get('attempts', []) if a['paper_id'] in busy}
     except (OSError, Problem):
         return []
     return [read_cause(host, e) for item in spaces.values() for e in item.get('events', [])
-            if e.get('kind') == 'cause' and e.get('target', {}).get('course_id') == cid
+            if e.get('kind') == 'cause' and e.get('attempt_id') not in hidden and e.get('target', {}).get('course_id') == cid
             and e['target'].get('note_id') == nid]

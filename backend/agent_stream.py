@@ -37,7 +37,7 @@ def channel(app, course, action, data, send):
         scope = ['learning', course['session']]
     else:
         scope = ['note', data.get('note_id', ''), data.get('thread_id') or app.uid()]
-    path = thread_file(app, course, scope)
+    path = thread_file(app, course, scope, data.get('exam_id'))
     context = _channel.set((path, send))
     try:
         yield
@@ -45,14 +45,16 @@ def channel(app, course, action, data, send):
         _channel.reset(context)
 
 
-def thread_file(app, course, scope):
+def thread_file(app, course, scope, exam_id=None):
+    if exam_id:
+        scope = [*scope, app.valid_id(exam_id)]
     key = digest(json.dumps([str(app.VAULT.resolve()), course['id'], *scope]))
     return app.CONFIG.parent / 'threads' / (key + '.json')
 
 
-def bind(app, course, scope):
+def bind(app, course, scope, exam_id=None):
     if current():
-        _channel.set((thread_file(app, course, scope), current()[1]))
+        _channel.set((thread_file(app, course, scope, exam_id), current()[1]))
 
 
 def current():

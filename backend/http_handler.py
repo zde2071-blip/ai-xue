@@ -44,6 +44,9 @@ def route_post(app, path, data):
         return notice_translation.translate(app, data)
     if path == '/api/exams/material':
         return library_service.save_exam_material(app, data)
+    if path == '/api/study-chat':
+        from study_chat import command
+        return command(vars(app), data)
     if path == '/api/notebook':
         from exam_notebook import Notebook
         return Notebook(vars(app)).action(data)

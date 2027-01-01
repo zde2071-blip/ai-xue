@@ -92,7 +92,7 @@ def course_command(app, cid, action, data):
             if c['status'] in ('paused', 'completed'):
                 c['session'] = app.uid()
                 c['session_blocks'] = []
-            return app.get_lesson(c, app.valid_id(data.get('block_id') or c['active']))
+            return app.get_lesson(c, app.valid_id(data.get('block_id') or c['active']), data.get('exam_id'))
         if action == 'complete':
             bid = app.valid_id(data.get('block_id'))
             app.get_block(c, bid)

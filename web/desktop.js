@@ -30,7 +30,7 @@
     const label=esc(pathLabel(current()));
     return `<div class="exam-switch">${control('calendar','返回考试日历','calendar-days')}
       <button data-desk="info" title="考试信息 · ${label}" aria-label="${label} 考试信息"><strong>${label}</strong>${icon('info')}</button></div>
-      ${control('directory',({materials:'课件目录',papers:'试卷目录',notebook:'笔记目录'})[area()]||'目录','panel-left','aria-expanded="false"')}
+      ${control('directory',({materials:root.StudyDesk.chatting()?'学习记录与课程资料':'课件目录',papers:'试卷目录',notebook:'笔记目录'})[area()]||'目录','panel-left','aria-expanded="false"')}
       <nav class="desk-tabs" aria-label="考试导航">${sections.map(([key,name])=>
         `<button data-desk="${key}" ${area()===key?'aria-current="page"':''}>${name}</button>`).join('')}</nav>`;
   }
@@ -186,6 +186,7 @@
     if(S.view==='materials')root.StudyDesk.mount();
     if(['notebook','memo'].includes(S.view))root.ExamNotebook.mount();
     icons();StudyMarkdown.mount(rootEl);
+    if(reading()&&!S.editing)root.ExamNotebook?.mountQuestions?.();
     const url=route();
     if(!D.pending&&url!==D.lastRoute){
       history.replaceState(null,'',url);
@@ -264,6 +265,7 @@
             if(view==='note'&&args[1])await openNote(args[0],args[1],{restore});
             else if(view==='learn'||view==='overview')await loadCourse(args[0]);
           }
+          if(S.view==='materials'&&root.StudyDesk.chatting())await root.StudyChat.enter();
         }else{
           await root.ExamRoom.open(view,args);
         }
@@ -381,9 +383,11 @@
     }
     if(root.DesktopSettings?.tab()||D.pending||!['calendar','info','materials'].includes(S.view)||$('#school-dialog')?.open||modal.open)return;
     const view=S.view,id=D.examId,resits=D.data.show_resits;
-    if(view==='materials'&&document.activeElement?.closest('.lesson-directory'))return;
+    const writing=()=>view==='materials'&&document.activeElement?.closest('.lesson-directory,.study-chat-input');
+    if(view==='materials')await root.StudyChat?.refreshAccess();
+    if(writing())return;
     const data=await api('/api/exams');
-    if(D.pending||D.savingResits||resits!==D.data.show_resits||view!==S.view||id!==D.examId||modal.open)return;
+    if(D.pending||D.savingResits||resits!==D.data.show_resits||view!==S.view||id!==D.examId||modal.open||writing())return;
     if(data.etag!==D.data.etag||data.progress_tag!==D.data.progress_tag||data.show_resits!==D.data.show_resits){
       D.data=data;
       if(D.examId&&!current()){S.view='calendar';D.examId='';clearQuestions();}
@@ -391,7 +395,7 @@
     }
     if(view==='materials'){
       const list=await api('/api/study');
-      if(!D.pending&&S.view===view&&D.examId===id&&!modal.open&&!document.activeElement?.closest('.lesson-directory')
+      if(!D.pending&&S.view===view&&D.examId===id&&!modal.open&&!writing()
           &&JSON.stringify([list.resources,list.courses])!==JSON.stringify([S.resources,S.courses])){
         Object.assign(S,list);render();
       }

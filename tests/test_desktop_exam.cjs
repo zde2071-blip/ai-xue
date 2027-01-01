@@ -14,7 +14,7 @@ function fixture(storage={}){
     selectionAnchor:null,noteEditor:null,history:{replaceState(){}},$:(s)=>s==='#app'?root:null,
     icons(){},StudyMarkdown:{mount(){}},md:value=>String(value).replaceAll('<','&lt;')});
   vm.runInContext(file('app.js').match(/^const esc = .*$/m)[0]+'\n'+file('app.js').match(/^const icon = .*$/m)[0],ctx);
-  for(const path of ['desktop.js','exam-calendar.js','exam-preparation.js','classified-navigation.js','exam-files.js','study-desk.js',
+  for(const path of ['desktop.js','exam-calendar.js','exam-preparation.js','classified-navigation.js','exam-files.js','study-desk.js','study-chat.js',
     'exam-room.js','paper-directory.js','course-picker.js','paper-composer.js','practice-answer.js','exam-attempt.js','exam-library.js','exam-review.js'])vm.runInContext(file(path),ctx);
   window.StudyUnits={previewText:()=>false};
   const desk=window.StudyDesktop,cal=window.ExamCalendar,room=window.ExamRoom;
@@ -23,7 +23,9 @@ function fixture(storage={}){
   desk.data.data={exams:[entry],resources:[],etag:'version'};
   function render(view,exam=true){
     desk.data.examId=exam?entry.id:'';
-    S.view=view;desk.render();
+    if(view==='files'){
+      S.view='materials';ctx.render=()=>desk.render();window.StudyDesk.showFiles(true);
+    }else{S.view=view;desk.render();}
     return root.innerHTML;
   }
   return {window,S,desk,cal,room,entry,render,ctx,document};
@@ -225,6 +227,18 @@ test('exam workspace has three short tabs, calendar back and one contextual info
   assert.doesNotMatch(html,/exam-rail|exam-path|exam-step/);
 });
 
+test('learning opens on a free question and keeps the original course library one click away',()=>{
+  const {render}=fixture();
+  const home=render('materials');
+  assert.match(home,/新建学习[\s\S]*课程资料[\s\S]*学习记录/);
+  assert.match(home,/今天想学什么？[\s\S]*选择课程资料[\s\S]*本周学习[\s\S]*考前复习/);
+  assert.doesNotMatch(home,/lesson-document|data-study="begin"|data-study-chat="note"/);
+  const library=render('files');
+  assert.match(library,/返回对话/);
+  assert.match(library,/上传课件/);
+  assert.doesNotMatch(library,/study-chat-question/);
+});
+
 test('exam details have local tabs without adding a fourth work area',()=>{
   const {render,cal,entry,desk}=fixture();
   const html=render('materials');
@@ -346,7 +360,7 @@ test('course library groups by week without redundant filters, exposes template 
   S.resources=[record,{...record,id:'asset-2',tags:{course:'BIO111'},title:'Other course'}];
   desk.data.data.resources=[{id:'r',kind:'material',course:entry.course,title:'Official lecture'}];
   window.StudyTemplates={options:()=>'<option value="concepts">知识点总结</option>',openModal:async()=>true};
-  const list=render('materials');
+  const list=render('files');
   assert.match(list,/课件目录/);assert.match(list,/搜索课件或笔记/);assert.doesNotMatch(list,/aria-label="目录分类"/);
   assert.doesNotMatch(list,/最近笔记|最近学习|total-count|desk-drop|导入课件|data-study="filters"|aria-label="筛选"|directory-filters/);
   assert.equal(list.match(/data-desk="import"/g).length,1);
@@ -566,7 +580,7 @@ test('completed and pending materials share one row per lecture, suppressing dow
     {...base,id:'n',kind:'notes',note_id:'n',unit_id:'done',title:'Saved note'},
     {...base,id:'school',school_source:{id:'s'},title:'Downloaded lecture'}];
   desk.data.data.resources=[{id:'s',kind:'material',course:'MAT101',title:'School copy'}];
-  const pending=render('materials').split('class="tree-scroll"')[1].split('</aside>')[0];
+  const pending=render('files').split('class="tree-scroll"')[1].split('</aside>')[0];
   assert.match(pending,/Completed/);
   assert.match(pending,/Downloaded lecture/);
   assert.match(pending,/To learn/);
@@ -666,7 +680,7 @@ test('a finished lecture still previews its original and keeps its note and reve
   S.resources=[{kind:'originals',id:'source-a',unit_id:'a',title:'Lecture',tags:{course:entry.course,weeks:[1]},available:true}];
   entry.progress={weeks:[1],knowledge:{done:1,total:1,percent:100},lessons:[
     {id:'a',unit_id:'a',source:'source-a',weeks:[1],learned:true,reviewed:true,type:'Lecture',title:'Continuity',notes:[{id:'note-a-b'}],note:'note-a-b'}]};
-  const html=render('materials');
+  const html=render('files');
   assert.equal((html.match(/class="lesson-item"/g)||[]).length,1);
   assert.match(html,/data-study="file" data-id="note-a-b"/);
   assert.match(html,/标为未复习/);
@@ -777,9 +791,10 @@ test('school labels, path and saved documents agree in learning, paper previews 
   S.resources=[{kind:'originals',id:'asset',filename:'KLMnaturals_26_27.pdf',tags:{course:entry.course},available:true}];
   entry.progress={lessons:[{id:'asset',source:'asset',weeks:[],title:'Lecture',original_tree:true,
     directory:['Week 2','Lecture'],notes:[]}],weeks:[]};
-  const html=render('materials');
+  const html=render('files');
   assert.match(html,/Week 2[\s\S]*Lecture[\s\S]*data-study="begin"[^>]*>开始学习<\/button>\s*<\/header>[\s\S]*\/api\/library\/asset\/preview\?flow=1/);
   assert.doesNotMatch(html,/KLMnaturals|查看总览/);
+  assert.match(html,/data-study-chat="attach" data-id="asset"/);
   const m={kind:'past',origin:'etd',year:'2025',school_id:'etd',id:'file',title:'Discrete Maths',filename:'raw.pdf'};
   desk.data.data.resources=[{id:'etd',course:entry.course,kind:'paper',title:'Duplicate listing'}];
   room.R.data={papers:[],materials:[m],drafts:[],shelf:[],attempts:[],review:[]};
@@ -899,7 +914,7 @@ test('malformed location hash falls back to calendar instead of aborting boot',a
     selectionAnchor:null,noteEditor:null,$:(s)=>s==='#app'?root:null,
     icons(){},render(){},toast(){},StudyMarkdown:{mount(){}},md:v=>String(v),api:async()=>({exams:[],resources:[],etag:'e',agents:[]})});
   vm.runInContext(file('app.js').match(/^const esc = .*$/m)[0]+'\n'+file('app.js').match(/^const icon = .*$/m)[0],ctx);
-  for(const path of ['desktop.js','exam-calendar.js','exam-preparation.js','classified-navigation.js','exam-files.js','study-desk.js',
+  for(const path of ['desktop.js','exam-calendar.js','exam-preparation.js','classified-navigation.js','exam-files.js','study-desk.js','study-chat.js',
     'exam-room.js','paper-directory.js','course-picker.js','paper-composer.js','practice-answer.js','exam-attempt.js','exam-library.js','exam-review.js'])vm.runInContext(file(path),ctx);
   window.StudyUnits={previewText:()=>false};
   await window.StudyDesktop.init();
